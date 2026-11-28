@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.5 — 2026-11-28
+
+- Thumbnails load reliably now: images fetch fresh from the network instead of through the shared response cache, so a failed thumbnail response can no longer leave every card blank
+- Feed thumbnails ask for hqdefault first now, with hq720 behind it, so a card never waits on a size a video may not have
+
 ## 1.1.3 — 2026-11-27
 
 - Update prompt: when a newer version is out, the app now shows a dialog with what's new on every open — Update now, Skip this version, or Later

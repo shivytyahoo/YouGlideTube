@@ -1,0 +1,4 @@
+VERSION: 1.1.5
+DATE: 2026-11-28
+• 🖼️ Thumbnails load reliably now: images fetch fresh from the network instead of through the shared response cache, so a failed thumbnail response can no longer leave every card blank
+• 🔍 Feed thumbnails ask for hqdefault first now, with hq720 behind it, so a card never waits on a size a video may not have

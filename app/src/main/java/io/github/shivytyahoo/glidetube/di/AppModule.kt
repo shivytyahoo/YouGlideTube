@@ -38,7 +38,7 @@ object AppModule {
     @Singleton
     fun provideImageLoader(
         @ApplicationContext context: Context,
-        okHttpClient: OkHttpClient,
+        @ImageClient okHttpClient: OkHttpClient,
     ): ImageLoader =
         ImageLoader
             .Builder(context)

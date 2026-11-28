@@ -44,15 +44,16 @@ object ThumbnailUrlResolver {
     }
 
     /**
-     * Best tier first, always ending in hqdefault, the one every video has. A portrait card crops a
-     * 16:9 frame to about a third of its width, so it never drops below hqdefault.
+     * Best tier first. hqdefault leads the High tier because every video has it; hq720 follows
+     * as the sharper fallback. A portrait card crops a 16:9 frame to about a third of its width,
+     * so it never drops below hqdefault.
      */
     private fun youtubeThumbnailTiers(
         quality: ThumbnailQuality,
         portrait: Boolean,
     ): List<String> =
         when (quality) {
-            ThumbnailQuality.HIGH -> listOf("hq720", "hqdefault")
+            ThumbnailQuality.HIGH -> listOf("hqdefault", "hq720")
             ThumbnailQuality.MEDIUM -> listOf("sddefault", "hqdefault")
             ThumbnailQuality.LOW -> if (portrait) listOf("hqdefault") else listOf("mqdefault", "hqdefault")
             ThumbnailQuality.OFF -> emptyList()

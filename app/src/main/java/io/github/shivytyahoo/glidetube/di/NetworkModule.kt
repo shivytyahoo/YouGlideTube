@@ -93,6 +93,29 @@ object NetworkModule {
     }
 
     /**
+     * Provides a cache-less client for image loading. Thumbnails must never be served from the
+     * shared response cache: a failed thumbnail response cached there keeps every card blank
+     * until the cache is cleared, while a fresh fetch succeeds. Same network settings as the
+     * shared client, but no `.cache()` call and the default dispatcher and connection pool.
+     */
+    @Provides
+    @Singleton
+    @ImageClient
+    fun provideImageClient(): OkHttpClient =
+        AppProxyManager.buildLive(
+            OkHttpClient
+                .Builder()
+                .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                .connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
+                .readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)
+                .writeTimeout(WRITE_TIMEOUT, TimeUnit.SECONDS)
+                .callTimeout(CALL_TIMEOUT, TimeUnit.SECONDS)
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .followSslRedirects(true),
+        )
+
+    /**
      * Provides a lightweight client for quick metadata requests
      * Uses shorter timeouts for fast-fail behavior
      */
@@ -120,3 +143,10 @@ object NetworkModule {
 @javax.inject.Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class MetadataClient
+
+/**
+ * Qualifier annotation for the image-loading HTTP client
+ */
+@javax.inject.Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ImageClient

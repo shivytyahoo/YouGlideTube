@@ -45,8 +45,8 @@ class ThumbnailUrlResolverTest {
 
         assertThat(candidates)
             .containsExactly(
-                "https://i.ytimg.com/vi/$VIDEO_ID/hq720.jpg",
                 "https://i.ytimg.com/vi/$VIDEO_ID/hqdefault.jpg",
+                "https://i.ytimg.com/vi/$VIDEO_ID/hq720.jpg",
             ).inOrder()
     }
 
@@ -62,7 +62,7 @@ class ThumbnailUrlResolverTest {
         val candidates = ThumbnailUrlResolver.resolveVideoThumbnailCandidates(VIDEO_ID, stored)
 
         assertThat(candidates).doesNotContain(stored)
-        assertThat(candidates.first()).isEqualTo("https://i.ytimg.com/vi/$VIDEO_ID/hq720.jpg")
+        assertThat(candidates.first()).isEqualTo("https://i.ytimg.com/vi/$VIDEO_ID/hqdefault.jpg")
     }
 
     @Test
@@ -83,8 +83,8 @@ class ThumbnailUrlResolverTest {
 
         assertThat(candidates)
             .containsExactly(
-                "https://i.ytimg.com/vi/$OTHER_ID/hq720.jpg",
                 "https://i.ytimg.com/vi/$OTHER_ID/hqdefault.jpg",
+                "https://i.ytimg.com/vi/$OTHER_ID/hq720.jpg",
             ).inOrder()
     }
 
