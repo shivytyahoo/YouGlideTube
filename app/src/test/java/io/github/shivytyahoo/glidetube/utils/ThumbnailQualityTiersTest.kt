@@ -16,7 +16,7 @@ class ThumbnailQualityTiersTest {
     fun `high is the ladder every card loaded before the setting existed`() {
         assertThat(ThumbnailUrlResolver.youtubeThumbnailCandidates(id, ThumbnailQuality.HIGH))
             .isEqualTo(ThumbnailUrlResolver.youtubeThumbnailCandidates(id))
-        assertThat(tiers(ThumbnailQuality.HIGH)).containsExactly("hqdefault.jpg", "hq720.jpg").inOrder()
+        assertThat(tiers(ThumbnailQuality.HIGH)).containsExactly("hq720.jpg", "hqdefault.jpg").inOrder()
     }
 
     @Test
