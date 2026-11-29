@@ -2,3 +2,4 @@ VERSION: 1.1.5
 DATE: 2026-11-28
 • 🖼️ Thumbnails load reliably now: images fetch fresh from the network instead of through the shared response cache, so a failed thumbnail response can no longer leave every card blank
 • ⚡ Thumbnails are fast and high-quality again: feed cards ask for hq720 first, with hqdefault behind it
+• 🚗 Android Auto — gaadi mein music chalega: car search ab dikhega, khaali folders hataye, aur gaane ka album naam bhi dikhega

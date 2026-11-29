@@ -4,6 +4,7 @@
 
 - Thumbnails load reliably now: images fetch fresh from the network instead of through the shared response cache, so a failed thumbnail response can no longer leave every card blank
 - Thumbnails are fast and high-quality again: feed cards ask for hq720 first, with hqdefault behind it
+- Android Auto: music plays in the car, with car search now shown, empty folders removed, and album titles displayed
 
 ## 1.1.4 — 2026-11-28
 
