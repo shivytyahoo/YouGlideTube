@@ -146,6 +146,20 @@ class ChannelViewModel
                 YouTube.channel(browseId).fold(
                     onSuccess = { page ->
                         val header = page.header
+                        // A walled or otherwise degraded browse still parses: the header comes back
+                        // blank and no tabs resolve. That is a failed load, not an empty channel —
+                        // surfacing it as an error with retry beats a blank page or a tab that
+                        // spins for ever on content the browse never returned.
+                        if (header.title.isBlank() && page.tabs.isEmpty()) {
+                            Log.w(TAG, "Channel browse returned a blank header with no tabs for $browseId")
+                            _uiState.update {
+                                it.copy(
+                                    error = appContext.getString(R.string.error_failed_to_load_channel),
+                                    isLoading = false,
+                                )
+                            }
+                            return@fold
+                        }
                         val channelId = header.id.ifBlank { browseId }
                         _uiState.update {
                             it.copy(
@@ -319,6 +333,15 @@ class ChannelViewModel
         ) = communityController.deletePostComment(comment, onResult)
 
         fun retryCommunityPosts() = communityController.retryPosts()
+
+        /** Reloads one tab after its browse failed, so the tab shows its content instead of spinning. */
+        fun retryTabLoad(kind: ChannelTabKind) {
+            if (kind == ChannelTabKind.Posts) {
+                retryCommunityPosts()
+                return
+            }
+            tabController.retry(kind, _uiState.value.tabParams(kind))
+        }
 
         fun loadMoreCommunityPosts() = communityController.loadMorePosts()
 

@@ -105,6 +105,7 @@ internal fun ChannelContent(
     initialScrollOffset: Int = 0,
     onScrollChanged: (index: Int, offset: Int) -> Unit = { _, _ -> },
     onCollapsedTitleVisibilityChange: (Boolean) -> Unit = {},
+    onRetryTabLoad: (ChannelTabKind) -> Unit = {},
 ) {
     val header = uiState.header ?: return
 
@@ -335,7 +336,12 @@ internal fun ChannelContent(
                 tab.kind == ChannelTabKind.Home -> {
                     FeedShelfSections(
                         sections = tabStates[tab.kind]?.sections.orEmpty(),
-                        isLoading = tabStates[tab.kind]?.sections.isNullOrEmpty(),
+                        // The tab's own loading flag, not empty sections: a browse that failed
+                        // leaves sections empty, and empty sections read as "still loading"
+                        // would spin for ever with no error and no retry.
+                        isLoading = tabStates[tab.kind]?.isLoading == true,
+                        loadFailed = tabStates[tab.kind]?.loadFailed == true,
+                        onRetry = { onRetryTabLoad(tab.kind) },
                         listState = homeListState,
                         columnPreference = columnPreference,
                         contentPadding = listPadding,

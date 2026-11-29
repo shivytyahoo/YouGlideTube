@@ -27,6 +27,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 
 @Composable
@@ -102,7 +103,7 @@ internal fun ChannelSearchResults(
                 LazyVerticalGrid(
                     columns = plan.cells,
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().dpadFocusGroup(),
                     contentPadding = padding,
                     verticalArrangement = Arrangement.spacedBy(plan.rowSpacing),
                 ) {

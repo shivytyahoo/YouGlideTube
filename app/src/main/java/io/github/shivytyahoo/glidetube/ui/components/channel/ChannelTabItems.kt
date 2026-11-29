@@ -33,12 +33,14 @@ import io.github.shivytyahoo.glidetube.ui.components.PlaylistCardLayout
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedPagingFooter
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
+import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaShortCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.ShortCardDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 
 /**
@@ -65,6 +67,17 @@ internal fun ChannelTabItems(
 ) {
     if (pagingItems == null || pagingItems.loadState.refresh is LoadState.Loading) {
         GlideLoadingIndicator(modifier = Modifier.padding(top = topInset))
+        return
+    }
+
+    // A refresh that failed is not an empty tab: it gets an error with retry, not the
+    // "no videos found" empty state.
+    if (pagingItems.loadState.refresh is LoadState.Error) {
+        GlideErrorState(
+            error = stringResource(R.string.error_failed_to_load_channel),
+            onRetry = pagingItems::retry,
+            modifier = Modifier.padding(top = topInset),
+        )
         return
     }
 
@@ -109,7 +122,7 @@ internal fun ChannelTabItems(
         LazyVerticalGrid(
             columns = if (isShorts) GridCells.Adaptive(ShortCardDefaults.MinWidth) else plan.cells,
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().dpadFocusGroup(),
             contentPadding = padding,
             horizontalArrangement = Arrangement.spacedBy(if (isShorts) ShortCardDefaults.Spacing else 0.dp),
             verticalArrangement = Arrangement.spacedBy(if (isShorts) ShortCardDefaults.Spacing else plan.rowSpacing),

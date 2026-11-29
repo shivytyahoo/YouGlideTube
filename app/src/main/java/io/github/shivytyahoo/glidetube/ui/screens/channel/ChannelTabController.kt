@@ -28,6 +28,11 @@ internal data class ChannelTabState(
     val selected: List<Int> = emptyList(),
     val isLoading: Boolean = false,
     val loaded: Boolean = false,
+    /**
+     * The tab's browse ran and came back with nothing usable. The screen reads this, not the
+     * empty sections, so a failed tab shows an error with retry instead of spinning for ever.
+     */
+    val loadFailed: Boolean = false,
 )
 
 /**
@@ -60,7 +65,12 @@ internal class ChannelTabController(
         kind: ChannelTabKind,
         params: String?,
     ) {
-        if (browseId.isBlank() || params.isNullOrBlank()) return
+        if (browseId.isBlank() || params.isNullOrBlank()) {
+            // Nothing was even attempted, so the tab would sit on its empty state for ever.
+            // Mark it failed so the screen offers an error with retry instead of a spinner.
+            _states.update { it + (kind to ChannelTabState(loadFailed = true, loaded = true)) }
+            return
+        }
         // Home is shelves, not a pageable grid: nothing collects a pager for it, so a pager would
         // never run its first load and the tab would spin for ever.
         if (kind == ChannelTabKind.Home) {
@@ -69,6 +79,22 @@ internal class ChannelTabController(
         }
         if (_states.value[kind]?.items != null) return
         build(kind, params, continuation = null, selected = emptyList())
+    }
+
+    /**
+     * Reloads a tab that failed, clearing its loaded flag first: [ensureLoaded] would otherwise
+     * take the loaded tab for done and never re-browse it.
+     */
+    fun retry(
+        kind: ChannelTabKind,
+        params: String?,
+    ) {
+        if (browseId.isBlank() || params.isNullOrBlank()) {
+            _states.update { it + (kind to ChannelTabState(loadFailed = true, loaded = true)) }
+            return
+        }
+        _states.update { it - kind }
+        ensureLoaded(kind, params)
     }
 
     private fun loadSections(
@@ -90,6 +116,7 @@ internal class ChannelTabController(
                                 selected = page?.filters.orEmpty().map { group -> group.selectedIndex },
                                 isLoading = false,
                                 loaded = true,
+                                loadFailed = page == null,
                             )
                     )
             }

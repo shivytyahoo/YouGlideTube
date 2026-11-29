@@ -20,6 +20,7 @@ import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerState
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.LiveChatPreview
 import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerChaptersSheetHost
@@ -227,7 +228,7 @@ internal fun PlayerDetailSideColumn(
 
                             else -> {
                                 LazyColumn(
-                                    modifier = paneModifier,
+                                    modifier = paneModifier.dpadFocusGroup(),
                                     contentPadding = PaddingValues(bottom = 80.dp),
                                 ) {
                                     if (uiState.isLiveChatAvailable) {

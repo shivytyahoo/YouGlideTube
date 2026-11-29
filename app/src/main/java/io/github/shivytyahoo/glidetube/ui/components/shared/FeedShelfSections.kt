@@ -39,10 +39,12 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.model.Video
@@ -104,10 +106,19 @@ fun FeedShelfSections(
     actions: FeedShelfActions,
     slots: FeedShelfSlots = FeedShelfSlots(),
     showChannelInfo: Boolean = false,
+    /** The tab's browse failed: show an error with retry, never a spinner on empty sections. */
+    loadFailed: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
     val renderable = remember(sections, slots) { sections.filter { it.hasRenderableItems(slots) } }
     if (renderable.isEmpty()) {
-        if (isLoading) {
+        if (loadFailed) {
+            GlideErrorState(
+                error = stringResource(R.string.error_failed_to_load_channel),
+                onRetry = onRetry,
+                modifier = Modifier.padding(top = topInset),
+            )
+        } else if (isLoading) {
             GlideLoadingIndicator(modifier = Modifier.padding(top = topInset))
         }
         return
@@ -129,7 +140,10 @@ fun FeedShelfSections(
         LazyVerticalGrid(
             columns = feedLayout.cells,
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .dpadFocusGroup(),
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(if (feedLayout.columns > 1) feedLayout.cardSpacing else 0.dp),
         ) {

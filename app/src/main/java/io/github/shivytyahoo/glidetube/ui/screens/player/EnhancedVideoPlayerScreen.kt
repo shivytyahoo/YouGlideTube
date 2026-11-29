@@ -29,6 +29,7 @@ import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.SaveVideoViewModel
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.PlaylistQueueDock
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.PlaylistQueueDockDefaults
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.PlaylistQueuePaneCard
@@ -164,6 +165,7 @@ internal fun EnhancedVideoPlayerScreen(
                         Column(
                             Modifier
                                 .fillMaxSize()
+                                .dpadFocusGroup()
                                 .verticalScroll(rememberScrollState()),
                         ) {
                             Spacer(
@@ -236,7 +238,7 @@ internal fun EnhancedVideoPlayerScreen(
                 // means leaving fullscreen, or waiting for the turn into it, never shows it empty.
                 if (!isInPipMode) {
                     LazyColumn(
-                        Modifier.fillMaxSize(),
+                        Modifier.fillMaxSize().dpadFocusGroup(),
                         contentPadding = PaddingValues(bottom = maxOf(ListEndPadding, dockReserve + QueueDockGap)),
                     ) {
                         item {

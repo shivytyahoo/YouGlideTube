@@ -273,6 +273,7 @@ fun ChannelScreen(
                             },
                             onLoadMoreCommunityPosts = viewModel::loadMoreCommunityPosts,
                             onRetryCommunityPosts = viewModel::retryCommunityPosts,
+                            onRetryTabLoad = viewModel::retryTabLoad,
                             initialScrollIndex = viewModel.listScrollIndex,
                             initialScrollOffset = viewModel.listScrollOffset,
                             onScrollChanged = { idx, off -> viewModel.saveScrollPosition(idx, off) },

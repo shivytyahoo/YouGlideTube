@@ -31,6 +31,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dismissKeyboardOnPress
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 
 /** Every callback the result surfaces need, threaded through one object rather than nine parameters. */
@@ -69,7 +70,7 @@ fun SearchResults(
     LazyVerticalGrid(
         columns = plan.cells,
         state = gridState,
-        modifier = modifier.fillMaxSize().dismissKeyboardOnPress(actions.dismissKeyboard),
+        modifier = modifier.fillMaxSize().dpadFocusGroup().dismissKeyboardOnPress(actions.dismissKeyboard),
         contentPadding = plan.contentPadding(top = FeedGridTopPadding, bottom = flowBottomContentPadding()),
         verticalArrangement = Arrangement.spacedBy(plan.rowSpacing),
     ) {
@@ -154,18 +155,24 @@ fun SearchShortsGrid(
             pagingItems.itemSnapshotList.items
                 .flatMap { item ->
                     when (item) {
-                        is SearchResultItem.VideoResult -> listOf(item.video)
-                        is SearchResultItem.ShelfResult ->
-                            if (item.kind == SearchShelfKind.SHORTS) item.videos else emptyList()
+                        is SearchResultItem.VideoResult -> {
+                            listOf(item.video)
+                        }
 
-                        else -> emptyList()
+                        is SearchResultItem.ShelfResult -> {
+                            if (item.kind == SearchShelfKind.SHORTS) item.videos else emptyList()
+                        }
+
+                        else -> {
+                            emptyList()
+                        }
                     }
                 }.distinctBy { it.id }
         }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(ShortCardDefaults.MinWidth),
         state = gridState,
-        modifier = modifier.fillMaxSize().dismissKeyboardOnPress(actions.dismissKeyboard),
+        modifier = modifier.fillMaxSize().dpadFocusGroup().dismissKeyboardOnPress(actions.dismissKeyboard),
         contentPadding =
             PaddingValues(
                 start = sidePadding,
