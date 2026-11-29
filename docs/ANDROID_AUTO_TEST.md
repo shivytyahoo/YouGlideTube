@@ -1,13 +1,8 @@
 # Android Auto test checklist
 
-## Safety
-
-Never watch video while driving. Video in the car is for parked use and for passengers only — the driver must keep their eyes on the road at all times.
-
 Use this list to check YouGlideTube in the car. Music plays in the car through Android Auto,
-and video plays on the car screen too — open **Car Video** from the car launcher, read the
-safety notice, search for a video and play it. Audio keeps playing while the car is moving,
-and that is the expected behaviour.
+and the car shows the same full app as the phone — home feed, search and video on the car
+screen. Audio keeps playing while the car is moving, and that is the expected behaviour.
 
 ## Phone setup (one time)
 
@@ -35,13 +30,13 @@ and that is the expected behaviour.
 6. **Search (by voice)** — press the mic on the steering wheel and say: "Hey Google, play *<song>* on YouGlideTube" — the song should play.
 7. **Artwork** — the song's picture should show in the browse list and on the now-playing screen.
 8. **Now-playing** — the song's title, artist and album (when available) should be shown.
-9. **While driving** — drive with a song playing: the audio should keep playing and not stop. Video also keeps playing on the car screen while driving — that is this test build; the notice in the car says not to watch while driving.
+9. **While driving** — drive with a song playing: the audio should keep playing and not stop. Video also keeps playing on the car screen while driving — that is this test build.
 10. **Disconnect / reconnect** — unplug the cable and plug it back in: the app should show up again.
 11. **Signed out** — sign out of the app on your phone and connect again: the car tree should still open (local lists + search work; Playlists stays empty when signed out — that is expected).
 12. **Offline (optional)** — put your phone in airplane mode and play a song from Downloads: it should play without internet.
-13. **Car Video shows up** — the car launcher has a **Car Video** icon; tapping it opens the safety notice.
-14. **Video plays** — read the notice, tap "I understand", search for a video and tap it: it should play on the car screen, with play/pause and seek working.
-15. **Video while driving** — with a video playing, drive: the video should keep playing on the car screen. The banner at the top reminds you not to watch while driving.
+13. **Full app shows up** — the car launcher has a **YouGlideTube** icon; tapping it opens the same full app as on the phone, home feed and all.
+14. **Video plays** — open the home feed, tap a video: it should play on the car screen with the normal player, with play/pause and seek working, looking exactly like on the phone.
+15. **Video while driving** — with a video playing, drive: the video should keep playing on the car screen.
 
 ## If the app does not show up
 

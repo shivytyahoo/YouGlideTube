@@ -143,35 +143,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Car video (sideloaded test build): Android Auto lists this activity through
-             CAR_LAUNCHER + the navigation category, so video can play on the car screen.
-             It also appears in the phone launcher as "Car Video" for testing without a car. -->
-        <activity
-            android:name=".ui.screens.car.CarVideoActivity"
-            android:label="@string/car_video_title"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode"
-            android:resizeableActivity="true"
-            android:theme="@style/Theme.GlideTube.Starting">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.CAR_LAUNCHER" />
-                <category android:name="androidx.car.app.category.NAVIGATION" />
-                <category android:name="android.intent.category.APP_MAPS" />
-            </intent-filter>
-            <layout
-                android:minWidth="1dp"
-                android:minHeight="1dp"
-                android:gravity="fill"
-                android:defaultWidth="800dp"
-                android:defaultHeight="480dp" />
-            <meta-data android:name="distractionOptimized" android:value="true" />
-            <meta-data android:name="android.max_aspect" android:value="5.0" />
-        </activity>
-
         <activity
             android:name=".ui.screens.lockscreen.LockScreenPlayerActivity"
             android:exported="false"
@@ -192,6 +163,25 @@
             android:theme="@style/Theme.GlideTube.Starting"
             android:windowSoftInputMode="adjustResize"
             android:windowLayoutInDisplayCutoutMode="shortEdges">
+
+            <!-- Car launcher: Android Auto lists the main activity through CAR_LAUNCHER +
+                 the navigation category, so the car opens the same full app as the phone —
+                 home feed, search and video, with the normal player and the normal look. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.CAR_LAUNCHER" />
+                <category android:name="androidx.car.app.category.NAVIGATION" />
+                <category android:name="android.intent.category.APP_MAPS" />
+            </intent-filter>
+            <layout
+                android:minWidth="1dp"
+                android:minHeight="1dp"
+                android:gravity="fill"
+                android:defaultWidth="800dp"
+                android:defaultHeight="480dp" />
+            <meta-data android:name="distractionOptimized" android:value="true" />
+            <meta-data android:name="android.max_aspect" android:value="5.0" />
 
             <!-- Deep Links for YouTube URLs -->
             <intent-filter android:autoVerify="true">
