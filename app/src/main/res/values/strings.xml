@@ -4642,4 +4642,17 @@
     <string name="profiles_shared_note">Downloads, history and library stay shared between people in this version.</string>
     <string name="profiles_pin_hint">4-digit PIN</string>
     <string name="profiles_enter_name">Enter a name</string>
+    <string name="car_video_title">Car Video</string>
+    <string name="car_video_notice_title">Watch safely</string>
+    <string name="car_video_notice_body">Never watch video while driving. Video in the car is for parked use and for passengers only — the driver must keep their eyes on the road at all times.</string>
+    <string name="car_video_notice_acknowledge">I understand</string>
+    <string name="car_video_notice_banner">Do not watch while driving — parked and passengers only</string>
+    <string name="car_video_search_hint">Search videos</string>
+    <string name="car_video_search_empty">Search for a video to play in the car</string>
+    <string name="car_video_no_results">No videos found</string>
+    <string name="car_video_search_failed">Search failed</string>
+    <string name="car_video_try_again">Try again</string>
+    <string name="car_video_back_to_search">Back to search</string>
+    <string name="car_video_loading_video">Loading video…</string>
+    <string name="car_video_playback_failed">Could not play this video</string>
 </resources>
