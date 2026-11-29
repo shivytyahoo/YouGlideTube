@@ -1438,9 +1438,17 @@ object InnerTubeVideoStreamExtractor {
             primeRemoteNsigIfNeeded(videoId, decipheredFormats)
             val streamingPot = poToken.streamingDataPoToken.takeIf { it.isNotEmpty() }
             val batchedN = CipherDeobfuscator.transformNBatch(decipheredFormats.mapNotNull { it.url })
+            // Untransformed n is accepted here, not rejected: when every direct client is
+            // bot-walled, this attested SABR fallback is the only path left, and a failed
+            // n-transform used to drop every format (0/33, 0/32) and return null, so a
+            // walled video never played at all. These URLs carry the streaming PoToken,
+            // so GVS has the attestation; an untransformed n may throttle, which is the
+            // same trade-off the direct last-resort path already accepts. A GVS refusal
+            // is handled by the stream swapper, which re-runs the ladder, rather than
+            // stranding the player on a silent dead end.
             val playableFormats =
                 decipheredFormats
-                    .mapNotNull { it.withPlayableUrl(videoId, allowUntransformedN = false, batchedN) }
+                    .mapNotNull { it.withPlayableUrl(videoId, allowUntransformedN = true, batchedN) }
                     .let { formats ->
                         if (streamingPot == null) formats else formats.map { it.withUrlPoToken(streamingPot) }
                     }
