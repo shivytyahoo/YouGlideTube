@@ -79,7 +79,7 @@ tolerating.
 
 **Live, loud and in your language.** Low-latency streams sit closer to the live edge, videos play at a consistent loudness, and videos with dubs offer every audio track right in the player. The equalizer gains stereo width, balance and a night mode.
 
-**On the road.** Android Auto brings the app to the car screen — your mixes, library and playlists, search by typing or by voice — and the music keeps playing while you drive. Video stays off the car screen, as Android Auto requires; the sound travels with you.
+**On the road.** Android Auto brings the app to the car screen — your mixes, library and playlists, search by typing or by voice — and the music keeps playing while you drive. Video stays off the car screen, as Android Auto requires; the sound travels with you. Video in the car is for parked use and passengers only — never watch while driving.
 
 **Thumbnails you can trust.** Feed pictures load fast and in high quality, straight from the network, so a failed response can no longer leave every card blank.
 

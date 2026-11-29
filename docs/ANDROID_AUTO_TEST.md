@@ -1,5 +1,9 @@
 # Android Auto test checklist
 
+## Safety
+
+Never watch video while driving. Video in the car is for parked use and for passengers only — the driver must keep their eyes on the road at all times.
+
 Use this list to check YouGlideTube in the car. In the car, **only music (audio)**
 plays — video never appears on the car screen; that is an Android Auto rule. Audio
 keeps playing while the car is moving, and that is the expected behaviour.
