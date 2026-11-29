@@ -218,8 +218,13 @@ class HomeChipFeeds
                                                 ?: ChipFeed.Empty
                                         }
 
-                                        videos.isEmpty() -> ChipFeed.Empty
-                                        else -> ChipFeed.Videos(videos, hasMorePages = videos.size >= HomeChipParams.MAX_VIDEOS)
+                                        videos.isEmpty() -> {
+                                            ChipFeed.Empty
+                                        }
+
+                                        else -> {
+                                            ChipFeed.Videos(videos, hasMorePages = videos.size >= HomeChipParams.MAX_VIDEOS)
+                                        }
                                     }
                                 }
 
@@ -292,6 +297,7 @@ class HomeChipFeeds
             val watched = context.watched()
             val first = fetch(null).getOrNull() ?: return null
             val seen = previousIds.toMutableSet()
+
             fun fresh(page: ServerFeedPage): List<Video> =
                 page.videos
                     .distinctBy { it.id }
@@ -334,22 +340,34 @@ class HomeChipFeeds
                 scope.launch(network) {
                     chipsState.update {
                         val feed = it.feed as? ChipFeed.Videos
-                        if (it.selected != chip.key || feed == null || feed.isLoadingMore) it
-                        else it.copy(feed = feed.copy(isLoadingMore = true, loadMoreFailed = false))
+                        if (it.selected != chip.key || feed == null || feed.isLoadingMore) {
+                            it
+                        } else {
+                            it.copy(feed = feed.copy(isLoadingMore = true, loadMoreFailed = false))
+                        }
                     }
                     val result: ChipPageResult =
                         try {
                             when (chip) {
-                                is HomeChip.Discover -> discoverNextPage(current.videos)
-                                is HomeChip.Topic ->
+                                is HomeChip.Discover -> {
+                                    discoverNextPage(current.videos)
+                                }
+
+                                is HomeChip.Topic -> {
                                     serverNextPage(chip.key) { token ->
                                         YouTube.serverHome(params = chip.params, continuation = token)
                                     }
-                                is HomeChip.TopicChannel ->
+                                }
+
+                                is HomeChip.TopicChannel -> {
                                     serverNextPage(chip.key) { token ->
                                         YouTube.topicChannel(chip.channelId, continuation = token)
                                     }
-                                else -> ChipPageResult.Done(emptyList(), false)
+                                }
+
+                                else -> {
+                                    ChipPageResult.Done(emptyList(), false)
+                                }
                             }
                         } catch (cancellation: CancellationException) {
                             throw cancellation
@@ -364,8 +382,11 @@ class HomeChipFeeds
                             ChipPageResult.Failed -> {
                                 chipsState.update {
                                     val latest = it.feed as? ChipFeed.Videos
-                                    if (it.selected != chip.key || latest == null) it
-                                    else it.copy(feed = latest.copy(isLoadingMore = false, loadMoreFailed = true))
+                                    if (it.selected != chip.key || latest == null) {
+                                        it
+                                    } else {
+                                        it.copy(feed = latest.copy(isLoadingMore = false, loadMoreFailed = true))
+                                    }
                                 }
                             }
 
