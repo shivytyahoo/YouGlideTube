@@ -10,9 +10,9 @@ import org.junit.Test
 /**
  * What counts as a result the player can actually start on.
  *
- * A SABR session used to satisfy this on its own, which let a result with no usable direct format
- * end the load as a success and then fail in the player. Measured 2026-09-22: the SABR server never
- * sends an init segment, so a session alone plays nothing.
+ * A resolved SABR session satisfies this on its own: the native SABR datasource fetches init
+ * segments through the session, so a result with no usable direct format still plays. Direct
+ * formats still need a URL on both tracks, and a live result is never a playable VOD.
  */
 class PlaybackReadinessRulesTest {
     @Test
@@ -23,15 +23,22 @@ class PlaybackReadinessRulesTest {
     }
 
     @Test
-    fun `a SABR session with no direct formats is not playable`() {
+    fun `a SABR session with no direct formats is playable`() {
         val result = result(video = null, audio = null, sabr = sabrInfo())
 
-        assertThat(PlaybackLoadResolver.innerTubeHasPlayableVod(result)).isFalse()
+        assertThat(PlaybackLoadResolver.innerTubeHasPlayableVod(result)).isTrue()
     }
 
     @Test
-    fun `a SABR session does not excuse a missing audio track`() {
+    fun `a SABR session excuses a missing audio track`() {
         val result = result(video = format(url = "https://gvs/v"), audio = null, sabr = sabrInfo())
+
+        assertThat(PlaybackLoadResolver.innerTubeHasPlayableVod(result)).isTrue()
+    }
+
+    @Test
+    fun `a live result with a SABR session is still not a playable VOD`() {
+        val result = result(video = null, audio = null, sabr = sabrInfo()).copy(isLive = true)
 
         assertThat(PlaybackLoadResolver.innerTubeHasPlayableVod(result)).isFalse()
     }
