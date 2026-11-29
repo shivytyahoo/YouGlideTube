@@ -8,6 +8,7 @@
 - The car now runs the full app: home feed, search and video, exactly like on the phone, with the normal player and the normal look
 - The safety warning is gone: no notice on launch and no banner in the car
 - One app, one icon: the separate "Car Video" icon is removed
+- Feeds stay fresh and endless: Home, Discover and the More topics keep bringing new videos as you scroll, and every refresh lists new videos instead of the same ones again, signed in or as a guest
 
 ## 1.1.4 — 2026-11-28
 

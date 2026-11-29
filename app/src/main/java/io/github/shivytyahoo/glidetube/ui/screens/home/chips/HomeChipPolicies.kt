@@ -6,6 +6,7 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 /** Tuning for the Home chips, in one place. */
 internal object HomeChipParams {
     const val MAX_VIDEOS = 40
+    const val LOAD_MORE_PAGE_SIZE = 20
     const val QUERIES_PER_INTEREST = 3
     const val SEARCH_TIMEOUT_MS = 6_000L
     const val RELATED_SEEDS = 2

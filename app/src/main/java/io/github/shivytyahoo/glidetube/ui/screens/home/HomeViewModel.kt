@@ -25,6 +25,7 @@ import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.data.repository.needsChannelMetadata
 import io.github.shivytyahoo.glidetube.data.shorts.ShortsFeedRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
+import io.github.shivytyahoo.glidetube.innertube.pages.ServerFeedPage
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.ChipFeedContext
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipFeeds
@@ -225,6 +226,12 @@ class HomeViewModel
         fun selectChip(key: String) = chipFeeds.select(key)
 
         fun refreshSelectedChip() = chipFeeds.refreshSelected()
+
+        fun loadMoreSelectedChip() = chipFeeds.loadMore()
+
+        fun retryChipLoadMore() = chipFeeds.retryLoadMore()
+
+        fun onChipViewportChanged(lastVisibleVideoIndex: Int) = chipFeeds.loadMoreIfNearEnd(lastVisibleVideoIndex)
 
         fun enrichChipVideo(video: Video) = chipFeeds.enrichVisible(video)
 
@@ -621,6 +628,35 @@ class HomeViewModel
             }
         }
 
+        /**
+         * A refresh must show new videos, not the same list again: the videos the previous
+         * feed showed are dropped, and the continuation pages top the list back up so the
+         * refreshed feed stays full. When the filtered list would come back empty, the
+         * server's own list is kept instead — a refresh never blanks the feed.
+         */
+        private suspend fun refreshServerPage(
+            firstPage: ServerFeedPage,
+            previousIds: Set<String>,
+        ): ServerFeedPage {
+            if (previousIds.isEmpty() || firstPage.videos.isEmpty()) return firstPage
+            val seen = previousIds.toMutableSet()
+            val videos = firstPage.videos.filterNot { it.id in seen }.toMutableList()
+            if (videos.size == firstPage.videos.size) return firstPage
+            var continuation = firstPage.continuation
+            var extraFetches = 0
+            while (videos.size < firstPage.videos.size && continuation != null && extraFetches < 2) {
+                extraFetches++
+                val next =
+                    withTimeoutOrNull(SERVER_FEED_TIMEOUT_MS) {
+                        YouTube.serverHome(continuation = continuation).getOrNull()
+                    } ?: break
+                continuation = next.continuation
+                videos += next.videos.filterNot { it.id in seen }.onEach { seen += it.id }
+            }
+            if (videos.isEmpty()) return firstPage
+            return firstPage.copy(videos = videos, continuation = continuation)
+        }
+
         fun loadFlowFeed(forceRefresh: Boolean = false) {
             if (_uiState.value.isLoading && !forceRefresh) return
 
@@ -795,7 +831,7 @@ class HomeViewModel
                         }
                         return@launch
                     }
-                    val feedPage = checkNotNull(page)
+                    val feedPage = refreshServerPage(checkNotNull(page), previousFeedIds)
                     serverContinuation = feedPage.continuation
                     chipFeeds.onServerChips(feedPage.chips)
                     val videos = feedPage.videos.filterWatched(watchedVideoIds.value)
@@ -899,12 +935,29 @@ class HomeViewModel
                             )
                         }
                     val videos = page?.videos.orEmpty().filterWatched(watchedVideoIds.value)
-                    return finishPrefetchPage(
-                        (held?.videos.orEmpty() + videos).distinctBy { it.id },
-                        HeldPage(emptyList(), held?.origins.orEmpty() + page?.origins.orEmpty()),
-                        generation,
-                        lastAttempt,
-                    )
+                    if (videos.isNotEmpty()) {
+                        return finishPrefetchPage(
+                            (held?.videos.orEmpty() + videos).distinctBy { it.id },
+                            HeldPage(emptyList(), held?.origins.orEmpty() + page?.origins.orEmpty()),
+                            generation,
+                            lastAttempt,
+                        )
+                    }
+                    // The engine has nothing new left, but the seed pool still might:
+                    // fall through to it instead of ending the feed here.
+                    isGuestEngineFeed = false
+                    if (guestFallbackPool == null) {
+                        guestFallbackPool =
+                            GuestFallbackPool(
+                                repository = repository,
+                                queries = guestFallbackQueries(),
+                                excludeIds = _uiState.value.videos.mapTo(HashSet()) { it.id },
+                                rotation = guestSeedRotation,
+                                chartSupplier = { trendingChartVideos() },
+                            )
+                        guestSeedRotation++
+                        isGuestFallbackFeed = true
+                    }
                 }
                 val pool =
                     guestFallbackPool.takeIf { isGuestFallbackFeed }

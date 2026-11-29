@@ -39,6 +39,7 @@ internal fun HomeChipContent(
     onVideoClick: (Video) -> Unit,
     onPlayMix: (HomeMix) -> Unit,
     onRefresh: () -> Unit,
+    onRetryLoadMore: () -> Unit = {},
     onEnrichVideo: (Video) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -56,7 +57,14 @@ internal fun HomeChipContent(
 
         is ChipFeed.Videos -> {
             HomeFeedGrid(
-                uiState = HomeUiState(videos = feed.videos, hasMorePages = false, isFlowFeed = true),
+                uiState =
+                    HomeUiState(
+                        videos = feed.videos,
+                        hasMorePages = feed.hasMorePages,
+                        isFlowFeed = true,
+                        isLoadingMore = feed.isLoadingMore,
+                        loadMoreFailed = feed.loadMoreFailed,
+                    ),
                 feedLayout = feedLayout,
                 isListView = isListView,
                 gridState = gridState,
@@ -69,6 +77,7 @@ internal fun HomeChipContent(
                 onOpenShortsFeed = {},
                 onShortsShown = {},
                 onRefresh = onRefresh,
+                onRetryLoadMore = onRetryLoadMore,
                 modifier = modifier,
             )
         }

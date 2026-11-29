@@ -87,6 +87,12 @@ internal sealed interface ChipFeed {
 
     data class Videos(
         val videos: List<Video>,
+        /** More pages exist below: scrolling near the end loads the next one. */
+        val hasMorePages: Boolean = false,
+        /** A next page is loading now. */
+        val isLoadingMore: Boolean = false,
+        /** The last next-page load failed; the grid offers a retry. */
+        val loadMoreFailed: Boolean = false,
     ) : ChipFeed
 
     data class Mixes(

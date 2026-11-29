@@ -38,6 +38,7 @@ import io.github.shivytyahoo.glidetube.ui.components.FeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedGridSkeleton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
+import io.github.shivytyahoo.glidetube.ui.screens.home.chips.ChipFeed
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipContent
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipsState
 import kotlinx.coroutines.FlowPreview
@@ -123,6 +124,30 @@ internal fun HomeFeedEffects(
             .collect { viewModel.recordImpressions(it) }
     }
 
+    // A selected chip's grid pages the same way: near the end, the next page loads.
+    val chipGridState = if (!chips.isAll) gridStates.forChips(chips) else null
+    val chipVideos = (chips.feed as? ChipFeed.Videos)?.videos.orEmpty()
+    val chipVideoIndexById =
+        remember(chipVideos) {
+            buildMap(chipVideos.size) {
+                chipVideos.forEachIndexed { index, video -> put(video.id, index) }
+            }
+        }
+    LaunchedEffect(chipGridState, chipVideoIndexById) {
+        val state = chipGridState ?: return@LaunchedEffect
+        snapshotFlow {
+            var lastVisibleVideoIndex = -1
+            state.layoutInfo.visibleItemsInfo.forEach { item ->
+                val index = chipVideoIndexById[item.key as? String] ?: return@forEach
+                if (index > lastVisibleVideoIndex) lastVisibleVideoIndex = index
+            }
+            lastVisibleVideoIndex to state.isScrollInProgress
+        }.distinctUntilChanged()
+            .collect { (lastVisibleVideoIndex, _) ->
+                viewModel.onChipViewportChanged(lastVisibleVideoIndex)
+            }
+    }
+
     LaunchedEffect(refreshHomeOnReselect) {
         TabScrollEventBus.scrollToTopEvents
             .filter { it == "home" }
@@ -176,6 +201,7 @@ internal fun HomeFeedBody(
                 onVideoClick = onVideoClick,
                 onPlayMix = { mix -> onPlayMix(mix.videos, context.getString(R.string.home_mix_title, mix.seed.title)) },
                 onRefresh = viewModel::refreshSelectedChip,
+                onRetryLoadMore = viewModel::retryChipLoadMore,
                 onEnrichVideo = viewModel::enrichChipVideo,
             )
         }

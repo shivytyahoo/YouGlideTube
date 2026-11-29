@@ -10,7 +10,9 @@ import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.data.repository.needsChannelMetadata
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.ServerChip
+import io.github.shivytyahoo.glidetube.innertube.pages.ServerFeedPage
 import io.github.shivytyahoo.glidetube.ui.screens.home.GuestHomeFeed
+import io.github.shivytyahoo.glidetube.ui.screens.home.HOME_PREFETCH_TRIGGER_REMAINING_VIDEOS
 import io.github.shivytyahoo.glidetube.ui.screens.home.filterValid
 import io.github.shivytyahoo.glidetube.ui.screens.home.filterWatched
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
@@ -56,6 +58,10 @@ class HomeChipFeeds
         private lateinit var context: ChipFeedContext
         private var network: CoroutineDispatcher = PerformanceDispatcher.networkIO
         private var loadJob: Job? = null
+        private var loadMoreJob: Job? = null
+
+        /** The next server page per chip, by chip key. Absent while a chip never loaded. */
+        private val continuations = HashMap<String, String?>()
         private val enrichInFlight = ConcurrentHashMap.newKeySet<String>()
         private val enrichAttempts = ConcurrentHashMap<String, Int>()
 
@@ -117,6 +123,7 @@ class HomeChipFeeds
             val chip = chipFor(key) ?: HomeChip.All
             savedState[SELECTED_KEY] = chip.key
             loadJob?.cancel()
+            loadMoreJob?.cancel()
             if (chip == HomeChip.All) {
                 chipsState.update { it.copy(selected = chip.key, feed = null, isRefreshing = false) }
                 return
@@ -176,8 +183,17 @@ class HomeChipFeeds
                 }
             }
             loadJob?.cancel()
+            loadMoreJob?.cancel()
             loadJob =
                 scope.launch(network) {
+                    // A refresh must show new videos, not the same list again: the videos
+                    // the chip already showed are skipped on a forced load.
+                    val previousIds =
+                        if (force) {
+                            (chipsState.value.feed as? ChipFeed.Videos)?.videos?.mapTo(HashSet()) { it.id }.orEmpty()
+                        } else {
+                            emptySet()
+                        }
                     val feed =
                         try {
                             when (chip) {
@@ -185,6 +201,7 @@ class HomeChipFeeds
                                     val discovered =
                                         guestFeed.buildDiscover(
                                             n = HomeChipParams.MAX_VIDEOS,
+                                            skip = previousIds,
                                             filters = { HomeFeedCacheFilters(exclusions = context.exclusions()) },
                                         )
                                     val videos =
@@ -192,38 +209,55 @@ class HomeChipFeeds
                                             .distinctBy { it.id }
                                             .filterValid()
                                             .filterWatched(context.watched())
-                                    if (videos.isEmpty()) ChipFeed.Empty else ChipFeed.Videos(videos)
+                                    when {
+                                        videos.isEmpty() && previousIds.isNotEmpty() -> {
+                                            // Discover found nothing new: keep the list on
+                                            // screen rather than blanking the chip.
+                                            (chipsState.value.feed as? ChipFeed.Videos)
+                                                ?.copy(hasMorePages = false)
+                                                ?: ChipFeed.Empty
+                                        }
+
+                                        videos.isEmpty() -> ChipFeed.Empty
+                                        else -> ChipFeed.Videos(videos, hasMorePages = videos.size >= HomeChipParams.MAX_VIDEOS)
+                                    }
                                 }
 
                                 is HomeChip.TopicChannel -> {
-                                    val page = YouTube.topicChannel(chip.channelId).getOrNull()
+                                    val page =
+                                        firstServerChipPage(
+                                            fetch = { token -> YouTube.topicChannel(chip.channelId, continuation = token) },
+                                            previousIds = previousIds,
+                                        )
                                     if (page == null) {
                                         ChipFeed.Failed
                                     } else {
-                                        val exclusions = context.exclusions()
-                                        val videos =
-                                            page.videos
-                                                .distinctBy { it.id }
-                                                .filterValid()
-                                                .filterWatched(context.watched())
-                                                .filterNot(exclusions::hidesFromRecommendations)
-                                        if (videos.isEmpty()) ChipFeed.Empty else ChipFeed.Videos(videos)
+                                        val (videos, continuation) = page
+                                        synchronized(continuations) { continuations[chip.key] = continuation }
+                                        if (videos.isEmpty()) {
+                                            ChipFeed.Empty
+                                        } else {
+                                            ChipFeed.Videos(videos, hasMorePages = continuation != null)
+                                        }
                                     }
                                 }
 
                                 is HomeChip.Topic -> {
-                                    val page = YouTube.serverHome(params = chip.params).getOrNull()
+                                    val page =
+                                        firstServerChipPage(
+                                            fetch = { token -> YouTube.serverHome(params = chip.params, continuation = token) },
+                                            previousIds = previousIds,
+                                        )
                                     if (page == null) {
                                         ChipFeed.Failed
                                     } else {
-                                        val exclusions = context.exclusions()
-                                        val videos =
-                                            page.videos
-                                                .distinctBy { it.id }
-                                                .filterValid()
-                                                .filterWatched(context.watched())
-                                                .filterNot(exclusions::hidesFromRecommendations)
-                                        if (videos.isEmpty()) ChipFeed.Empty else ChipFeed.Videos(videos)
+                                        val (videos, continuation) = page
+                                        synchronized(continuations) { continuations[chip.key] = continuation }
+                                        if (videos.isEmpty()) {
+                                            ChipFeed.Empty
+                                        } else {
+                                            ChipFeed.Videos(videos, hasMorePages = continuation != null)
+                                        }
                                     }
                                 }
 
@@ -242,6 +276,180 @@ class HomeChipFeeds
                         if (it.selected == chip.key) it.copy(feed = feed, isRefreshing = false) else it
                     }
                 }
+        }
+
+        /**
+         * A server chip's first page. On a refresh, the videos the chip already showed are
+         * dropped and the continuation pages top the list back up, so the refreshed list
+         * stays full of new videos. Returns null when the first request itself fails; when
+         * nothing new turns up at all, the server's own list is kept instead of an empty chip.
+         */
+        private suspend fun firstServerChipPage(
+            fetch: suspend (String?) -> Result<ServerFeedPage>,
+            previousIds: Set<String>,
+        ): Pair<List<Video>, String?>? {
+            val exclusions = context.exclusions()
+            val watched = context.watched()
+            val first = fetch(null).getOrNull() ?: return null
+            val seen = previousIds.toMutableSet()
+            fun fresh(page: ServerFeedPage): List<Video> =
+                page.videos
+                    .distinctBy { it.id }
+                    .filterValid()
+                    .filterWatched(watched)
+                    .filterNot(exclusions::hidesFromRecommendations)
+                    .filterNot { it.id in seen }
+                    .onEach { seen += it.id }
+            val videos = fresh(first).toMutableList()
+            if (previousIds.isNotEmpty()) {
+                var continuation = first.continuation
+                var extraFetches = 0
+                while (videos.size < first.videos.size && continuation != null && extraFetches < 2) {
+                    extraFetches++
+                    val next = fetch(continuation).getOrNull() ?: break
+                    continuation = next.continuation
+                    videos += fresh(next)
+                }
+                if (videos.isEmpty()) {
+                    val fallback =
+                        first.videos
+                            .distinctBy { it.id }
+                            .filterValid()
+                            .filterWatched(watched)
+                            .filterNot(exclusions::hidesFromRecommendations)
+                    return fallback to first.continuation
+                }
+                return videos to continuation
+            }
+            return videos to first.continuation
+        }
+
+        /** The next page of the selected chip, as the viewer scrolls near its end. */
+        fun loadMore() {
+            val chip = chipFor(chipsState.value.selected) ?: return
+            val current = chipsState.value.feed as? ChipFeed.Videos ?: return
+            if (!current.hasMorePages || current.isLoadingMore || chipsState.value.isRefreshing) return
+            loadMoreJob?.cancel()
+            loadMoreJob =
+                scope.launch(network) {
+                    chipsState.update {
+                        val feed = it.feed as? ChipFeed.Videos
+                        if (it.selected != chip.key || feed == null || feed.isLoadingMore) it
+                        else it.copy(feed = feed.copy(isLoadingMore = true, loadMoreFailed = false))
+                    }
+                    val result: ChipPageResult =
+                        try {
+                            when (chip) {
+                                is HomeChip.Discover -> discoverNextPage(current.videos)
+                                is HomeChip.Topic ->
+                                    serverNextPage(chip.key) { token ->
+                                        YouTube.serverHome(params = chip.params, continuation = token)
+                                    }
+                                is HomeChip.TopicChannel ->
+                                    serverNextPage(chip.key) { token ->
+                                        YouTube.topicChannel(chip.channelId, continuation = token)
+                                    }
+                                else -> ChipPageResult.Done(emptyList(), false)
+                            }
+                        } catch (cancellation: CancellationException) {
+                            throw cancellation
+                        } catch (error: Exception) {
+                            Log.d(TAG, "Chip ${chip.key} load-more failed: ${error.message}")
+                            ChipPageResult.Failed
+                        }
+                    val state = chipsState.value
+                    val feed = state.feed as? ChipFeed.Videos
+                    if (state.selected == chip.key && feed != null) {
+                        when (result) {
+                            ChipPageResult.Failed -> {
+                                chipsState.update {
+                                    val latest = it.feed as? ChipFeed.Videos
+                                    if (it.selected != chip.key || latest == null) it
+                                    else it.copy(feed = latest.copy(isLoadingMore = false, loadMoreFailed = true))
+                                }
+                            }
+
+                            is ChipPageResult.Done -> {
+                                val shown = feed.videos.mapTo(HashSet()) { it.id }
+                                val fresh = result.videos.filterNot { it.id in shown }
+                                val updated =
+                                    feed.copy(
+                                        videos = feed.videos + fresh,
+                                        hasMorePages = result.hasMore,
+                                        isLoadingMore = false,
+                                        loadMoreFailed = false,
+                                    )
+                                cache.replace(chip, updated)
+                                chipsState.update {
+                                    if (it.selected == chip.key) it.copy(feed = updated) else it
+                                }
+                            }
+                        }
+                    } else {
+                        // The viewer moved on mid-load: leave the cached result loadable,
+                        // not stuck showing a load that never lands. Only touch the cache
+                        // when it still holds this very feed — a refresh may have replaced it.
+                        val cached = cache.get(chip, System.currentTimeMillis())
+                        if (cached == current) {
+                            cache.replace(chip, current.copy(isLoadingMore = false, loadMoreFailed = result is ChipPageResult.Failed))
+                        }
+                    }
+                }
+        }
+
+        /** Scrolling near the end of the selected chip loads its next page. */
+        fun loadMoreIfNearEnd(lastVisibleVideoIndex: Int) {
+            val feed = chipsState.value.feed as? ChipFeed.Videos ?: return
+            if (!feed.hasMorePages || feed.isLoadingMore || chipsState.value.isRefreshing) return
+            if (feed.videos.size - 1 - lastVisibleVideoIndex <= HOME_PREFETCH_TRIGGER_REMAINING_VIDEOS) loadMore()
+        }
+
+        /** The viewer's retry after a next-page load failed. */
+        fun retryLoadMore() {
+            val feed = chipsState.value.feed as? ChipFeed.Videos ?: return
+            if (!feed.loadMoreFailed) return
+            chipsState.update { state ->
+                val current = state.feed as? ChipFeed.Videos
+                if (current == null) state else state.copy(feed = current.copy(loadMoreFailed = false))
+            }
+            loadMore()
+        }
+
+        /** Discover's next page: another draw of unliked topics, skipping what is shown. */
+        private suspend fun discoverNextPage(shown: List<Video>): ChipPageResult {
+            val shownIds = shown.mapTo(HashSet()) { it.id }
+            val discovered =
+                guestFeed.buildDiscover(
+                    n = HomeChipParams.LOAD_MORE_PAGE_SIZE,
+                    skip = shownIds,
+                    filters = { HomeFeedCacheFilters(exclusions = context.exclusions()) },
+                )
+            val fresh =
+                discovered
+                    .distinctBy { it.id }
+                    .filterValid()
+                    .filterWatched(context.watched())
+                    .filterNot { it.id in shownIds }
+            return ChipPageResult.Done(fresh, fresh.size >= HomeChipParams.LOAD_MORE_PAGE_SIZE)
+        }
+
+        /** A server chip's next page, from its stored continuation. */
+        private suspend fun serverNextPage(
+            chipKey: String,
+            fetch: suspend (String?) -> Result<ServerFeedPage>,
+        ): ChipPageResult {
+            val token = synchronized(continuations) { continuations[chipKey] } ?: return ChipPageResult.Done(emptyList(), false)
+            val page = fetch(token).getOrNull() ?: return ChipPageResult.Failed
+            val exclusions = context.exclusions()
+            val watched = context.watched()
+            val videos =
+                page.videos
+                    .distinctBy { it.id }
+                    .filterValid()
+                    .filterWatched(watched)
+                    .filterNot(exclusions::hidesFromRecommendations)
+            synchronized(continuations) { continuations[chipKey] = page.continuation }
+            return ChipPageResult.Done(videos, page.continuation != null)
         }
 
         /** Fills a card the grid has just shown with its channel's avatar, a few at a time. */
@@ -265,7 +473,15 @@ class HomeChipFeeds
                 runCatching { homeFeedCache.saveVideoMetadata(listOf(enriched)) }
                 chipsState.update { state ->
                     val feed = state.feed as? ChipFeed.Videos ?: return@update state
-                    state.copy(feed = ChipFeed.Videos(feed.videos.map { if (it.id == video.id) enriched else it }))
+                    state.copy(
+                        feed =
+                            ChipFeed.Videos(
+                                feed.videos.map { if (it.id == video.id) enriched else it },
+                                hasMorePages = feed.hasMorePages,
+                                isLoadingMore = feed.isLoadingMore,
+                                loadMoreFailed = feed.loadMoreFailed,
+                            ),
+                    )
                 }
             }
         }
@@ -278,3 +494,13 @@ class HomeChipFeeds
             const val SELECTED_KEY = "home_selected_chip"
         }
     }
+
+/** One chip page load's outcome: a failure, or videos plus whether more pages exist. */
+private sealed interface ChipPageResult {
+    data object Failed : ChipPageResult
+
+    data class Done(
+        val videos: List<Video>,
+        val hasMore: Boolean,
+    ) : ChipPageResult
+}
