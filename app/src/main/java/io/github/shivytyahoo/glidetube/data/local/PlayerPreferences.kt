@@ -200,6 +200,7 @@ class PlayerPreferences(
         val HOME_SHORTS_SHELF_ENABLED = booleanPreferencesKey("home_shorts_shelf_enabled")
         val HOME_SUBSCRIPTIONS_ENABLED = booleanPreferencesKey("home_subscriptions_enabled")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val CAR_VIDEO_NOTICE_ACKNOWLEDGED = booleanPreferencesKey("car_video_notice_acknowledged")
         val SUBSCRIPTION_COLLABORATIONS_ENABLED = booleanPreferencesKey("subscription_collaborations_enabled")
         val SHOW_WATCH_PROGRESS = booleanPreferencesKey("show_watch_progress")
         val WATCH_HISTORY_PAUSED = booleanPreferencesKey("watch_history_paused")
@@ -1140,6 +1141,17 @@ class PlayerPreferences(
     suspend fun setOnboardingDone(done: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
             preferences[Keys.ONBOARDING_DONE] = done
+        }
+    }
+
+    /** Whether the car video safety notice was acknowledged; it shows only on the first launch. */
+    val carVideoNoticeAcknowledged: Flow<Boolean> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.CAR_VIDEO_NOTICE_ACKNOWLEDGED] ?: false }
+
+    suspend fun setCarVideoNoticeAcknowledged(acknowledged: Boolean) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.CAR_VIDEO_NOTICE_ACKNOWLEDGED] = acknowledged
         }
     }
 

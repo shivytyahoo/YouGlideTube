@@ -52,7 +52,7 @@ import io.github.shivytyahoo.glidetube.utils.formatDurationMillis
 
 @Composable
 internal fun CarVideoScreen(
-    noticeAcknowledged: Boolean,
+    noticeAcknowledged: Boolean?,
     query: String,
     searchState: CarVideoSearchState,
     currentVideo: Video?,
@@ -69,6 +69,10 @@ internal fun CarVideoScreen(
     modifier: Modifier = Modifier,
 ) {
     BackHandler(enabled = currentVideo != null) { onBackToSearch() }
+    if (noticeAcknowledged == null) {
+        Box(modifier = modifier.fillMaxSize())
+        return
+    }
     if (!noticeAcknowledged) {
         CarVideoNotice(onAcknowledge = onAcknowledgeNotice, modifier = modifier)
         return
@@ -88,6 +92,7 @@ internal fun CarVideoScreen(
             playerState = playerState,
             positionMs = positionMs,
             durationMs = durationMs,
+            isCarConnected = rememberIsCarConnected(),
             onBackToSearch = onBackToSearch,
             onPlayPause = onPlayPause,
             onSeek = onSeek,
@@ -241,31 +246,34 @@ private fun CarVideoPlayer(
     playerState: EnhancedPlayerState,
     positionMs: Long,
     durationMs: Long,
+    isCarConnected: Boolean,
     onBackToSearch: () -> Unit,
     onPlayPause: () -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        Surface(
-            color = MaterialTheme.colorScheme.errorContainer,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        if (isCarConnected) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Warning,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.car_video_notice_banner),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.car_video_notice_banner),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                }
             }
         }
         Box(

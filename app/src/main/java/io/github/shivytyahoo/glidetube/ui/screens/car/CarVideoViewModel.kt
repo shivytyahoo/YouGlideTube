@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.ui.screens.car
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
@@ -37,11 +38,14 @@ internal class CarVideoViewModel
     constructor(
         private val repository: YouTubeRepository,
         private val playerManager: EnhancedPlayerManager,
+        private val preferences: PlayerPreferences,
     ) : ViewModel() {
         val playerState: StateFlow<EnhancedPlayerState> = playerManager.playerState
 
-        private val _noticeAcknowledged = MutableStateFlow(false)
-        val noticeAcknowledged: StateFlow<Boolean> = _noticeAcknowledged.asStateFlow()
+        // Null while the stored acknowledgement loads, so the notice never flashes
+        // on a later launch before the stored value arrives.
+        private val _noticeAcknowledged = MutableStateFlow<Boolean?>(null)
+        val noticeAcknowledged: StateFlow<Boolean?> = _noticeAcknowledged.asStateFlow()
 
         private val _query = MutableStateFlow("")
         val query: StateFlow<String> = _query.asStateFlow()
@@ -52,8 +56,17 @@ internal class CarVideoViewModel
         private val _currentVideo = MutableStateFlow<Video?>(null)
         val currentVideo: StateFlow<Video?> = _currentVideo.asStateFlow()
 
+        init {
+            viewModelScope.launch {
+                preferences.carVideoNoticeAcknowledged.collect { _noticeAcknowledged.value = it }
+            }
+        }
+
         fun acknowledgeNotice() {
             _noticeAcknowledged.value = true
+            viewModelScope.launch {
+                preferences.setCarVideoNoticeAcknowledged(true)
+            }
         }
 
         fun onQueryChange(value: String) {

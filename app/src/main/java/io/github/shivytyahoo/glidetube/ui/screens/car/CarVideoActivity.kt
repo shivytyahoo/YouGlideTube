@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
 /**
  * Video on the car screen, sideloaded test build: the activity is listed by Android Auto
  * through the car-launcher declaration in the manifest, and plays video with the app's own
- * player stack. The safety notice shows on every launch, before any video can play.
+ * player stack. The safety notice shows once, on the first launch, before any video can play.
  */
 @AndroidEntryPoint
 class CarVideoActivity : ComponentActivity() {

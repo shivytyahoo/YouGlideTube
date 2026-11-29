@@ -6,6 +6,7 @@
 - Thumbnails are fast and high-quality again: feed cards ask for hq720 first, with hqdefault behind it
 - Android Auto: music plays in the car, with car search now shown, empty folders removed, and album titles displayed
 - Android Auto video: watch videos on the car screen, parked or on the road, with a safety reminder never to watch while driving
+- Car video notice now shows only once: the first time you open Car Video. The safety banner appears only when connected to Android Auto, never on the phone.
 
 ## 1.1.4 — 2026-11-28
 
