@@ -231,11 +231,13 @@
         <!-- Media3 Music Service -->
         <service
             android:name=".service.Media3MusicService"
+            android:enabled="true"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
             <intent-filter>
                 <action android:name="androidx.media3.session.MediaLibraryService"/>
                 <action android:name="android.media.browse.MediaBrowserService"/>
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
         

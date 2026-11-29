@@ -2,20 +2,20 @@ package io.github.shivytyahoo.glidetube.service.auto
 
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.toPlaylistInfo
-import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.model.toMusicTrack
+import io.github.shivytyahoo.glidetube.data.music.DownloadManager
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.data.music.model.audioMusicOnly
 import io.github.shivytyahoo.glidetube.data.music.model.toMusicTrack
 import io.github.shivytyahoo.glidetube.data.newmusic.InnertubeMusicService
+import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
 import io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
-import io.github.shivytyahoo.glidetube.data.music.DownloadManager
 import io.github.shivytyahoo.glidetube.data.music.MusicSessionLibrary as MusicHistoryRepository
 
 /**
@@ -47,13 +47,15 @@ class AutoLibrary
         /** The songs under [parentId], or null when it is not a list of songs. */
         suspend fun tracks(parentId: String): List<MusicTrack>? {
             AutoBrowseTree.playlistIdOf(parentId)?.let { id ->
-                return youTubePlaylists.complete(id)?.videos.orEmpty().map { it.toMusicTrack() }
+                return youTubePlaylists
+                    .complete(id)
+                    ?.videos
+                    .orEmpty()
+                    .map { it.toMusicTrack() }
             }
             AutoBrowseTree.searchQueryOf(parentId)?.let { return search(it) }
             return when (parentId) {
                 AutoBrowseTree.ON_REPEAT -> musicHistory.onRepeatTracks(MIX_SIZE)
-                AutoBrowseTree.RIGHT_NOW -> emptyList()
-                AutoBrowseTree.REDISCOVER -> emptyList()
                 AutoBrowseTree.LIKED -> musicHistory.favorites.first()
                 AutoBrowseTree.DOWNLOADS -> downloads.downloadedTracks.first().map { it.track }
                 AutoBrowseTree.RECENT -> musicHistory.history.first()

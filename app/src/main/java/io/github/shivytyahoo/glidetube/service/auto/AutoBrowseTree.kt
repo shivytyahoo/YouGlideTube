@@ -12,8 +12,6 @@ internal object AutoBrowseTree {
     const val QUEUE = "auto:queue"
 
     const val ON_REPEAT = "auto:on_repeat"
-    const val REDISCOVER = "auto:rediscover"
-    const val RIGHT_NOW = "auto:right_now"
 
     const val LIKED = "auto:liked"
     const val DOWNLOADS = "auto:downloads"
@@ -27,7 +25,7 @@ internal object AutoBrowseTree {
     const val DEFAULT_ROOT_LIMIT = 4
 
     val tabs = listOf(FOR_YOU, LIBRARY, PLAYLISTS, QUEUE)
-    val mixes = listOf(ON_REPEAT, RIGHT_NOW, REDISCOVER)
+    val mixes = listOf(ON_REPEAT)
     val libraryLists = listOf(LIKED, DOWNLOADS, RECENT)
 
     fun rootTabs(limit: Int): List<String> = tabs.take(limit.takeIf { it > 0 } ?: DEFAULT_ROOT_LIMIT)

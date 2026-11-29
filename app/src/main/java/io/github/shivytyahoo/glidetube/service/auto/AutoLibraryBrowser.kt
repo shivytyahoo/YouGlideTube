@@ -16,11 +16,9 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
-import io.github.shivytyahoo.glidetube.data.music.model.MusicTimeBucket
 import io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
 import io.github.shivytyahoo.glidetube.player.musicAudioUri
 import io.github.shivytyahoo.glidetube.player.musicMediaItem
-import io.github.shivytyahoo.glidetube.ui.components.music.section.rotationTitleRes
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -56,6 +54,8 @@ internal class AutoLibraryBrowser(
                     Bundle().apply {
                         putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_BROWSABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
                         putInt(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_PLAYABLE, MediaConstants.EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
+                        // The car only offers search when the root says it is supported.
+                        putBoolean("android.media.browse.SEARCH_SUPPORTED", true)
                     },
                 ).build()
         return Futures.immediateFuture(LibraryResult.ofItem(folder(AutoBrowseTree.ROOT), rootParams))
@@ -291,6 +291,7 @@ internal class AutoLibraryBrowser(
                     .Builder()
                     .setTitle(track.title)
                     .setArtist(track.artist)
+                    .apply { if (track.album.isNotBlank()) setAlbumTitle(track.album) }
                     .setArtworkUri(AutoArtworkProvider.uriFor(context, track.listThumbnailUrl))
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
@@ -310,8 +311,6 @@ internal class AutoLibraryBrowser(
             AutoBrowseTree.PLAYLISTS -> context.getString(R.string.library_playlists_label)
             AutoBrowseTree.QUEUE -> context.getString(R.string.auto_tab_queue)
             AutoBrowseTree.ON_REPEAT -> context.getString(R.string.section_on_repeat)
-            AutoBrowseTree.RIGHT_NOW -> context.getString(MusicTimeBucket.fromTimestamp(System.currentTimeMillis()).rotationTitleRes())
-            AutoBrowseTree.REDISCOVER -> context.getString(R.string.section_rediscover)
             AutoBrowseTree.LIKED -> context.getString(R.string.liked_music_playlist)
             AutoBrowseTree.DOWNLOADS -> context.getString(R.string.downloads_title)
             AutoBrowseTree.RECENT -> context.getString(R.string.section_recently_played)
