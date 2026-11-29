@@ -11,7 +11,7 @@
 - Feeds stay fresh and endless: Home, Discover and the More topics keep bringing new videos as you scroll, and every refresh lists new videos instead of the same ones again, signed in or as a guest
 - TV remote navigation fixed: on TV you can now move down past a video to the content below it, on channel pages, the watch page, search and everywhere else in the app
 - Opening a profile from comments now loads the channel: a failed load shows an error with retry instead of an endless spinner with no videos
-- Walled videos play again: when every direct client is blocked, the app now keeps the web session's formats — with their attestation attached — instead of dropping them all, so a video that would not play at all has a way to play
+- Walled videos play again: when every direct client is blocked, the app now keeps the web session itself — even when it carries no direct stream URLs — instead of dropping it, and re-rolls to a genuinely fresh visitor, so a video that would not play at all has a way to play
 
 ## 1.1.4 — 2026-11-28
 

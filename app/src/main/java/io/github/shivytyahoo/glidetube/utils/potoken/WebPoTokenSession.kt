@@ -278,10 +278,12 @@ object WebPoTokenSession {
                     logWall("$client walled this visitor, but the re-roll budget is spent")
                     return@withLock false
                 }
-            val fresh = YouTube.visitorData().getOrNull()?.takeIf { it.isNotBlank() }
+            val current = YouTube.visitorData
+            val fresh =
+                YouTube.mintVisitorData().getOrNull()?.takeIf { it.isNotBlank() && it != current }
             if (fresh == null) {
                 store.refundReroll(takenAt)
-                logWall("$client walled this visitor; no fresh visitor could be fetched")
+                logWall("$client walled this visitor; no fresh visitor could be minted (mint failed or identical)")
                 return@withLock false
             }
             lastWallRerollMs = now
@@ -323,10 +325,12 @@ object WebPoTokenSession {
                         null
                     }
                 }
-            val fresh = YouTube.visitorData().getOrNull()?.takeIf { it.isNotBlank() }
+            val current = YouTube.visitorData
+            val fresh =
+                YouTube.mintVisitorData().getOrNull()?.takeIf { it.isNotBlank() && it != current }
             if (fresh == null) {
                 takenAt?.let(store::refundReroll)
-                logWall("every client walled this visitor at /player; no fresh visitor could be fetched")
+                logWall("every client walled this visitor at /player; no fresh visitor could be minted (mint failed or identical)")
                 return PlayerWallReroll.UNAVAILABLE
             }
             lastWallRerollMs = now

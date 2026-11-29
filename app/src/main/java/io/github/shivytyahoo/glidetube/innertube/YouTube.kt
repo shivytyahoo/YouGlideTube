@@ -3737,6 +3737,17 @@ object YouTube {
                 }.jsonPrimitive.content
         }
 
+    /**
+     * A genuinely fresh visitor for a re-roll: mint one from visitor_id, falling back to the
+     * sw.js_data scrape when the mint fails. The scrape can return the visitor already in
+     * use, so callers must check the result differs before treating it as a re-roll.
+     */
+    suspend fun mintVisitorData(): Result<String> =
+        runCatching {
+            innerTube.mintVisitorId()?.takeIf { it.isNotBlank() }
+                ?: visitorData().getOrThrow()
+        }
+
     suspend fun oauthIdentity(): Result<OAuthIdentity> = runCatching { innerTube.accountsList() }
 
     suspend fun accountInfo(): Result<AccountInfo> =

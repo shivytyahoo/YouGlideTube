@@ -278,6 +278,7 @@ class InnerTube {
         client: YouTubeClient,
         setLogin: Boolean = false,
         apiUrl: String? = null,
+        includeVisitorHeader: Boolean = true,
     ) {
         val useMainSite = apiUrl != null && apiUrl != YouTubeClient.API_URL_YOUTUBE_MUSIC
         val origin = if (useMainSite) YouTubeClient.ORIGIN_YOUTUBE else YouTubeClient.ORIGIN_YOUTUBE_MUSIC
@@ -291,7 +292,7 @@ class InnerTube {
             append("X-YouTube-Client-Version", client.clientVersion)
             append("X-Origin", origin)
             append("Referer", referer)
-            visitorData?.let { append("X-Goog-Visitor-Id", it) }
+            if (includeVisitorHeader) visitorData?.let { append("X-Goog-Visitor-Id", it) }
             if (setLogin && client.loginSupported) {
                 cookie?.let { cookie ->
                     append("cookie", cookie)
@@ -1329,6 +1330,32 @@ class InnerTube {
     }
 
     suspend fun getSwJsData() = httpClient.get("https://music.youtube.com/sw.js_data")
+
+    /**
+     * Mints a fresh visitorData from POST /youtubei/v1/visitor_id. Unlike the sw.js_data
+     * scrape, which sends no identity and can hand back the visitor already in use, this
+     * asks the server for a new one — so a re-roll after a wall is a genuinely different
+     * visitor. The request carries no visitor header and no visitor in its context.
+     */
+    suspend fun mintVisitorId(): String? =
+        withRetry {
+            httpClient
+                .post("visitor_id") {
+                    ytClient(YouTubeClient.WEB, includeVisitorHeader = false)
+                    setBody(
+                        VisitorIdBody(
+                            context = YouTubeClient.WEB.toContext(locale, visitorData = null, dataSyncId = null),
+                        ),
+                    )
+                }.body<JsonObject>()
+                .let {
+                    it["responseContext"]
+                        ?.jsonObject
+                        ?.get("visitorData")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                }?.takeIf { it.isNotBlank() }
+        }
 
     suspend fun accountMenu(client: YouTubeClient) =
         httpClient.post("account/account_menu") {

@@ -307,8 +307,9 @@ object InnerTubeVideoStreamExtractor {
      * Runs only the guarded SABR upgrade over an already-resolved direct result: the direct
      * result is returned unchanged when it is live, already SABR-backed, or not
      * quality-incomplete, when the upgrade times out, or when it does not beat the direct
-     * ceiling. The returned result is never SABR-only — a SABR session without playable direct
-     * formats is dropped inside the upgrade, exactly as the inline path does.
+     * ceiling. A SABR-only result can replace direct when it beats the ceiling: the native
+     * SABR session plays it, so dropping it would strand a video the direct ladder only
+     * serves low.
      */
     suspend fun upgradeToSabr(
         videoId: String,
@@ -515,6 +516,23 @@ object InnerTubeVideoStreamExtractor {
                 return if (liveDetected[0] && !it.isLive) it.copy(isLive = true) else it
             }
         } else {
+            // ANDROID_KIDS is a separate app client: when the fast race was bot-walled it can
+            // still serve the video, so try it before the SABR path instead of after. Gated on
+            // the wall, so an unwalled video never pays a direct attempt here.
+            if (PlayabilityVerdict.everyClientWalled(failureReasons)) {
+                tryDirectClients(
+                    videoId,
+                    listOf(YouTubeClient.ANDROID_KIDS),
+                    failureReasons,
+                    liveDetected = liveDetected,
+                    retryTimeoutOnce = true,
+                )?.let {
+                    val result = if (audioOnly || skipSabrUpgrade) it else maybeUpgradeToSabr(videoId, it, failureReasons)
+                    Log.w(TAG, "Extraction OK for $videoId via ANDROID_KIDS (mode=${resultMode(result)})")
+                    PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via ANDROID_KIDS mode=${resultMode(result)}")
+                    return result
+                }
+            }
             // 2) Durable path: web client + BotGuard PoToken + SABR. Ranked above every remaining
             // direct client because it is the only other path whose token YouGlideTube can actually mint —
             // the clients below it are all served unattested and can be cut off mid-playback.
@@ -1468,17 +1486,15 @@ object InnerTubeVideoStreamExtractor {
                     "formats pot=${streamingPot != null}",
             )
 
-            // A SABR session on its own cannot play — the server never sends an init segment, so
-            // ExoPlayer has nothing to sniff. Its direct formats are the whole value of this path,
-            // and without them the ladder is better off trying the next client than returning a
-            // result that only looks playable.
+            // A resolved SABR session reaches the player even with no direct formats: the
+            // native SABR datasource fetches init segments through the session itself, and
+            // MediaLoader falls back to it when no direct source resolves. Dropping the
+            // session here used to strand walled videos with no playable path at all.
             if (videoFormats.isEmpty() || audioFormats.isEmpty()) {
-                failureReasons.add("$label: SABR resolved but no format survived decipher/n-transform")
                 PlayerDiagnostics.logWarning(
                     TAG,
-                    "$label+SABR $videoId: session resolved but 0 playable formats — falling through to the next client",
+                    "$label+SABR $videoId: session ready, 0 direct formats — returning SABR-only result",
                 )
-                return null
             }
 
             return VideoExtractionResult(
@@ -1611,6 +1627,17 @@ object InnerTubeVideoStreamExtractor {
         val dropped = size - result.size
         if (dropped > 0) {
             Log.w(TAG, "decipher dropped $dropped/$size formats for $videoId (ciphers=${ciphers.size}, solved=${solved.size})")
+        }
+        // When nothing was solvable, say what the formats actually carried: absent URLs and
+        // ciphers mean the session has nothing to solve, while present-but-unparseable
+        // ciphers would point at the cipher parser instead.
+        if (ciphers.isEmpty() && dropped > 0) {
+            val sample = firstOrNull { it.url.isNullOrEmpty() }
+            Log.w(
+                TAG,
+                "decipher sample for $videoId: itag=${sample?.itag} " +
+                    "sigCipherLen=${sample?.signatureCipher?.length} cipherLen=${sample?.cipher?.length}",
+            )
         }
         return result
     }

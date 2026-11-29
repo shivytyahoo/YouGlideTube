@@ -379,16 +379,19 @@ class PlaybackLoadResolver
             const val SABR_LOAD_TIMEOUT_MS = 120_000L
 
             /**
-             * A SABR session used to count as playable on its own. It is not: the server never
-             * sends an init segment, so ExoPlayer cannot sniff the stream and the video fails
-             * however long the pipeline waits. Playability is the direct formats, and a result
-             * without them should let the ladder move on rather than end the load.
+             * A SABR session used to count as unplayable on its own: the server never sends an
+             * init segment to ExoPlayer's generic sources, so a SABR-only load failed however
+             * long the pipeline waited (measured 2026-09-21). That is still true of the generic
+             * sources — but the native SABR datasource fetches init segments through the
+             * session itself, and MediaLoader falls back to it when no direct source resolves.
+             * A resolved session is therefore playable; playability is the direct formats OR
+             * the session.
              */
             fun innerTubeHasPlayableVod(result: InnerTubeVideoStreamExtractor.VideoExtractionResult): Boolean {
                 if (result.isLive) return false
                 val hasVideo = result.videoFormats.any { !it.url.isNullOrEmpty() }
                 val hasAudio = result.audioFormats.any { !it.url.isNullOrEmpty() }
-                return hasVideo && hasAudio
+                return (hasVideo && hasAudio) || result.sabrInfo != null
             }
 
             fun innerTubeCanStartPlayback(result: InnerTubeVideoStreamExtractor.VideoExtractionResult): Boolean {
