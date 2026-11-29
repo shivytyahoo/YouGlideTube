@@ -1,70 +1,53 @@
 # Android Auto test checklist
 
-Ye list YouGlideTube ko gaadi mein check karne ke liye hai. Car mein **sirf music (audio)**
-chalta hai — video car screen pe nahi aata, ye Android Auto ka rule hai. Gaadi chalte waqt
-bhi audio chalta rehta hai, wahi expected hai.
+Use this list to check YouGlideTube in the car. In the car, **only music (audio)**
+plays — video never appears on the car screen; that is an Android Auto rule. Audio
+keeps playing while the car is moving, and that is the expected behaviour.
 
-## Phone setup (ek baar)
+## Phone setup (one time)
 
-1. Phone mein latest YouGlideTube APK install karo (GitHub release wala).
-2. Phone mein **Android Auto** app kholo → neeche scroll karke **Version** pe **10 baar tap**
-   karo, jab tak "Developer mode enabled" toast na aaye.
-3. Upar right corner ke **⋮ menu → Developer settings** mein jao → **Unknown sources ON**
-   karo. (Sideloaded app — GitHub APK — bina iske car mein nahi dikhega.)
-4. Phone ko **restart** karo — Android Auto apni app list cache karta hai.
+1. Install the latest YouGlideTube APK on your phone (the one from the GitHub release).
+2. Open the **Android Auto** app on your phone → scroll down and tap **Version 10 times**,
+   until the "Developer mode enabled" toast appears.
+3. Open the **⋮ menu → Developer settings** in the top-right corner → turn **Unknown sources ON**.
+   (Sideloaded app — the GitHub APK — will not show in the car without this.)
+4. **Restart** your phone — Android Auto caches its app list.
 
-## Car mein connect karo
+## Connect in the car
 
-- Phone ko car se **USB cable** se connect karo (ya wireless, agar car support kare).
-- Car screen pe Android Auto khulne ke baad launcher (apps grid) mein **YouGlideTube** dhoondo.
-- Pehle phone pe check kar sakte ho: Android Auto app → ⋮ → **Customize launcher** —
-  is list mein YouGlideTube dikhna chahiye. Nahi dikhe to neeche "App nahi dikh raha" dekho.
+- Connect your phone to the car with a **USB cable** (or wirelessly, if the car supports it).
+- Once Android Auto opens on the car screen, look for **YouGlideTube** in the launcher (apps grid).
+- You can check on the phone first: Android Auto app → ⋮ → **Customize launcher** —
+  YouGlideTube should be in this list. If it is not, see "If the app does not show up" below.
 
-## Checks (ek-ek karke, jo fail ho use note karo)
+## Checks (one by one — note any that fail)
 
-1. **App dikhta hai** — car launcher mein YouGlideTube ka icon hai, tap karne pe khulta hai.
-2. **Browse** — For You → On Repeat khulta hai; Library → Liked / Downloads / Recent
-   khulte hain; Playlists khulta hai; Queue khulta hai. (Pehli baar Playlists khaali
-   dikhe to ek baar back jaake dobara kholo — pehle load mein account playlists
-   refresh ho rahi hoti hain.)
-3. **Play** — kisi list se ek gaana tap karo: bajna shuru hona chahiye, aur uske baad
-   list ke aage wale gaane apne aap chalte rehne chahiye (queue continue).
-4. **Next / Previous** — car ke controls se next aur previous gaana badalta hai.
-5. **Search (type karke)** — car mein search kholo, koi gaana/artist likho, result
-   aana chahiye; result tap karne pe bajna chahiye.
-6. **Search (bolke)** — steering ka mic dabake bolo: "Hey Google, play *<gaana>* on
-   YouGlideTube" — gaana bajna chahiye.
-7. **Artwork** — browse list aur now-playing screen dono pe gaane ki photo dikhni chahiye.
-8. **Now-playing** — gaane ka title, artist aur album (jab ho) dikhna chahiye.
-9. **Gaadi chalte waqt** — gaana bajate hue gaadi chalao: audio chalta rehna chahiye,
-   rukna nahi chahiye. Video kabhi nahi aayega — ye expected hai.
-10. **Disconnect / reconnect** — cable nikaal ke dobara lagao: app wapas dikhna chahiye.
-11. **Bina sign-in** — phone pe app se sign out karke dobara connect karo: car tree
-    phir bhi khulna chahiye (local lists + search kaam karein; Playlists sign-out mein
-    khaali rehta hai — expected hai).
-12. **Offline (optional)** — phone ko airplane mode mein daal ke Downloads se gaana
-    bajao: bina internet ke bajna chahiye.
+1. **App shows up** — YouGlideTube has an icon in the car launcher, and tapping it opens the app.
+2. **Browse** — For You → On Repeat opens; Library → Liked / Downloads / Recent open; Playlists opens; Queue opens. (If Playlists looks empty the first time, go back and open it again — account playlists are still refreshing on the first load.)
+3. **Play** — tap a song in any list: it should start playing, and the songs after it in the list should keep playing on their own (queue continues).
+4. **Next / Previous** — the car's controls move to the next and previous song.
+5. **Search (by typing)** — open search in the car, type a song or artist name, results should appear; tapping a result should play it.
+6. **Search (by voice)** — press the mic on the steering wheel and say: "Hey Google, play *<song>* on YouGlideTube" — the song should play.
+7. **Artwork** — the song's picture should show in the browse list and on the now-playing screen.
+8. **Now-playing** — the song's title, artist and album (when available) should be shown.
+9. **While driving** — drive with a song playing: the audio should keep playing and not stop. Video will never appear — that is expected.
+10. **Disconnect / reconnect** — unplug the cable and plug it back in: the app should show up again.
+11. **Signed out** — sign out of the app on your phone and connect again: the car tree should still open (local lists + search work; Playlists stays empty when signed out — that is expected).
+12. **Offline (optional)** — put your phone in airplane mode and play a song from Downloads: it should play without internet.
 
-## App nahi dikh raha to
+## If the app does not show up
 
-1. Upar wale setup steps dobara check karo — khaas taur pe **Unknown sources ON** hai ya nahi.
-2. Phone restart karo, phir Customize launcher mein dekho.
-3. APK dobara install karo (purana uninstall karke naya install karna behtar hai).
-4. Phir bhi na dikhe to ye bhej do: phone model, Android version, Android Auto version,
-   aur Customize launcher list ka screenshot.
+1. Check the setup steps above again — especially whether **Unknown sources** is ON.
+2. Restart your phone, then check Customize launcher again.
+3. Reinstall the APK (uninstalling the old one and installing the new one is best).
+4. If it still does not show up, send this: phone model, Android version, Android Auto version, and a screenshot of the Customize launcher list.
 
-## Kya wapas bhejna hai
+## What to send back
 
-- Kaun sa step fail hua aur uske bajay kya hua (jaise: "step 3 — gaana tap kiya, kuch nahi baja").
-- Agar playback fail ho to app se **diagnostics report** bhej do.
-- Agar sab pass ho to bas "sab chal gaya" — phir video-audio mode (gaadi mein video ka
-  sirf audio) agla step hoga.
+- Which step failed and what happened instead (for example: "step 3 — tapped a song, nothing played").
+- If playback fails, send a **diagnostics report** from the app.
+- If everything passes, just send "everything works" — then the video-audio mode (audio-only for videos in the car) is the next step.
 
-## Bina gaadi ke test (DHU emulator, optional)
+## Testing without a car (DHU emulator, optional)
 
-Computer pe test karna ho to Android Studio → SDK Manager → SDK Tools → **Android Auto
-Desktop Head Unit Emulator** install karo. Phone mein Developer options mein **USB
-debugging** ON karo, Android Auto ki Developer settings mein **Start head unit server**
-tick karo, phone USB se connect karke `adb forward tcp:5277 tcp:5277` chalao, phir
-Desktop Head Unit kholo. Isme car screen ka emulator dikhega aur upar wale saare
-checks waise hi kiye ja sakte hain.
+To test on a computer, open Android Studio → SDK Manager → SDK Tools → install the **Android Auto Desktop Head Unit Emulator**. In your phone's Developer options turn **USB debugging** ON, in Android Auto's Developer settings tick **Start head unit server**, connect the phone over USB and run `adb forward tcp:5277 tcp:5277`, then open the Desktop Head Unit. It shows a car-screen emulator where all the checks above can be done the same way.
