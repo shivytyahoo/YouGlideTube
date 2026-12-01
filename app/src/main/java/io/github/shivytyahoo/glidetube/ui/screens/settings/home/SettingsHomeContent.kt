@@ -17,7 +17,6 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.shared.DeepGlideState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitchRow
-import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.deepGlideStatus
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.DestinationIndex
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.HomeIndex
@@ -80,16 +79,15 @@ internal fun SettingsListScope.homeContent(
         page(SettingsDestination.PLAYBACK)
         // TV only: the method choice is three taps deep on the Playback page, so TV gets a
         // direct row for it here, opening the same dialog. Mobile keeps the existing paths.
-        if (LocalDpadNavigation.current) {
-            row(HomeIndex.playbackMethod.key) { shape ->
-                GlideNavRow(
-                    title = stringResource(HomeIndex.playbackMethod.title),
-                    supportingText = playbackMethodLabel(state.playbackMethod),
-                    onClick = actions.onPlaybackMethodClick,
-                    leadingIcon = destinationIcon(SettingsDestination.PLAYBACK),
-                    shape = shape,
-                )
-            }
+        // The row's TvOnly availability hides it off TV — entryRow does the filtering.
+        entryRow(HomeIndex.playbackMethod) { shape ->
+            GlideNavRow(
+                title = stringResource(HomeIndex.playbackMethod.title),
+                supportingText = playbackMethodLabel(state.playbackMethod),
+                onClick = actions.onPlaybackMethodClick,
+                leadingIcon = destinationIcon(SettingsDestination.PLAYBACK),
+                shape = shape,
+            )
         }
         page(SettingsDestination.QUALITY)
         page(SettingsDestination.INTEGRATIONS)
