@@ -48,6 +48,8 @@ class TvTabsTest {
     fun `roots are the tabs plus Settings and Notifications`() {
         val navigation = tvNavigation(emptyList(), GlideTab.Home.id, allOn)
 
-        assertThat(navigation.rootRoutes).containsExactlyElementsIn(navigation.tabs.map(GlideTab::route) + TV_SETTINGS_ROUTE + TV_NOTIFICATIONS_ROUTE)
+        assertThat(navigation.rootRoutes).containsExactlyElementsIn(
+            navigation.tabs.map(GlideTab::route) + TV_SETTINGS_ROUTE + TV_NOTIFICATIONS_ROUTE,
+        )
     }
 }
