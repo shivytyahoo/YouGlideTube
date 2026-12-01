@@ -46,7 +46,7 @@ internal fun NotificationRow(
     ) {
         // A video comment shows the video's thumbnail; a post comment has no video,
         // so it shows the actor's avatar instead.
-        if (entry.isCommentInteraction && entry.targetVideoId.isBlank()) {
+        if (entry.isCommentInteraction && entry.targetVideoId.isNullOrBlank()) {
             ChannelAvatarImage(
                 url = entry.actorAvatarUrl,
                 contentDescription = entry.actorName,
@@ -64,7 +64,7 @@ internal fun NotificationRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = if (entry.isCommentInteraction) entry.message.ifBlank { entry.videoTitle } else entry.videoTitle,
+                text = if (entry.isCommentInteraction) entry.message.orEmpty().ifBlank { entry.videoTitle } else entry.videoTitle,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -73,7 +73,7 @@ internal fun NotificationRow(
                 text =
                     stringResource(
                         R.string.notifications_meta,
-                        if (entry.isCommentInteraction) entry.actorName else entry.channelName,
+                        if (entry.isCommentInteraction) entry.actorName.orEmpty() else entry.channelName,
                         dayLabel(entry.receivedAt),
                     ),
                 style = MaterialTheme.typography.bodySmall,

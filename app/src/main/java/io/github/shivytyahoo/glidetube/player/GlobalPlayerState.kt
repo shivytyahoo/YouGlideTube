@@ -110,6 +110,10 @@ object GlobalPlayerState {
         _pendingCommentsOpen.value = PendingCommentsOpen(videoId, targetCommentId)
     }
 
+    fun consumePendingCommentsOpen() {
+        _pendingCommentsOpen.value = null
+    }
+
     /** A notification tap's request to open a community post's comments once the shell is ready. */
     data class PendingPostComments(
         val channelId: String,

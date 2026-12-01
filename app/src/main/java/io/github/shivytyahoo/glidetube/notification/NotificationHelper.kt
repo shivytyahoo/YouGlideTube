@@ -699,7 +699,7 @@ object NotificationHelper {
             NotificationCompat
                 .Builder(context, CHANNEL_SUBSCRIPTIONS)
                 .setSmallIcon(R.drawable.ic_launcher_dynamic_foreground)
-                .setContentTitle(entry.actorName ?: context.getString(R.string.notification_comment_interactions))
+                .setContentTitle(entry.actorName ?: context.getString(R.string.notification_comment_activity))
                 .setContentText(entry.message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(entry.message))
                 .setContentIntent(tapPendingIntent)
@@ -793,7 +793,7 @@ object NotificationHelper {
             NotificationCompat
                 .Builder(context, CHANNEL_SUBSCRIPTIONS)
                 .setSmallIcon(R.drawable.ic_launcher_dynamic_foreground)
-                .setContentTitle(context.getString(R.string.notification_comment_interactions))
+                .setContentTitle(context.getString(R.string.notification_comment_activity))
                 .setContentText(
                     context.resources.getQuantityString(
                         R.plurals.notification_comment_interactions_count,

@@ -2272,7 +2272,7 @@ object YouTube {
                 "richGrid=${text.countOccurrences("richGridRenderer")} " +
                 "hasContents=${text.contains("\"contents\"")} hasError=${text.contains("\"error\"")}",
         )
-        text
+        return text
     }
 
     private suspend fun serverBrowse(

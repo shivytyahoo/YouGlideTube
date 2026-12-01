@@ -59,17 +59,19 @@ internal fun NotificationsScreen(
     LaunchedEffect(Unit) { viewModel.refreshIfStale() }
 
     fun onEntryClick(entry: InboxNotification) {
+        val targetVideoId = entry.targetVideoId
+        val targetPostId = entry.targetPostId
         when {
-            entry.isCommentInteraction && entry.targetVideoId.isNotBlank() -> {
+            entry.isCommentInteraction && !targetVideoId.isNullOrBlank() -> {
                 viewModel.markRead(entry.stableId)
-                onCommentVideoClick(entry.targetVideoId, entry.targetCommentId)
+                onCommentVideoClick(targetVideoId, entry.targetCommentId)
             }
 
-            entry.isCommentInteraction && entry.targetPostId.isNotBlank() -> {
+            entry.isCommentInteraction && !targetPostId.isNullOrBlank() -> {
                 viewModel.markRead(entry.stableId)
                 scope.launch {
                     viewModel.resolvePostChannel(entry)?.let { channelId ->
-                        onOpenPostComments(channelId, entry.targetPostId, entry.targetCommentId)
+                        onOpenPostComments(channelId, targetPostId, entry.targetCommentId)
                     }
                 }
             }

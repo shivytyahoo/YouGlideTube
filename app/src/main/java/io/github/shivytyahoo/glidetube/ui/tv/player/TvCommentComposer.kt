@@ -93,7 +93,7 @@ internal fun TvCommentComposer(
                 text = stringResource(R.string.comment_post_failed),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
             )
         }
         TvLetterKeyboard(
