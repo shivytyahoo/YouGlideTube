@@ -35,7 +35,6 @@ class SettingsIndexTest {
         }
     }
 
-
     @Test
     fun `updater-only settings are available in the single app build`() {
         assertTrue(SettingAvailability.UpdaterOnly.isAvailable(updaterAvailable = true, sdk = 36))
