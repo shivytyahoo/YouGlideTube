@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +61,7 @@ import io.github.shivytyahoo.glidetube.ui.components.PlayingWaveform
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.icon
 import io.github.shivytyahoo.glidetube.ui.components.music.common.LocalMusicNowPlayingAnimates
+import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_NOTIFICATIONS_ROUTE
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_SETTINGS_ROUTE
 
 /**
@@ -141,6 +144,15 @@ fun TvNavRail(
             expanded = expanded,
             onClick = { onSelect(TV_SETTINGS_ROUTE) },
             modifier = if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+        )
+        val notificationsSelected = selectedRoute == TV_NOTIFICATIONS_ROUTE
+        TvRailItem(
+            selected = notificationsSelected,
+            icon = if (notificationsSelected) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+            label = stringResource(R.string.notifications),
+            expanded = expanded,
+            onClick = { onSelect(TV_NOTIFICATIONS_ROUTE) },
+            modifier = if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
         )
     }
 }

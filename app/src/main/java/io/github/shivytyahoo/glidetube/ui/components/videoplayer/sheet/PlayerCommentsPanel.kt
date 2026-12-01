@@ -65,6 +65,8 @@ fun PlayerCommentsPanel(
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit = { _, _ -> },
     onRequireSignIn: (() -> Unit)? = null,
+    /** A notification tap's target: the list scrolls to it once loaded, and the row is highlighted. */
+    highlightCommentId: String? = null,
 ) {
     val listState = rememberLazyListState()
     val tint = rememberMediaArtworkTint(artworkUrl)
@@ -129,6 +131,7 @@ fun PlayerCommentsPanel(
             hasMore = hasMore,
             emptyMessageRes = if (timedOnly) R.string.no_timed_comments else R.string.no_comments_yet,
             tint = tint,
+            highlightCommentId = highlightCommentId,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
         if (canPostComment && onPostComment != null) {
@@ -151,4 +154,3 @@ fun PlayerCommentsPanel(
         }
     }
 }
-

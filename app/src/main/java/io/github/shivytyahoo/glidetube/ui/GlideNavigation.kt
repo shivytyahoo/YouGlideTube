@@ -280,6 +280,19 @@ fun NavGraphBuilder.flowAppGraph(
             onBack = { navController.popBackStack() },
             onVideoClick = { videoId -> navController.navigateToPlayer(videoId) },
             onOpenSettings = { navController.navigate("settings") },
+            onCommentVideoClick = { videoId, commentId ->
+                GlobalPlayerState.requestOpenComments(videoId, commentId)
+                navController.navigateToPlayer(videoId)
+            },
+            onOpenPostComments = { channelId, postId, commentId ->
+                val channelUrl =
+                    java.net.URLEncoder.encode("https://www.youtube.com/channel/$channelId", "UTF-8")
+                val commentArg =
+                    commentId?.let { "&commentId=${java.net.URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+                navController.navigate(
+                    "channel?url=$channelUrl&openPost=${java.net.URLEncoder.encode(postId, "UTF-8")}$commentArg",
+                )
+            },
         )
     }
 
@@ -355,8 +368,21 @@ fun NavGraphBuilder.flowAppGraph(
     }
 
     composable(
-        route = "channel?url={channelUrl}",
-        arguments = listOf(navArgument("channelUrl") { type = NavType.StringType }),
+        route = "channel?url={channelUrl}&openPost={openPost}&commentId={commentId}",
+        arguments =
+            listOf(
+                navArgument("channelUrl") { type = NavType.StringType },
+                navArgument("openPost") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+                navArgument("commentId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
     ) { backStackEntry ->
         currentRoute.value = "channel"
         val channelUrl =
@@ -366,6 +392,8 @@ fun NavGraphBuilder.flowAppGraph(
 
         ChannelScreen(
             channelUrl = channelUrl,
+            openPostId = backStackEntry.arguments?.getString("openPost"),
+            highlightCommentId = backStackEntry.arguments?.getString("commentId"),
             onVideoClick = { video ->
                 navController.openVideoOrShorts(video, disableShortsPlayer) { playerViewModel.playVideo(it) }
             },

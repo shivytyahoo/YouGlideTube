@@ -9,13 +9,12 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestinatio
 internal object DestinationIndex {
     private const val KEY_PREFIX = "dest."
 
-    /** Pages about phone hardware or features TV leaves out: widgets, the navigation bar, local media, notifications. */
+    /** Pages about phone hardware or features TV leaves out: widgets, the navigation bar, local media. */
     private val notOnTv =
         setOf(
             SettingsDestination.WIDGETS,
             SettingsDestination.NAVIGATION_BAR,
             SettingsDestination.LOCAL_MEDIA,
-            SettingsDestination.NOTIFICATIONS,
         )
 
     fun entry(destination: SettingsDestination): SettingEntry =

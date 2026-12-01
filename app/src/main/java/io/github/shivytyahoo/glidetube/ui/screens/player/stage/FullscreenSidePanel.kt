@@ -81,8 +81,9 @@ internal fun rememberFullscreenSidePanelState(
     val showDescriptionSidePanel = screenState.activeSheet == PlayerSheet.Description
     val showLiveChatSidePanel =
         screenState.activeSheet == PlayerSheet.LiveChat(fullscreen = true) && playerUiState.isLiveChatAvailable
+    val commentsSheet = screenState.activeSheet as? PlayerSheet.Comments
     val showCommentsSidePanel =
-        screenState.activeSheet == PlayerSheet.Comments(fullscreen = true) && commentsEnabled
+        commentsSheet != null && commentsSheet.fullscreen && commentsEnabled
     val showSleepTimerSidePanel = screenState.activeSheet == PlayerSheet.SleepTimer
     val showQueueSidePanel = screenState.activeSheet == PlayerSheet.Queue
     val fullscreenSidePanelVisible =

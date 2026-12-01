@@ -25,7 +25,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.MediaDownloadDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaDownloadDialogCompact
 import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerChaptersSheetHost
-import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerCommentsPanelHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerDescriptionSheetHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerLiveChatColumn
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerQueueSheetHost
@@ -192,16 +191,14 @@ internal fun BoxScope.TvPlayerSheets(
                     }
 
                     is PlayerSheet.Comments -> {
-                        PlayerCommentsPanelHost(
-                            videoId = video.id,
+                        TvCommentsPanel(
+                            video = video,
                             screenState = screenState,
                             viewModel = viewModel,
                             commentsUiState = commentsUiState,
-                            artworkUrl = video.thumbnailUrl,
                             onNavigateToChannel = onNavigateToChannel,
                             onClose = onClose,
                             onRequireSignIn = onRequireSignIn,
-                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 

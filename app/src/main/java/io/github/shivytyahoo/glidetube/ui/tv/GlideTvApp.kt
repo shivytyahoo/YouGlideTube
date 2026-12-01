@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,7 +42,9 @@ import io.github.shivytyahoo.glidetube.ui.theme.FestivalBackgroundLayer
 import io.github.shivytyahoo.glidetube.ui.theme.MorpheCirclesBackground
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvSheetPresenter
 import io.github.shivytyahoo.glidetube.ui.tv.music.TvMusicNowPlaying
+import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_NOTIFICATIONS_ROUTE
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TvMediaNavigator
+import io.github.shivytyahoo.glidetube.ui.tv.navigation.TvRoutes
 import io.github.shivytyahoo.glidetube.ui.tv.player.TvPlayerScreen
 import io.github.shivytyahoo.glidetube.ui.tv.theme.GlideTvTheme
 import kotlinx.coroutines.flow.first
@@ -149,6 +152,25 @@ fun GlideTvApp(
         val videoId = deeplinkVideoId ?: return@LaunchedEffect
         playById(videoId, isShort)
         onDeeplinkConsumed()
+    }
+
+    // A notification tap's post request: open the channel's Community tab on that post's comments.
+    val pendingPostComments by GlobalPlayerState.pendingPostComments.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingPostComments) {
+        val pending = pendingPostComments ?: return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first { it != null }
+        navController.navigate(TvRoutes.channelWithPost(pending.channelId, pending.postId, pending.targetCommentId))
+        GlobalPlayerState.consumePendingPostComments()
+    }
+
+    // A summary notification's request to open the in-app Notifications section.
+    val openNotificationsRequest by GlobalPlayerState.openNotificationsRequest.collectAsStateWithLifecycle()
+    var lastOpenNotificationsRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(openNotificationsRequest) {
+        if (openNotificationsRequest == lastOpenNotificationsRequest) return@LaunchedEffect
+        lastOpenNotificationsRequest = openNotificationsRequest
+        navController.currentBackStackEntryFlow.first { it != null }
+        navController.navigate(TV_NOTIFICATIONS_ROUTE)
     }
 
     val musicMenus = rememberMusicMenus()

@@ -346,6 +346,7 @@
     <string name="no_comments_yet">No comments yet</string>
     <string name="add_comment_placeholder">Add a comment...</string>
     <string name="post_comment">Post comment</string>
+    <string name="write_a_comment">Write a comment</string>
     <string name="comment_post_failed">Couldn\'t post your comment. Please try again.</string>
     <string name="comment_edit">Edit</string>
     <string name="comment_options">Comment options</string>
@@ -744,6 +745,8 @@
     <string name="notif_type_new_videos_subtitle">Notify when subscribed channels upload new videos</string>
     <string name="notif_type_shorts">Shorts</string>
     <string name="notif_type_shorts_subtitle">Include Shorts in new-video alerts from subscriptions</string>
+    <string name="notif_type_comment_interactions">Comment Activity</string>
+    <string name="notif_type_comment_interactions_subtitle">Notify when someone replies to or likes your comment. Off by default.</string>
     <string name="notif_type_downloads">Download Notifications</string>
     <string name="notif_type_downloads_subtitle">Progress, completion, and failure alerts</string>
     <string name="notif_type_reminders">Screen Time Reminders</string>
@@ -763,6 +766,7 @@
     <string name="notif_check_interval_subtitle_template">Check every %s</string>
     <string name="notif_check_interval_disabled">Background notification checks are disabled</string>
     <string name="notif_check_interval_off_new_videos">Off while New Videos is off</string>
+    <string name="notif_check_interval_off_both">Off while New Videos and Comment Activity are off</string>
     <string name="notif_check_interval_dialog_title">Check Interval</string>
     <string name="notif_check_interval_dialog_body">How often YouGlideTube checks your subscriptions for new videos.</string>
     <string name="notif_interval_15m">15 minutes</string>
@@ -2442,6 +2446,8 @@
     <string name="voice_search_unavailable_tv">Voice search is not available on this TV — type with the keyboard instead</string>
     <string name="search_key_space">Space</string>
     <string name="search_key_delete">Delete</string>
+    <string name="tv_keyboard_lowercase">abc</string>
+    <string name="tv_keyboard_uppercase">ABC</string>
     <string name="filter_albums">Albums</string>
     <string name="filter_songs">Songs</string>
     <string name="filter_community_playlists">Community playlists</string>
@@ -3363,6 +3369,11 @@
         <item quantity="one">%1$d new video from your subscriptions</item>
         <item quantity="other">%1$d new videos from your subscriptions</item>
     </plurals>
+    <string name="notification_comment_activity">Comment activity</string>
+    <plurals name="notification_comment_interactions_count">
+        <item quantity="one">%1$d new comment interaction</item>
+        <item quantity="other">%1$d new comment interactions</item>
+    </plurals>
     <string name="notification_update_available">Update Available: %1$s</string>
     <string name="notification_tap_to_update">Tap to update to the latest version.</string>
     <string name="update_downloading_notification">Downloading YouGlideTube %1$s</string>
@@ -3835,7 +3846,7 @@
     <string name="settings_music_folder_label">Music / YouGlideTube</string>
     <string name="settings_keywords_downloads">save offline, folder, storage, sd card</string>
     <string name="settings_section_notification_types">Notify me about</string>
-    <string name="settings_keywords_notifications">alerts, push, new uploads, background checks, shorts</string>
+    <string name="settings_keywords_notifications">alerts, push, new uploads, background checks, shorts, comment replies, comment likes</string>
     <string name="settings_section_proxy_server">Server</string>
     <string name="settings_section_proxy_sign_in">Sign-in</string>
     <string name="settings_keywords_network">proxy, socks, http, vpn, connection</string>

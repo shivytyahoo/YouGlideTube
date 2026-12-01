@@ -69,6 +69,8 @@ fun GlideCommentsBottomSheet(
     collapsedHeight: Dp = 0.dp,
     onSheetProgressChange: (Float) -> Unit = {},
     dismissOnOutsideTap: Boolean = false,
+    /** A notification tap's target: the list scrolls to it once loaded, and the row is highlighted. */
+    highlightCommentId: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberFlowBottomSheetState()
@@ -123,6 +125,7 @@ fun GlideCommentsBottomSheet(
             hasMore = hasMore,
             emptyMessageRes = if (timedOnly) R.string.no_timed_comments else R.string.no_comments_yet,
             tint = tint,
+            highlightCommentId = highlightCommentId,
             modifier =
                 Modifier
                     .fillMaxWidth()

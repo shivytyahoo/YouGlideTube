@@ -8,7 +8,9 @@ import io.github.shivytyahoo.glidetube.ui.screens.music.collection.MUSIC_COLLECT
 /** Detail routes layered over the rail's root destinations. */
 object TvRoutes {
     const val CHANNEL_ARG = "channelRef"
-    const val CHANNEL = "channel?ref={$CHANNEL_ARG}"
+    const val CHANNEL_OPEN_POST_ARG = "openPost"
+    const val CHANNEL_COMMENT_ARG = "commentId"
+    const val CHANNEL = "channel?ref={$CHANNEL_ARG}&openPost={$CHANNEL_OPEN_POST_ARG}&commentId={$CHANNEL_COMMENT_ARG}"
 
     const val PLAYLIST_ARG = "playlistId"
     const val PLAYLIST = "playlist/{$PLAYLIST_ARG}"
@@ -45,6 +47,15 @@ object TvRoutes {
 
     /** [channelRef] is a full channel URL (preferred) or a bare channel id. */
     fun channel(channelRef: String): String = "channel?ref=${Uri.encode(channelRef)}"
+
+    /** A channel opened on a community post's comments, from a comment notification tap. */
+    fun channelWithPost(
+        channelId: String,
+        postId: String,
+        commentId: String?,
+    ): String =
+        "channel?ref=${Uri.encode(channelId)}&openPost=${Uri.encode(postId)}" +
+            (commentId?.let { "&commentId=${Uri.encode(it)}" } ?: "")
 
     /** All playlists, or only the video or music ones. */
     fun playlists(kind: MediaKind?): String = if (kind == null) "playlists" else "playlists?kind=${kind.name}"

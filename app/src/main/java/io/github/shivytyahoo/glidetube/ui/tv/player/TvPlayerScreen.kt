@@ -139,6 +139,23 @@ fun TvPlayerScreen(
         overlayController.closePanel()
     }
 
+    // A notification tap asked for this video's comments: open the sheet once the
+    // player shows that video, scrolling to the comment when it is in the loaded page.
+    val pendingCommentsOpen by GlobalPlayerState.pendingCommentsOpen.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingCommentsOpen, video.id) {
+        val pending = pendingCommentsOpen ?: return@LaunchedEffect
+        if (pending.videoId != video.id) return@LaunchedEffect
+        GlobalPlayerState.consumePendingCommentsOpen()
+        if (screenState.activeSheet !is PlayerSheet.Comments) {
+            openSheet(
+                PlayerSheet.Comments(
+                    fullscreen = true,
+                    targetCommentId = pending.targetCommentId,
+                ),
+            )
+        }
+    }
+
     fun playFromPlayer(next: Video) {
         GlobalPlayerState.setCurrentVideo(next)
         viewModel.playVideo(next, userOpened = false)
@@ -347,14 +364,22 @@ fun TvPlayerScreen(
                     onSettings = { openSheet(PlayerSheet.Settings()) },
                     onDownload = { openSheet(PlayerSheet.Download) },
                     onLike = {
-                        if (!YouTube.isSignedIn()) showSignIn = true
-                        else if (uiState.likeState == "LIKED") viewModel.removeLikeState(video.id)
-                        else viewModel.likeVideo(video.id, video.title, video.thumbnailUrl, video.channelName)
+                        if (!YouTube.isSignedIn()) {
+                            showSignIn = true
+                        } else if (uiState.likeState == "LIKED") {
+                            viewModel.removeLikeState(video.id)
+                        } else {
+                            viewModel.likeVideo(video.id, video.title, video.thumbnailUrl, video.channelName)
+                        }
                     },
                     onDislike = {
-                        if (!YouTube.isSignedIn()) showSignIn = true
-                        else if (uiState.likeState == "DISLIKED") viewModel.removeLikeState(video.id)
-                        else viewModel.dislikeVideo(video.id)
+                        if (!YouTube.isSignedIn()) {
+                            showSignIn = true
+                        } else if (uiState.likeState == "DISLIKED") {
+                            viewModel.removeLikeState(video.id)
+                        } else {
+                            viewModel.dislikeVideo(video.id)
+                        }
                     },
                     isLiked = uiState.likeState == "LIKED",
                     isDisliked = uiState.likeState == "DISLIKED",
@@ -412,7 +437,9 @@ fun TvPlayerScreen(
         // stall. A genuine stall has isPlaying=false and still shows it.
         // The seek bar alone shows it too, while a seek rebuffers.
         TvPlayerStatus(
-            loading = (overlayState.mode == TvOverlayMode.HIDDEN || overlayState.mode == TvOverlayMode.SEEK) && !playerState.isPlaying && (uiState.isLoading || playerState.isBuffering),
+            loading =
+                (overlayState.mode == TvOverlayMode.HIDDEN || overlayState.mode == TvOverlayMode.SEEK) && !playerState.isPlaying &&
+                    (uiState.isLoading || playerState.isBuffering),
             error = uiState.error?.let { error -> uiState.errorHint?.let { hint -> "$error\n$hint" } ?: error },
             onRetry = viewModel::retryLoadVideo,
             modifier = Modifier.align(Alignment.Center),

@@ -52,6 +52,11 @@ object NotificationHelper {
     const val NOTIFICATION_NEW_VIDEO = 2000 // Base ID, per-video IDs are this + (videoId hash & 0xFFFF)
     const val NOTIFICATION_NEW_VIDEO_SUMMARY = 1999 // Group summary; kept below the per-video range
     private const val GROUP_NEW_VIDEOS = "new_videos"
+
+    /** Comment interactions live above the subscription range, so the subscription sync never cancels them. */
+    const val NOTIFICATION_COMMENT_INTERACTION = 70000 // Base ID, per-entry IDs are this + (entryId hash & 0xFFFF)
+    const val NOTIFICATION_COMMENT_INTERACTION_SUMMARY = 69999 // Group summary; kept below the per-entry range
+    private const val GROUP_COMMENT_INTERACTIONS = "comment_interactions"
     const val NOTIFICATION_PLAYBACK = 3001
     const val NOTIFICATION_MUSIC_PLAYBACK = 3002
     const val NOTIFICATION_GENERAL = 4000
@@ -322,8 +327,6 @@ object NotificationHelper {
         NotificationManagerCompat.from(context).notify(notificationId, builder.build())
     }
 
-
-
     // ========== SUBSCRIPTION NOTIFICATIONS ==========
 
     /**
@@ -337,8 +340,7 @@ object NotificationHelper {
     )
 
     /** Stable tray id for one subscription video; the summary (1999) sits below this range. */
-    private fun videoNotificationId(videoId: String): Int =
-        NOTIFICATION_NEW_VIDEO + videoId.hashCode().and(0xFFFF)
+    private fun videoNotificationId(videoId: String): Int = NOTIFICATION_NEW_VIDEO + videoId.hashCode().and(0xFFFF)
 
     /**
      * One child notification for one unread subscription video. The first post alerts;
@@ -435,7 +437,7 @@ object NotificationHelper {
         if (!hasNotificationPermission(context)) return
         val manager = NotificationManagerCompat.from(context)
         val unread =
-            PlayerPreferences(context).inboxNotifications.first().filter { !it.read }
+            PlayerPreferences(context).inboxNotifications.first().filter { !it.read && !it.isCommentInteraction }
         // Reconcile the children first: drop stale ones (watched or cleared since the
         // last sync) and post the missing ones silently, so the shade always carries
         // exactly the unread videos — that is what the badge counts.
@@ -529,9 +531,14 @@ object NotificationHelper {
         val preferences = PlayerPreferences(context)
         val entries = preferences.inboxNotifications.first()
         entries.forEach { entry ->
-            cancelNotification(context, NOTIFICATION_NEW_VIDEO + entry.videoId.hashCode().and(0xFFFF))
+            if (entry.isCommentInteraction) {
+                cancelNotification(context, commentNotificationId(entry.stableId))
+            } else {
+                cancelNotification(context, NOTIFICATION_NEW_VIDEO + entry.videoId.hashCode().and(0xFFFF))
+            }
         }
         cancelNotification(context, NOTIFICATION_NEW_VIDEO_SUMMARY)
+        cancelNotification(context, NOTIFICATION_COMMENT_INTERACTION_SUMMARY)
         preferences.clearInboxNotifications()
     }
 
@@ -650,6 +657,186 @@ object NotificationHelper {
 
         NotificationManagerCompat.from(context).notify(NOTIFICATION_NEW_VIDEO, summaryNotification)
     }
+
+    // ========== COMMENT INTERACTION NOTIFICATIONS ==========
+
+    /** Stable tray id for one comment interaction; the summary (69999) sits below this range. */
+    private fun commentNotificationId(entryId: String): Int = NOTIFICATION_COMMENT_INTERACTION + entryId.hashCode().and(0xFFFF)
+
+    /**
+     * One child notification for one unread comment interaction. The first post alerts;
+     * re-posts (same id) stay silent when [alertOnce] is true, so re-syncing the tray
+     * never buzzes the phone again. Tapping opens the video's comments, or the post's
+     * comments for a community-post interaction.
+     */
+    private suspend fun postCommentInteractionNotification(
+        context: Context,
+        manager: NotificationManagerCompat,
+        entry: InboxNotification,
+        alertOnce: Boolean,
+    ) {
+        val notifId = commentNotificationId(entry.stableId)
+        val tapIntent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("notification_entry_id", entry.stableId)
+                entry.targetCommentId?.let { putExtra("notification_comment_id", it) }
+                if (entry.targetPostId != null) {
+                    putExtra("notification_comment_post_id", entry.targetPostId)
+                    entry.targetChannelId?.let { putExtra("notification_comment_channel_id", it) }
+                } else {
+                    entry.targetVideoId?.let { putExtra("notification_comment_video_id", it) }
+                }
+            }
+        val tapPendingIntent =
+            PendingIntent.getActivity(
+                context,
+                notifId,
+                tapIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val builder =
+            NotificationCompat
+                .Builder(context, CHANNEL_SUBSCRIPTIONS)
+                .setSmallIcon(R.drawable.ic_launcher_dynamic_foreground)
+                .setContentTitle(entry.actorName ?: context.getString(R.string.notification_comment_interactions))
+                .setContentText(entry.message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(entry.message))
+                .setContentIntent(tapPendingIntent)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(alertOnce)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setGroup(GROUP_COMMENT_INTERACTIONS)
+                .setDeleteIntent(dismissCommentEntryDeleteIntent(context, entry.stableId))
+        entry.thumbnailUrl?.let { url ->
+            getBitmapFromUrl(context, url, followThumbnailSetting = true)?.let { bm ->
+                builder.setLargeIcon(bm)
+            }
+        }
+        manager.notify(notifId, builder.build())
+    }
+
+    /** Dispatcher for comment interaction notifications; the caller already applied the per-check cap. */
+    suspend fun showCommentInteractions(
+        context: Context,
+        entries: List<InboxNotification>,
+    ) {
+        if (!hasNotificationPermission(context)) return
+        if (!PlayerPreferences(context).notifCommentInteractionsEnabled.first()) return
+        if (entries.isEmpty()) return
+
+        val manager = NotificationManagerCompat.from(context)
+        entries.forEach { entry ->
+            postCommentInteractionNotification(context, manager, entry, alertOnce = false)
+        }
+        // The summary carries the count everywhere: the tray badge and the in-app bell
+        // both read the unread inbox total, never just this batch.
+        syncCommentInteractionSummary(context)
+    }
+
+    /**
+     * The comment-interaction half of the unread inbox total, as a tray group: one child
+     * per unread interaction plus a summary carrying the count. Mirrors
+     * [syncSubscriptionSummary] on its own id range, so the two groups never cancel
+     * each other's children.
+     */
+    suspend fun syncCommentInteractionSummary(context: Context) {
+        if (!hasNotificationPermission(context)) return
+        val manager = NotificationManagerCompat.from(context)
+        val unread =
+            PlayerPreferences(context).inboxNotifications.first().filter { !it.read && it.isCommentInteraction }
+        val activeIds = manager.activeNotifications.map { it.id }.toSet()
+        val unreadIds = unread.map { commentNotificationId(it.stableId) }.toSet()
+        activeIds
+            .filter { it in NOTIFICATION_COMMENT_INTERACTION..(NOTIFICATION_COMMENT_INTERACTION + 0xFFFF) && it !in unreadIds }
+            .forEach { manager.cancel(it) }
+        unread.forEach { entry ->
+            val id = commentNotificationId(entry.stableId)
+            if (id !in activeIds) {
+                postCommentInteractionNotification(context, manager, entry, alertOnce = true)
+            }
+        }
+        if (unread.isEmpty()) {
+            manager.cancel(NOTIFICATION_COMMENT_INTERACTION_SUMMARY)
+            return
+        }
+        val summaryIntent =
+            Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("open_notifications", true)
+            }
+        val summaryPendingIntent =
+            PendingIntent.getActivity(
+                context,
+                NOTIFICATION_COMMENT_INTERACTION_SUMMARY,
+                summaryIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        val inboxStyle =
+            NotificationCompat
+                .InboxStyle()
+                .setBigContentTitle(
+                    context.resources.getQuantityString(
+                        R.plurals.notification_comment_interactions_count,
+                        unread.size,
+                        unread.size,
+                    ),
+                )
+        unread.take(6).forEach { entry ->
+            inboxStyle.addLine("${entry.actorName}: ${entry.message}")
+        }
+        if (unread.size > 6) {
+            inboxStyle.setSummaryText(context.getString(R.string.notification_more, unread.size - 6))
+        }
+        val summaryNotification =
+            NotificationCompat
+                .Builder(context, CHANNEL_SUBSCRIPTIONS)
+                .setSmallIcon(R.drawable.ic_launcher_dynamic_foreground)
+                .setContentTitle(context.getString(R.string.notification_comment_interactions))
+                .setContentText(
+                    context.resources.getQuantityString(
+                        R.plurals.notification_comment_interactions_count,
+                        unread.size,
+                        unread.size,
+                    ),
+                ).setContentIntent(summaryPendingIntent)
+                .setDeleteIntent(clearInboxDeleteIntent(context))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setStyle(inboxStyle)
+                .setGroup(GROUP_COMMENT_INTERACTIONS)
+                .setGroupSummary(true)
+                .setNumber(unread.size)
+                .build()
+        manager.notify(NOTIFICATION_COMMENT_INTERACTION_SUMMARY, summaryNotification)
+    }
+
+    /** Swiping one tray notification removes that interaction from the inbox, then re-syncs the count. */
+    suspend fun dismissInboxCommentEntry(
+        context: Context,
+        entryId: String,
+    ) {
+        cancelNotification(context, commentNotificationId(entryId))
+        PlayerPreferences(context).removeInboxNotification(entryId)
+        syncCommentInteractionSummary(context)
+    }
+
+    private fun dismissCommentEntryDeleteIntent(
+        context: Context,
+        entryId: String,
+    ): PendingIntent =
+        PendingIntent.getBroadcast(
+            context,
+            commentNotificationId(entryId),
+            Intent(context, NotificationDismissReceiver::class.java).apply {
+                action = NotificationDismissReceiver.ACTION_DISMISS_COMMENT_ENTRY
+                putExtra(NotificationDismissReceiver.EXTRA_ENTRY_ID, entryId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
     // ========== UPDATE NOTIFICATIONS ==========
 

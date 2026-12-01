@@ -11,7 +11,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,16 +22,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Backspace
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,12 +61,10 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.innertube.pages.MoodAndGenres
 import io.github.shivytyahoo.glidetube.ui.components.search.SearchSuggestionsPanel
-import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideConnectedToggleGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
-import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicSearchBody
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicSearchViewModel
@@ -81,6 +73,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.search.SearchViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.search.rememberSearchState
 import io.github.shivytyahoo.glidetube.ui.screens.search.rememberSearchSubmitter
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvIconButton
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvLetterKeyboard
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvScreenFrame
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import kotlinx.coroutines.delay
@@ -336,7 +329,7 @@ fun TvSearchScreen(
                         modifier = Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        TvSearchKeyboard(
+                        TvLetterKeyboard(
                             onKey = { ch -> text.setTextAndPlaceCursorAtEnd(text.text.toString() + ch) },
                             onSpace = { text.setTextAndPlaceCursorAtEnd(text.text.toString() + " ") },
                             onBackspace = {
@@ -382,7 +375,7 @@ fun TvSearchScreen(
                     modifier = Modifier.fillMaxSize().padding(start = 16.dp, top = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    TvSearchKeyboard(
+                    TvLetterKeyboard(
                         onKey = { ch -> text.setTextAndPlaceCursorAtEnd(text.text.toString() + ch) },
                         onSpace = { text.setTextAndPlaceCursorAtEnd(text.text.toString() + " ") },
                         onBackspace = {
@@ -437,98 +430,3 @@ fun TvSearchScreen(
 
 /** The phone pages under the bar keep a 16 dp margin; the bar lines up with them. */
 private val SearchBarHorizontalPadding = 16.dp
-
-private val SearchKeyWidth = 60.dp
-private val SearchKeyHeight = 46.dp
-private val SearchKeySpacing = 8.dp
-
-/**
- * The TV search keyboard: letters and digits in a remote-driven grid, with space, delete,
- * clear and search under them. It answers to the D-pad alone, so typing never depends on
- * the TV raising a system keyboard — the failure this screen kept shipping.
- */
-@Composable
-private fun TvSearchKeyboard(
-    onKey: (Char) -> Unit,
-    onSpace: () -> Unit,
-    onBackspace: () -> Unit,
-    onClear: () -> Unit,
-    onSubmit: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val rows = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".chunked(6)
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(SearchKeySpacing),
-    ) {
-        rows.forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(SearchKeySpacing)) {
-                row.forEach { ch ->
-                    TvSearchKey(
-                        label = ch.toString(),
-                        modifier = Modifier.width(SearchKeyWidth),
-                        onClick = { onKey(ch) },
-                    )
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(SearchKeySpacing)) {
-            TvSearchKey(
-                label = stringResource(R.string.search_key_space),
-                modifier = Modifier.width(SearchKeyWidth * 2 + SearchKeySpacing),
-                onClick = onSpace,
-            )
-            TvSearchKey(
-                icon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Backspace,
-                        contentDescription = stringResource(R.string.search_key_delete),
-                        modifier = Modifier.size(22.dp),
-                    )
-                },
-                modifier = Modifier.width(SearchKeyWidth * 2 + SearchKeySpacing),
-                onClick = onBackspace,
-            )
-            TvSearchKey(
-                label = stringResource(R.string.clear),
-                modifier = Modifier.width(SearchKeyWidth * 2 + SearchKeySpacing),
-                onClick = onClear,
-            )
-        }
-        TvSearchKey(
-            label = stringResource(R.string.search),
-            modifier = Modifier.width(SearchKeyWidth * 6 + SearchKeySpacing * 5),
-            onClick = onSubmit,
-        )
-    }
-}
-
-/** One key of the TV search keyboard: a focusable surface in the TV buttons' own style. */
-@Composable
-private fun TvSearchKey(
-    modifier: Modifier = Modifier,
-    label: String? = null,
-    icon: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        modifier = modifier.focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        interactionSource = interactionSource,
-    ) {
-        Box(
-            modifier = Modifier.fillMaxWidth().height(SearchKeyHeight),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (icon != null) {
-                icon()
-            } else {
-                Text(text = label.orEmpty(), style = MaterialTheme.typography.titleMedium)
-            }
-        }
-    }
-}

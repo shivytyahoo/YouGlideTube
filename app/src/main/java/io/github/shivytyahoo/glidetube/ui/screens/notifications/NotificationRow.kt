@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
@@ -20,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.notification.InboxNotification
+import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnail
 import java.time.Instant
 import java.time.LocalDate
@@ -42,23 +44,38 @@ internal fun NotificationRow(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MediaThumbnail(
-            videoId = entry.videoId,
-            thumbnailUrl = entry.thumbnailUrl,
-            width = 120.dp,
-        )
+        // A video comment shows the video's thumbnail; a post comment has no video,
+        // so it shows the actor's avatar instead.
+        if (entry.isCommentInteraction && entry.targetVideoId.isBlank()) {
+            ChannelAvatarImage(
+                url = entry.actorAvatarUrl,
+                contentDescription = entry.actorName,
+                modifier = Modifier.size(56.dp),
+            )
+        } else {
+            MediaThumbnail(
+                videoId = entry.videoId,
+                thumbnailUrl = entry.thumbnailUrl,
+                width = 120.dp,
+            )
+        }
         Column(
             modifier = Modifier.weight(1f).padding(start = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = entry.videoTitle,
+                text = if (entry.isCommentInteraction) entry.message.ifBlank { entry.videoTitle } else entry.videoTitle,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = stringResource(R.string.notifications_meta, entry.channelName, dayLabel(entry.receivedAt)),
+                text =
+                    stringResource(
+                        R.string.notifications_meta,
+                        if (entry.isCommentInteraction) entry.actorName else entry.channelName,
+                        dayLabel(entry.receivedAt),
+                    ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

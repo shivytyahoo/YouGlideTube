@@ -454,6 +454,24 @@ fun VideoPlayerHost(
                     scope = scope,
                 )
 
+            // A notification tap asked for this video's comments: open the sheet once the
+            // player shows that video, scrolling to the comment when it is in the loaded
+            // page. A request for another video waits until that video opens.
+            val pendingCommentsOpen by GlobalPlayerState.pendingCommentsOpen.collectAsStateWithLifecycle()
+            LaunchedEffect(pendingCommentsOpen, video.id) {
+                val pending = pendingCommentsOpen ?: return@LaunchedEffect
+                if (pending.videoId != video.id) return@LaunchedEffect
+                GlobalPlayerState.consumePendingCommentsOpen()
+                if (screenState.activeSheet !is PlayerSheet.Comments) {
+                    screenState.open(
+                        PlayerSheet.Comments(
+                            fullscreen = canUseFullscreenSidePanel,
+                            targetCommentId = pending.targetCommentId,
+                        ),
+                    )
+                }
+            }
+
             DraggablePlayerLayout(
                 state = playerSheetState,
                 progress = progressProvider,

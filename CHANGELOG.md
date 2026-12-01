@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.6 — 2026-12-01
+
+- Comment activity notifications: when someone replies to or likes your comment — on a video, or on a channel's community post — you now get a notification, and the comment is in the inbox; tapping it opens the video's comments or the post's comments, on the comment itself. Off by default — turn it on in Settings → Notifications → Comment Activity
+- Comment notifications work on TV too: the Comment Activity switch is in TV Settings, and the inbox is in the TV rail, with the same replies and likes as on the phone
+- Writing a comment on TV is one tap now: "Write a comment" above the comments opens a composer typed on the TV's own letter keyboard, instead of scrolling past every comment to reach the box
+
 ## 1.1.5 — 2026-11-28
 
 - Thumbnails load reliably now: images fetch fresh from the network instead of through the shared response cache, so a failed thumbnail response can no longer leave every card blank

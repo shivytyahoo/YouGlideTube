@@ -17,9 +17,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerState
-import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.SleepTimerManager
 import io.github.shivytyahoo.glidetube.ui.components.shared.CommentSortFilter
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
@@ -72,9 +72,11 @@ internal fun PlayerBottomSheetsContainer(
     }
 
     // Comments Bottom Sheet
-    if (screenState.activeSheet == PlayerSheet.Comments() && commentsEnabled && !hostedInSidePanel) {
+    val commentsSheet = screenState.activeSheet as? PlayerSheet.Comments
+    if (commentsSheet != null && !commentsSheet.fullscreen && commentsEnabled && !hostedInSidePanel) {
         GlideCommentsBottomSheet(
             comments = visibleComments,
+            highlightCommentId = commentsSheet.targetCommentId,
             isLoading = commentsUiState.isLoading,
             selectedFilter = screenState.commentSortFilter,
             totalText = commentsUiState.totalText,

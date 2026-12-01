@@ -38,6 +38,7 @@ import io.github.shivytyahoo.glidetube.data.repository.DeArrowRepository
 import io.github.shivytyahoo.glidetube.data.repository.OriginalTitleRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.notification.NotificationHelper
+import io.github.shivytyahoo.glidetube.notification.collectFreshCommentInteractions
 import io.github.shivytyahoo.glidetube.notification.collectFreshSubscriptionVideos
 import io.github.shivytyahoo.glidetube.platform.AppIconController
 import io.github.shivytyahoo.glidetube.platform.AppUiMode
@@ -406,6 +407,18 @@ class MainActivity : ComponentActivity() {
                 runCatching { NotificationHelper.syncSubscriptionSummary(applicationContext) }
             }
         }
+        // The same throttled open-app check runs the comment-interaction feed, under its
+        // own switch (off by default) — a reply or like that arrived since the last check
+        // shows in the bell without waiting for the background worker's next cycle.
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val preferences = PlayerPreferences(applicationContext)
+                if (!preferences.notificationsEnabled.first() || !preferences.notifCommentInteractionsEnabled.first()) return@launch
+                if (!YouTube.isSignedIn()) return@launch
+                collectFreshCommentInteractions(applicationContext)
+                runCatching { NotificationHelper.syncCommentInteractionSummary(applicationContext) }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -442,6 +455,36 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_UPDATE, false)) {
             intent.removeExtra(NotificationHelper.EXTRA_OPEN_UPDATE)
             links.openRoute(UPDATE_ROUTE)
+            return
+        }
+        if (intent.getBooleanExtra("open_notifications", false)) {
+            intent.removeExtra("open_notifications")
+            GlobalPlayerState.requestOpenNotifications()
+            return
+        }
+        val commentVideoId = intent.getStringExtra("notification_comment_video_id")
+        val commentPostId = intent.getStringExtra("notification_comment_post_id")
+        if (commentVideoId != null || commentPostId != null) {
+            val entryId = intent.getStringExtra("notification_entry_id")
+            val commentId = intent.getStringExtra("notification_comment_id")
+            val channelId = intent.getStringExtra("notification_comment_channel_id")
+            intent.removeExtra("notification_comment_video_id")
+            intent.removeExtra("notification_comment_post_id")
+            intent.removeExtra("notification_comment_id")
+            intent.removeExtra("notification_entry_id")
+            intent.removeExtra("notification_comment_channel_id")
+            if (entryId != null) {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    runCatching { PlayerPreferences(applicationContext).markInboxRead(entryId) }
+                    runCatching { NotificationHelper.syncCommentInteractionSummary(applicationContext) }
+                }
+            }
+            if (commentVideoId != null) {
+                GlobalPlayerState.requestOpenComments(commentVideoId, commentId)
+                links.openVideo(commentVideoId)
+            } else if (commentPostId != null) {
+                openPostCommentsFromNotification(commentPostId, commentId, channelId)
+            }
             return
         }
         val notificationVideoId = intent.getStringExtra("notification_video_id") ?: intent.getStringExtra("video_id")
@@ -485,6 +528,27 @@ class MainActivity : ComponentActivity() {
                 runCatching { NotificationHelper.syncSubscriptionSummary(applicationContext) }
             }
             links.openVideo(it, isShort = isShort)
+        }
+    }
+
+    /**
+     * A post notification tap: the channel screen needs the post owner's channel, which
+     * the notification may already carry; otherwise it is read off the post's page. When
+     * the channel cannot be resolved the in-app inbox opens instead — the notification
+     * stays visible there rather than landing nowhere.
+     */
+    private fun openPostCommentsFromNotification(
+        postId: String,
+        commentId: String?,
+        channelId: String?,
+    ) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val resolvedChannelId = channelId ?: YouTube.postAuthorChannelId(postId)
+            if (resolvedChannelId != null) {
+                GlobalPlayerState.requestOpenPostComments(resolvedChannelId, postId, commentId)
+            } else {
+                GlobalPlayerState.requestOpenNotifications()
+            }
         }
     }
 

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.BatteryAlert
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Comment
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.NotificationsActive
@@ -56,6 +57,7 @@ internal fun NotificationSettingsScreen(
     val context = LocalContext.current
     val enabled by viewModel.enabled.collectAsStateWithLifecycle()
     val newVideosOn by viewModel.newVideos.collectAsStateWithLifecycle()
+    val commentInteractionsOn by viewModel.commentInteractions.collectAsStateWithLifecycle()
     val interval by viewModel.intervalMinutes.collectAsStateWithLifecycle()
     val backgroundAllowed by viewModel.backgroundAllowed.collectAsStateWithLifecycle()
     var showIntervalDialog by rememberSaveable { mutableStateOf(false) }
@@ -70,7 +72,7 @@ internal fun NotificationSettingsScreen(
     val intervalSummary =
         when {
             !enabled -> stringResource(R.string.notif_check_interval_disabled)
-            !newVideosOn -> stringResource(R.string.notif_check_interval_off_new_videos)
+            !newVideosOn && !commentInteractionsOn -> stringResource(R.string.notif_check_interval_off_both)
             else -> stringResource(R.string.notif_check_interval_subtitle_template, intervalLabel)
         }
     val restrictedTitle = stringResource(R.string.notif_background_restricted_title)
@@ -106,7 +108,7 @@ internal fun NotificationSettingsScreen(
             nav(
                 NotificationsIndex.interval,
                 value = intervalSummary,
-                enabled = enabled && newVideosOn,
+                enabled = enabled && (newVideosOn || commentInteractionsOn),
                 showChevron = false,
                 icon = Icons.Outlined.Schedule,
                 onClick = { showIntervalDialog = true },
@@ -119,6 +121,13 @@ internal fun NotificationSettingsScreen(
                 viewModel::setNewVideos,
                 enabled = enabled,
                 icon = Icons.Outlined.Subscriptions,
+            )
+            switch(
+                NotificationsIndex.commentInteractions,
+                viewModel.commentInteractions,
+                viewModel::setCommentInteractions,
+                enabled = enabled,
+                icon = Icons.Outlined.Comment,
             )
             switch(
                 NotificationsIndex.shorts,

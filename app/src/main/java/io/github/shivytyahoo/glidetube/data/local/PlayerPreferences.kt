@@ -300,6 +300,10 @@ class PlayerPreferences(
         val SUBSCRIPTION_CHECK_SEEDED = booleanPreferencesKey("subscription_check_seeded")
         val SUBSCRIPTION_CHECK_LAST_MS = longPreferencesKey("subscription_check_last_ms")
         val SUBSCRIPTION_CHECK_LAST_FOREGROUND_MS = longPreferencesKey("subscription_check_last_foreground_ms")
+        val NOTIF_COMMENT_INTERACTIONS_ENABLED = booleanPreferencesKey("notif_comment_interactions_enabled")
+        val COMMENT_INTERACTION_SEEN_IDS = stringSetPreferencesKey("comment_interaction_seen_ids")
+        val COMMENT_INTERACTION_CHECK_SEEDED = booleanPreferencesKey("comment_interaction_check_seeded")
+        val COMMENT_INTERACTION_CHECK_LAST_MS = longPreferencesKey("comment_interaction_check_last_ms")
         val NOTIFICATION_INBOX = stringPreferencesKey("notification_inbox")
         val NOTIF_SHORTS_ENABLED = booleanPreferencesKey("notif_shorts_enabled")
         val NOTIF_DOWNLOADS_ENABLED = booleanPreferencesKey("notif_downloads_enabled")
@@ -1915,6 +1919,43 @@ class PlayerPreferences(
         }
     }
 
+    /** Off by default: comment-activity notifications only run once the user turns this switch on. */
+    val notifCommentInteractionsEnabled: Flow<Boolean> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.NOTIF_COMMENT_INTERACTIONS_ENABLED] ?: false }
+
+    suspend fun setNotifCommentInteractionsEnabled(enabled: Boolean) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.NOTIF_COMMENT_INTERACTIONS_ENABLED] = enabled
+        }
+    }
+
+    /** Notification ids the comment-interaction check has already seen; the next check notifies only the rest. */
+    val commentInteractionSeenIds: Flow<Set<String>> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.COMMENT_INTERACTION_SEEN_IDS] ?: emptySet() }
+
+    /** True once a non-empty notifications page has seeded the seen set (first run never notifies). */
+    val commentInteractionCheckSeeded: Flow<Boolean> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.COMMENT_INTERACTION_CHECK_SEEDED] ?: false }
+
+    suspend fun setCommentInteractionCheckState(
+        seenIds: Set<String>,
+        seeded: Boolean,
+    ) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.COMMENT_INTERACTION_SEEN_IDS] = seenIds
+            preferences[Keys.COMMENT_INTERACTION_CHECK_SEEDED] = seeded
+            preferences[Keys.COMMENT_INTERACTION_CHECK_LAST_MS] = System.currentTimeMillis()
+        }
+    }
+
+    /** Last time a comment-interaction check successfully fetched the feed; only interactions after this count as new. */
+    val lastCommentInteractionCheckMs: Flow<Long> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.COMMENT_INTERACTION_CHECK_LAST_MS] ?: 0L }
+
     /** Video ids the subscription check has already seen; the next check notifies only the rest. */
     val subscriptionSeenVideoIds: Flow<Set<String>> =
         context.playerPreferencesDataStore.data
@@ -1968,16 +2009,18 @@ class PlayerPreferences(
         inboxNotifications.map { entries -> entries.count { !it.read } }
 
     /**
-     * Appends [entries], newest first, dropping videos already in the inbox and
+     * Appends [entries], newest first, dropping entries already in the inbox and
      * trimming to [MAX_INBOX_ENTRIES] so the list cannot grow without bound.
+     * Entries are deduped on their stable id — the video id for uploads, the
+     * notification id for comment interactions.
      */
     suspend fun addInboxNotifications(entries: List<InboxNotification>) {
         if (entries.isEmpty()) return
         context.playerPreferencesDataStore.edit { preferences ->
             val current = preferences.inboxEntries()
-            val known = current.map { it.videoId }.toSet()
+            val known = current.map { it.stableId }.toSet()
             val merged =
-                (entries.filter { it.videoId !in known } + current)
+                (entries.filter { it.stableId !in known } + current)
                     .sortedByDescending { it.effectivePublishedAt }
                     .take(MAX_INBOX_ENTRIES)
             preferences[Keys.NOTIFICATION_INBOX] = InboxJson.encodeToString(merged)
@@ -1985,20 +2028,20 @@ class PlayerPreferences(
     }
 
     /** Marks one arrived notification read; tapping it to watch is what clears its badge. */
-    suspend fun markInboxRead(videoId: String) {
+    suspend fun markInboxRead(entryId: String) {
         context.playerPreferencesDataStore.edit { preferences ->
             val current = preferences.inboxEntries()
-            if (current.any { it.videoId == videoId && !it.read }) {
+            if (current.any { it.stableId == entryId && !it.read }) {
                 preferences[Keys.NOTIFICATION_INBOX] =
-                    InboxJson.encodeToString(current.map { if (it.videoId == videoId) it.copy(read = true) else it })
+                    InboxJson.encodeToString(current.map { if (it.stableId == entryId) it.copy(read = true) else it })
             }
         }
     }
 
-    suspend fun removeInboxNotification(videoId: String) {
+    suspend fun removeInboxNotification(entryId: String) {
         context.playerPreferencesDataStore.edit { preferences ->
             val current = preferences.inboxEntries()
-            val removed = current.filter { it.videoId != videoId }
+            val removed = current.filter { it.stableId != entryId }
             if (removed.size != current.size) {
                 preferences[Keys.NOTIFICATION_INBOX] = InboxJson.encodeToString(removed)
             }

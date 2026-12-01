@@ -164,6 +164,31 @@ fun GlideApp(
     HandleIncomingVideo(deeplinkVideoId, isShort, isSharedLink, navController, preferences, onDeeplinkConsumed)
     OfflineMonitor(context, navController, snackbarHostState, currentRoute)
 
+    // A notification tap's post request: open the channel's Community tab on that post's comments.
+    val pendingPostComments by GlobalPlayerState.pendingPostComments.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingPostComments) {
+        val pending = pendingPostComments ?: return@LaunchedEffect
+        navController.awaitGraph()
+        val channelUrl =
+            java.net.URLEncoder.encode("https://www.youtube.com/channel/${pending.channelId}", "UTF-8")
+        val commentArg =
+            pending.targetCommentId?.let { "&commentId=${java.net.URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
+        navController.navigate(
+            "channel?url=$channelUrl&openPost=${java.net.URLEncoder.encode(pending.postId, "UTF-8")}$commentArg",
+        )
+        GlobalPlayerState.consumePendingPostComments()
+    }
+
+    // A summary notification's request to open the in-app Notifications section.
+    val openNotificationsRequest by GlobalPlayerState.openNotificationsRequest.collectAsStateWithLifecycle()
+    var lastOpenNotificationsRequest by remember { mutableIntStateOf(0) }
+    LaunchedEffect(openNotificationsRequest) {
+        if (openNotificationsRequest == lastOpenNotificationsRequest) return@LaunchedEffect
+        lastOpenNotificationsRequest = openNotificationsRequest
+        navController.awaitGraph()
+        navController.navigate("notifications")
+    }
+
     val currentEntry by navController.currentBackStackEntryAsState()
     val statusBarHero = remember { StatusBarHeroState() }
     val currentTab = currentEntry?.flowTab()

@@ -20,6 +20,7 @@ class NotificationSettingsViewModel
     ) : SettingsViewModel() {
         val enabled = preferences.notificationsEnabled.asState(true)
         val newVideos = preferences.notifNewVideosEnabled.asState(true)
+        val commentInteractions = preferences.notifCommentInteractionsEnabled.asState(false)
         val shorts = preferences.notifShortsEnabled.asState(true)
         val downloads = preferences.notifDownloadsEnabled.asState(true)
         val reminders = preferences.notifRemindersEnabled.asState(true)
@@ -41,6 +42,8 @@ class NotificationSettingsViewModel
         fun setInterval(minutes: Int) = write { preferences.setSubscriptionCheckIntervalMinutes(minutes) }
 
         fun setNewVideos(value: Boolean) = write { preferences.setNotifNewVideosEnabled(value) }
+
+        fun setCommentInteractions(value: Boolean) = write { preferences.setNotifCommentInteractionsEnabled(value) }
 
         fun setShorts(value: Boolean) = write { preferences.setNotifShortsEnabled(value) }
 

@@ -106,6 +106,8 @@ fun GlideCommentItem(
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit = { _, _ -> },
     tint: MediaArtworkTint? = null,
+    /** A notification tap's target: the row draws a tonal background so it stands out once scrolled to. */
+    highlighted: Boolean = false,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var showReplyComposer by remember { mutableStateOf(false) }
@@ -135,7 +137,12 @@ fun GlideCommentItem(
         )
     }
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(if (highlighted) MaterialTheme.colorScheme.surfaceContainerHigh else Color.Transparent),
+    ) {
         Row(
             modifier =
                 Modifier

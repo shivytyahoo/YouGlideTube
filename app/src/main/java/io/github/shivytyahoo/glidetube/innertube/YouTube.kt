@@ -62,6 +62,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.MoodAndGenres
 import io.github.shivytyahoo.glidetube.innertube.pages.NewReleaseAlbumPage
 import io.github.shivytyahoo.glidetube.innertube.pages.NextPage
 import io.github.shivytyahoo.glidetube.innertube.pages.NextResult
+import io.github.shivytyahoo.glidetube.innertube.pages.NotificationsInboxPage
 import io.github.shivytyahoo.glidetube.innertube.pages.PlaylistContinuationPage
 import io.github.shivytyahoo.glidetube.innertube.pages.PlaylistPage
 import io.github.shivytyahoo.glidetube.innertube.pages.RelatedPage
@@ -95,6 +96,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.explore.ranked
 import io.github.shivytyahoo.glidetube.innertube.pages.explore.toExploreDestinationShell
 import io.github.shivytyahoo.glidetube.innertube.pages.explore.trendingVideoChart
 import io.github.shivytyahoo.glidetube.innertube.pages.findCreateCommentParams
+import io.github.shivytyahoo.glidetube.innertube.pages.findPostAuthorChannelId
 import io.github.shivytyahoo.glidetube.innertube.pages.parseYouTubeViewCount
 import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelLockup
 import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelOverlay
@@ -119,6 +121,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.search.toSearchResultsPag
 import io.github.shivytyahoo.glidetube.innertube.pages.timedLyricLines
 import io.github.shivytyahoo.glidetube.innertube.pages.toCommentRepliesPage
 import io.github.shivytyahoo.glidetube.innertube.pages.toGuideChannels
+import io.github.shivytyahoo.glidetube.innertube.pages.toNotificationsInboxPage
 import io.github.shivytyahoo.glidetube.innertube.pages.toServerFeedPage
 import io.github.shivytyahoo.glidetube.innertube.pages.toVideoCommentsPage
 import io.github.shivytyahoo.glidetube.innertube.pages.toVideoDescriptionPage
@@ -2157,66 +2160,128 @@ object YouTube {
     /** The account's watch history (FEhistory), newest first. Empty when signed out. */
     suspend fun serverHistory(continuation: String? = null): Result<ServerFeedPage> = serverBrowse("FEhistory", null, continuation)
 
+    /**
+     * The account's notifications inbox (FEnotifications). UNVERIFIED: no shipped code
+     * has ever fetched this browse id, so the fetch logs a renderer census on every
+     * call and the parser drops anything it cannot fully describe — an empty or
+     * unparseable page notifies nothing.
+     */
+    suspend fun serverNotifications(continuation: String? = null): Result<NotificationsInboxPage> =
+        runCatching {
+            val text = fetchBrowseText("FEnotifications", null, continuation)
+            ShivLog.i("notifications census keys=" + rendererKeyCensus(text))
+            val page = Json.parseToJsonElement(text).toNotificationsInboxPage()
+            ShivLog.i(
+                "notifications parsed items=${page.items.size} renderers=${page.rendererCount} " +
+                    "dropped=${page.droppedCount} cont=${page.continuation != null}",
+            )
+            page
+        }.onFailure {
+            ShivLog.i("notifications FAILED err=${it.javaClass.simpleName}: ${it.message}")
+        }
+
+    /**
+     * The owner channel of a community post, read off its FEpost_detail page: a post
+     * notification names the post, not the channel, and the channel screen needs the
+     * channel to open the post's comments. Null when the page names no channel.
+     */
+    suspend fun postAuthorChannelId(postId: String): String? =
+        runCatching {
+            val client = currentWebClient()
+            val response =
+                postBrowse(
+                    client = client,
+                    browseId = "FEpost_detail",
+                    params = null,
+                    continuation = null,
+                    canonicalBaseUrl = "/post/$postId",
+                    guest = {
+                        innerTube.postCommentsBrowse(
+                            client = client,
+                            postId = postId,
+                            params = null,
+                            continuation = null,
+                        )
+                    },
+                )
+            Json.parseToJsonElement(response.bodyAsText()).findPostAuthorChannelId()
+        }.onFailure {
+            ShivLog.i("postAuthorChannelId post=$postId FAILED err=${it.javaClass.simpleName}: ${it.message}")
+        }.getOrNull()
+
+    /**
+     * The raw browse fetch every server feed shares: client selection, the 401 refresh
+     * retry and the response log. Returns the response body text.
+     */
+    private suspend fun fetchBrowseText(
+        browseId: String,
+        params: String?,
+        continuation: String?,
+    ): String {
+        val loggedIn = isSignedIn()
+        // A TV-code (OAuth) session's token is issued to the TV client: YouTube answers
+        // a WEB-context browse carrying it with 400 INVALID_ARGUMENT, every time (device
+        // log, 2026-10-22). OAuth sessions browse as the Samsung TV identity — the
+        // client the token is for — while cookie sessions keep the WEB path the phone
+        // is proven on. The bare TVHTML5 identity answers signed-in sessions with
+        // degraded, anonymous pages.
+        val client =
+            when {
+                !cookie.isNullOrBlank() -> WEB.copy(loginSupported = true)
+                hasOAuthSession() -> YouTubeClient.TV_FIRETV
+                else -> WEB
+            }
+        val mode =
+            when {
+                !cookie.isNullOrBlank() -> "cookie"
+                hasOAuthSession() -> "oauth"
+                else -> "guest"
+            }
+        ShivLog.i(
+            "browse start id=$browseId mode=$mode cont=${continuation != null} " +
+                "visitor=${!innerTube.visitorData.isNullOrBlank()} sync=${!innerTube.dataSyncId.isNullOrBlank()}",
+        )
+
+        suspend fun fetch(): Pair<Int, String> {
+            val response =
+                innerTube.browseMainSite(
+                    client,
+                    browseId = if (continuation == null) browseId else null,
+                    params = params,
+                    continuation = continuation,
+                    setLogin = loggedIn,
+                )
+            return response.status.value to response.bodyAsText()
+        }
+
+        var (status, text) = fetch()
+        if (status == 401 && cookie.isNullOrBlank() && hasOAuthSession()) {
+            // The OAuth token aged out mid-session: refresh once and retry.
+            val fresh = onOAuthTokenExpired?.invoke()
+            if (fresh != null) {
+                oauthAccessToken = fresh
+                val retry = fetch()
+                status = retry.first
+                text = retry.second
+            }
+        }
+        ShivLog.i(
+            "browse resp id=$browseId status=$status chars=${text.length} " +
+                "videoRenderer=${text.countOccurrences("videoRenderer")} " +
+                "lockup=${text.countOccurrences("lockupViewModel")} " +
+                "richGrid=${text.countOccurrences("richGridRenderer")} " +
+                "hasContents=${text.contains("\"contents\"")} hasError=${text.contains("\"error\"")}",
+        )
+        text
+    }
+
     private suspend fun serverBrowse(
         browseId: String,
         params: String?,
         continuation: String?,
     ): Result<ServerFeedPage> =
         runCatching {
-            val loggedIn = isSignedIn()
-            // A TV-code (OAuth) session's token is issued to the TV client: YouTube answers
-            // a WEB-context browse carrying it with 400 INVALID_ARGUMENT, every time (device
-            // log, 2026-10-22). OAuth sessions browse as the Samsung TV identity — the
-            // client the token is for — while cookie sessions keep the WEB path the phone
-            // is proven on. The bare TVHTML5 identity answers signed-in sessions with
-            // degraded, anonymous pages.
-            val client =
-                when {
-                    !cookie.isNullOrBlank() -> WEB.copy(loginSupported = true)
-                    hasOAuthSession() -> YouTubeClient.TV_FIRETV
-                    else -> WEB
-                }
-            val mode =
-                when {
-                    !cookie.isNullOrBlank() -> "cookie"
-                    hasOAuthSession() -> "oauth"
-                    else -> "guest"
-                }
-            ShivLog.i(
-                "browse start id=$browseId mode=$mode cont=${continuation != null} " +
-                    "visitor=${!innerTube.visitorData.isNullOrBlank()} sync=${!innerTube.dataSyncId.isNullOrBlank()}",
-            )
-
-            suspend fun fetch(): Pair<Int, String> {
-                val response =
-                    innerTube.browseMainSite(
-                        client,
-                        browseId = if (continuation == null) browseId else null,
-                        params = params,
-                        continuation = continuation,
-                        setLogin = loggedIn,
-                    )
-                return response.status.value to response.bodyAsText()
-            }
-
-            var (status, text) = fetch()
-            if (status == 401 && cookie.isNullOrBlank() && hasOAuthSession()) {
-                // The OAuth token aged out mid-session: refresh once and retry.
-                val fresh = onOAuthTokenExpired?.invoke()
-                if (fresh != null) {
-                    oauthAccessToken = fresh
-                    val retry = fetch()
-                    status = retry.first
-                    text = retry.second
-                }
-            }
-            ShivLog.i(
-                "browse resp id=$browseId status=$status chars=${text.length} " +
-                    "videoRenderer=${text.countOccurrences("videoRenderer")} " +
-                    "lockup=${text.countOccurrences("lockupViewModel")} " +
-                    "richGrid=${text.countOccurrences("richGridRenderer")} " +
-                    "hasContents=${text.contains("\"contents\"")} hasError=${text.contains("\"error\"")}",
-            )
+            val text = fetchBrowseText(browseId, params, continuation)
             if (browseId == "FEplaylist_aggregation" && continuation == null) {
                 // Report 15: the server sends 3-4 playlists where report 14 had 23, with
                 // no continuation the parser can see. Count the shapes the missing

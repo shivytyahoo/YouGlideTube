@@ -5,8 +5,8 @@ import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.parsePostedReply
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
-import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +28,8 @@ internal data class ChannelCommunityUiState(
     val isLoadingComments: Boolean = false,
     val isLoadingMoreComments: Boolean = false,
     val commentCreateParams: List<String> = emptyList(),
+    /** A notification tap's target comment, scrolled to once the post's comments load. */
+    val highlightCommentId: String? = null,
 )
 
 internal class ChannelCommunityController(
@@ -44,12 +46,42 @@ internal class ChannelCommunityController(
 
     private var channel: ChannelContext? = null
 
+    /** A notification tap's post, waiting for the post list to load before it can open. */
+    private var pendingPostId: String? = null
+    private var pendingHighlightCommentId: String? = null
+
+    /**
+     * Opens a post's comments by id — a notification tap names the post, not the post
+     * object. When the post list has not loaded yet the request waits and opens once
+     * the list arrives; when the post is not in the list at all it stays a plain
+     * Community tab instead of opening the wrong post.
+     */
+    fun openCommentsById(
+        postId: String,
+        highlightCommentId: String? = null,
+    ) {
+        val post = _state.value.posts.firstOrNull { it.id == postId }
+        if (post != null) {
+            openComments(post, highlightCommentId)
+            return
+        }
+        // The list already loaded without this post (deleted, or beyond the loaded
+        // pages): stay on the Community tab instead of waiting for a post that will
+        // never arrive.
+        if (_state.value.postsLoaded) return
+        pendingPostId = postId
+        pendingHighlightCommentId = highlightCommentId
+        ensurePostsLoaded()
+    }
+
     fun reset(
         channelId: String,
         channelName: String,
         avatarUrl: String,
     ) {
         channel = ChannelContext(channelId, channelName, avatarUrl)
+        pendingPostId = null
+        pendingHighlightCommentId = null
         _state.value = ChannelCommunityUiState()
     }
 
@@ -75,6 +107,16 @@ internal class ChannelCommunityController(
                                 postsLoaded = true,
                                 isLoadingPosts = false,
                             )
+                        }
+                        val pendingId = pendingPostId
+                        if (pendingId != null) {
+                            val pendingPost = page.posts.firstOrNull { it.id == pendingId }
+                            val pendingHighlight = pendingHighlightCommentId
+                            pendingPostId = null
+                            pendingHighlightCommentId = null
+                            if (pendingPost != null) {
+                                openComments(pendingPost, pendingHighlight)
+                            }
                         }
                     },
                     onFailure = { error ->
@@ -134,7 +176,10 @@ internal class ChannelCommunityController(
         }
     }
 
-    fun openComments(post: CommunityPost) {
+    fun openComments(
+        post: CommunityPost,
+        highlightCommentId: String? = null,
+    ) {
         _state.update {
             it.copy(
                 activePost = post,
@@ -143,6 +188,7 @@ internal class ChannelCommunityController(
                 isLoadingComments = true,
                 isLoadingMoreComments = false,
                 commentCreateParams = emptyList(),
+                highlightCommentId = highlightCommentId,
             )
         }
         scope.launch(PerformanceDispatcher.networkIO) {
@@ -188,6 +234,7 @@ internal class ChannelCommunityController(
                 isLoadingComments = false,
                 isLoadingMoreComments = false,
                 commentCreateParams = emptyList(),
+                highlightCommentId = null,
             )
         }
     }
@@ -268,19 +315,26 @@ internal class ChannelCommunityController(
         }
         val optimistic =
             when {
-                like && comment.isLiked ->
+                like && comment.isLiked -> {
                     comment.copy(
                         isLiked = false,
                         likeCount = (comment.likeCount - 1).coerceAtLeast(0),
                     )
-                like ->
+                }
+
+                like -> {
                     comment.copy(
                         isLiked = true,
                         isDisliked = false,
                         likeCount = comment.likeCount + 1,
                     )
-                comment.isDisliked -> comment.copy(isDisliked = false)
-                else ->
+                }
+
+                comment.isDisliked -> {
+                    comment.copy(isDisliked = false)
+                }
+
+                else -> {
                     comment.copy(
                         isDisliked = true,
                         isLiked = false,
@@ -291,6 +345,7 @@ internal class ChannelCommunityController(
                                 comment.likeCount
                             },
                     )
+                }
             }
         replacePostComment(optimistic)
         scope.launch(PerformanceDispatcher.networkIO) {
@@ -316,13 +371,14 @@ internal class ChannelCommunityController(
         }
         scope.launch(PerformanceDispatcher.networkIO) {
             val body =
-                YouTube.commentWrite(
-                    path = comment.replyPath?.takeIf(String::isNotBlank) ?: "comment/create_comment_reply",
-                    paramsField = "createReplyParams",
-                    params = params,
-                    textField = "commentText",
-                    text = text.trim(),
-                ).getOrNull()
+                YouTube
+                    .commentWrite(
+                        path = comment.replyPath?.takeIf(String::isNotBlank) ?: "comment/create_comment_reply",
+                        paramsField = "createReplyParams",
+                        params = params,
+                        textField = "commentText",
+                        text = text.trim(),
+                    ).getOrNull()
             val serverReply = body?.let { runCatching { parsePostedReply(it, text.trim()) }.getOrNull() }
             val posted = body != null
             onResult(posted)
@@ -354,13 +410,14 @@ internal class ChannelCommunityController(
         }
         scope.launch(PerformanceDispatcher.networkIO) {
             val posted =
-                YouTube.commentWrite(
-                    path = path,
-                    paramsField = paramsField,
-                    params = params,
-                    textField = comment.editTextField ?: "commentText",
-                    text = text.trim(),
-                ).isSuccess
+                YouTube
+                    .commentWrite(
+                        path = path,
+                        paramsField = paramsField,
+                        params = params,
+                        textField = comment.editTextField ?: "commentText",
+                        text = text.trim(),
+                    ).isSuccess
             onResult(posted)
             if (posted) openComments(post)
         }
@@ -398,16 +455,26 @@ internal class ChannelCommunityController(
             }
         }
 
-    private fun List<Comment>.insertReply(parentId: String, reply: Comment): List<Comment> =
+    private fun List<Comment>.insertReply(
+        parentId: String,
+        reply: Comment,
+    ): List<Comment> =
         map { current ->
             when {
-                current.id == parentId ->
+                current.id == parentId -> {
                     current.copy(
                         replies = current.replies + reply,
                         replyCount = current.replyCount + 1,
                     )
-                current.replies.isNotEmpty() -> current.copy(replies = current.replies.insertReply(parentId, reply))
-                else -> current
+                }
+
+                current.replies.isNotEmpty() -> {
+                    current.copy(replies = current.replies.insertReply(parentId, reply))
+                }
+
+                else -> {
+                    current
+                }
             }
         }
 
@@ -477,7 +544,10 @@ internal class ChannelCommunityController(
     }
 }
 
-private fun adjustLikeCountText(text: String, delta: Int): String {
+private fun adjustLikeCountText(
+    text: String,
+    delta: Int,
+): String {
     val parsed = parseCompactCount(text) ?: return text
     return formatViewCount((parsed + delta).coerceAtLeast(0))
 }

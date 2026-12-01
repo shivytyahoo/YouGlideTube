@@ -94,6 +94,52 @@ object GlobalPlayerState {
         _dismissRequested.value = false
     }
 
+    /** A notification tap's request to open a video's comments once the player shows that video. */
+    data class PendingCommentsOpen(
+        val videoId: String,
+        val targetCommentId: String?,
+    )
+
+    private val _pendingCommentsOpen = MutableStateFlow<PendingCommentsOpen?>(null)
+    val pendingCommentsOpen: StateFlow<PendingCommentsOpen?> = _pendingCommentsOpen.asStateFlow()
+
+    fun requestOpenComments(
+        videoId: String,
+        targetCommentId: String?,
+    ) {
+        _pendingCommentsOpen.value = PendingCommentsOpen(videoId, targetCommentId)
+    }
+
+    /** A notification tap's request to open a community post's comments once the shell is ready. */
+    data class PendingPostComments(
+        val channelId: String,
+        val postId: String,
+        val targetCommentId: String?,
+    )
+
+    private val _pendingPostComments = MutableStateFlow<PendingPostComments?>(null)
+    val pendingPostComments: StateFlow<PendingPostComments?> = _pendingPostComments.asStateFlow()
+
+    fun requestOpenPostComments(
+        channelId: String,
+        postId: String,
+        targetCommentId: String?,
+    ) {
+        _pendingPostComments.value = PendingPostComments(channelId, postId, targetCommentId)
+    }
+
+    fun consumePendingPostComments() {
+        _pendingPostComments.value = null
+    }
+
+    /** A summary notification's request to open the in-app Notifications section; each shell routes it in its own terms. */
+    private val _openNotificationsRequest = MutableStateFlow(0)
+    val openNotificationsRequest: StateFlow<Int> = _openNotificationsRequest.asStateFlow()
+
+    fun requestOpenNotifications() {
+        _openNotificationsRequest.value += 1
+    }
+
     /**
      * Set the current video being played.
      */

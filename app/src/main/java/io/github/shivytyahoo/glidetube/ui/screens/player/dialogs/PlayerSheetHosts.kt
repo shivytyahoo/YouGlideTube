@@ -54,6 +54,7 @@ import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.Transcrip
 import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerCommentsUiState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerScreenState
+import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerSheet
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.selectCommentSort
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.visibleComments
@@ -283,6 +284,7 @@ internal fun PlayerCommentsPanelHost(
         onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
         onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
         onRequireSignIn = onRequireSignIn,
+        highlightCommentId = (screenState.activeSheet as? PlayerSheet.Comments)?.targetCommentId,
         modifier = modifier,
     )
 }

@@ -128,6 +128,10 @@ fun ChannelScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     showShorts: Boolean = true,
+    /** A notification tap's post: the Community tab opens its comments once the post list loads. */
+    openPostId: String? = null,
+    /** A notification tap's target comment, scrolled to once the post's comments load. */
+    highlightCommentId: String? = null,
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -151,6 +155,12 @@ fun ChannelScreen(
             uiState.selectedTab !in setOf(ChannelTabKind.Home, ChannelTabKind.Posts)
 
     LaunchedEffect(channelUrl) { viewModel.loadChannel(channelUrl) }
+
+    LaunchedEffect(openPostId) {
+        val postId = openPostId ?: return@LaunchedEffect
+        viewModel.selectTab(ChannelTabKind.Posts)
+        viewModel.openCommunityPostCommentsById(postId, highlightCommentId)
+    }
 
     var showCollapsedChannelTitle by remember(channelUrl) { mutableStateOf(false) }
     val collapsedChannelTitle = uiState.header?.title.orEmpty()
@@ -288,6 +298,7 @@ fun ChannelScreen(
             GlideCommentsBottomSheet(
                 comments = sortedCommunityComments,
                 isLoading = communityUiState.isLoadingComments,
+                highlightCommentId = communityUiState.highlightCommentId,
                 onDismiss = viewModel::closeCommunityPostComments,
                 selectedFilter = communityCommentSort,
                 onFilterChanged = { communityCommentSort = it },

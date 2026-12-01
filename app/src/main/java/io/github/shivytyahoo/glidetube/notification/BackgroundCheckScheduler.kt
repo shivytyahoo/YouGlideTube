@@ -25,6 +25,11 @@ internal object BackgroundCheckScheduler {
         newVideosEnabled: Boolean,
     ): Boolean = notificationsEnabled && newVideosEnabled
 
+    fun commentInteractionCheckWanted(
+        notificationsEnabled: Boolean,
+        commentInteractionsEnabled: Boolean,
+    ): Boolean = notificationsEnabled && commentInteractionsEnabled
+
     /**
      * Runs for the life of the process. The first value only confirms the schedule a previous
      * process left (KEEP, so its timer is not reset); later changes replace it.
@@ -53,13 +58,34 @@ internal object BackgroundCheckScheduler {
                 preferences.subscriptionCheckIntervalMinutes,
             ) { enabled, newVideos, interval ->
                 subscriptionCheckWanted(enabled, newVideos) to interval
-            }
-                .distinctUntilChanged()
+            }.distinctUntilChanged()
                 .collectIndexed { index, (wanted, interval) ->
                     if (!wanted) {
                         SubscriptionCheckWorker.cancelScheduledChecks(context)
                     } else {
                         SubscriptionCheckWorker.schedulePeriodicCheck(
+                            context,
+                            reschedule = index > 0,
+                            intervalMinutes = interval.toLong(),
+                        )
+                    }
+                }
+        }
+        launch {
+            // The comment-interaction check reuses the subscription check interval: one
+            // schedule row for both background feed checks, and one timer to respect.
+            combine(
+                preferences.notificationsEnabled,
+                preferences.notifCommentInteractionsEnabled,
+                preferences.subscriptionCheckIntervalMinutes,
+            ) { enabled, commentInteractions, interval ->
+                commentInteractionCheckWanted(enabled, commentInteractions) to interval
+            }.distinctUntilChanged()
+                .collectIndexed { index, (wanted, interval) ->
+                    if (!wanted) {
+                        CommentInteractionCheckWorker.cancelScheduledChecks(context)
+                    } else {
+                        CommentInteractionCheckWorker.schedulePeriodicCheck(
                             context,
                             reschedule = index > 0,
                             intervalMinutes = interval.toLong(),

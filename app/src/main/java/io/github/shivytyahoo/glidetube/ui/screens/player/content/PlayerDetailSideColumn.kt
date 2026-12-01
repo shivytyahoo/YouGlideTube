@@ -72,8 +72,9 @@ internal fun PlayerDetailSideColumn(
     BoxWithConstraints(modifier) {
         val paneHeight = maxHeight
         val paneModifier = Modifier.fillMaxSize()
+        val commentsSheet = screenState.activeSheet as? PlayerSheet.Comments
         when {
-            screenState.activeSheet == PlayerSheet.Comments() && commentsEnabled -> {
+            commentsSheet != null && !commentsSheet.fullscreen && commentsEnabled -> {
                 BackHandler(onBack = closeSheet)
                 PlayerCommentsPanelHost(
                     videoId = video.id,

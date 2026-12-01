@@ -24,9 +24,12 @@ internal sealed interface PlayerSheet {
 
     data object Dlna : PlayerSheet
 
-    /** [fullscreen] picks the landscape side panel over the bottom sheet. */
+    /** [fullscreen] picks the landscape side panel over the bottom sheet. [targetCommentId]
+     * scrolls the sheet to that comment when it is in the loaded page (a notification tap);
+     * null opens the sheet at the top. */
     data class Comments(
         val fullscreen: Boolean = false,
+        val targetCommentId: String? = null,
     ) : PlayerSheet
 
     data object Description : PlayerSheet

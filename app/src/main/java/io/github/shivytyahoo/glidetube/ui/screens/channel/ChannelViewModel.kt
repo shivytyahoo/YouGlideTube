@@ -296,6 +296,11 @@ class ChannelViewModel
 
         fun openCommunityPostComments(post: CommunityPost) = communityController.openComments(post)
 
+        fun openCommunityPostCommentsById(
+            postId: String,
+            highlightCommentId: String? = null,
+        ) = communityController.openCommentsById(postId, highlightCommentId)
+
         fun closeCommunityPostComments() = communityController.closeComments()
 
         fun toggleCommunityPostLike(post: CommunityPost) {

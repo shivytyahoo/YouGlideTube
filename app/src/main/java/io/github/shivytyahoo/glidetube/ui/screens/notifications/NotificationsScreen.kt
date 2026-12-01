@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.notification.InboxNotification
 import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideTopBar
 import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideTopBarMenuItem
 import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideTopBarOverflow
@@ -44,6 +45,8 @@ internal fun NotificationsScreen(
     onVideoClick: (String) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onCommentVideoClick: (videoId: String, commentId: String?) -> Unit = { videoId, _ -> onVideoClick(videoId) },
+    onOpenPostComments: (channelId: String, postId: String, commentId: String?) -> Unit = { _, _, _ -> },
     viewModel: NotificationsViewModel = hiltViewModel(),
 ) {
     val entries by viewModel.entries.collectAsStateWithLifecycle()
@@ -54,6 +57,34 @@ internal fun NotificationsScreen(
     var showClearDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.refreshIfStale() }
+
+    fun onEntryClick(entry: InboxNotification) {
+        when {
+            entry.isCommentInteraction && entry.targetVideoId.isNotBlank() -> {
+                viewModel.markRead(entry.stableId)
+                onCommentVideoClick(entry.targetVideoId, entry.targetCommentId)
+            }
+
+            entry.isCommentInteraction && entry.targetPostId.isNotBlank() -> {
+                viewModel.markRead(entry.stableId)
+                scope.launch {
+                    viewModel.resolvePostChannel(entry)?.let { channelId ->
+                        onOpenPostComments(channelId, entry.targetPostId, entry.targetCommentId)
+                    }
+                }
+            }
+
+            else -> {
+                viewModel.markRead(entry.stableId)
+                onVideoClick(entry.videoId)
+            }
+        }
+    }
+
+    fun onEntryDismiss(entry: InboxNotification) {
+        viewModel.dismiss(entry)
+        scope.launch { snackbarHostState.showSnackbar(removedMessage) }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -101,40 +132,31 @@ internal fun NotificationsScreen(
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     if (unread.isNotEmpty()) {
                         item { NotificationGroupHeader(stringResource(R.string.notifications_group_new)) }
-                        items(unread, key = { it.videoId }) { entry ->
+                        items(unread, key = { it.stableId }) { entry ->
                             NotificationRow(
                                 entry = entry,
-                                onClick = { viewModel.markRead(entry.videoId); onVideoClick(entry.videoId) },
-                                onDismiss = {
-                                    viewModel.dismiss(entry.videoId)
-                                    scope.launch { snackbarHostState.showSnackbar(removedMessage) }
-                                },
+                                onClick = { onEntryClick(entry) },
+                                onDismiss = { onEntryDismiss(entry) },
                             )
                         }
                     }
                     if (recent.isNotEmpty()) {
                         item { NotificationGroupHeader(stringResource(R.string.notifications_group_last_week)) }
-                        items(recent, key = { it.videoId }) { entry ->
+                        items(recent, key = { it.stableId }) { entry ->
                             NotificationRow(
                                 entry = entry,
-                                onClick = { viewModel.markRead(entry.videoId); onVideoClick(entry.videoId) },
-                                onDismiss = {
-                                    viewModel.dismiss(entry.videoId)
-                                    scope.launch { snackbarHostState.showSnackbar(removedMessage) }
-                                },
+                                onClick = { onEntryClick(entry) },
+                                onDismiss = { onEntryDismiss(entry) },
                             )
                         }
                     }
                     if (earlier.isNotEmpty()) {
                         item { NotificationGroupHeader(stringResource(R.string.time_earlier)) }
-                        items(earlier, key = { it.videoId }) { entry ->
+                        items(earlier, key = { it.stableId }) { entry ->
                             NotificationRow(
                                 entry = entry,
-                                onClick = { viewModel.markRead(entry.videoId); onVideoClick(entry.videoId) },
-                                onDismiss = {
-                                    viewModel.dismiss(entry.videoId)
-                                    scope.launch { snackbarHostState.showSnackbar(removedMessage) }
-                                },
+                                onClick = { onEntryClick(entry) },
+                                onDismiss = { onEntryDismiss(entry) },
                             )
                         }
                     }

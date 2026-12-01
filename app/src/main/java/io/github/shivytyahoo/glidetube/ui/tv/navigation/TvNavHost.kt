@@ -21,6 +21,7 @@ import io.github.shivytyahoo.glidetube.data.music.model.toMusicTrack
 import io.github.shivytyahoo.glidetube.data.music.model.toVideo
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
 import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
+import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
 import io.github.shivytyahoo.glidetube.ui.screens.channel.ChannelScreen
@@ -30,6 +31,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.library.DownloadsScreen
 import io.github.shivytyahoo.glidetube.ui.screens.library.LocalMediaScreen
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicViewModel
+import io.github.shivytyahoo.glidetube.ui.screens.notifications.NotificationsScreen
 import io.github.shivytyahoo.glidetube.ui.screens.onboarding.OnboardingScreen
 import io.github.shivytyahoo.glidetube.ui.screens.playlists.PlaylistDetailScreen
 import io.github.shivytyahoo.glidetube.ui.screens.playlists.PlaylistsScreen
@@ -253,6 +255,16 @@ fun TvNavHost(
                         type = NavType.StringType
                         defaultValue = ""
                     },
+                    navArgument(TvRoutes.CHANNEL_OPEN_POST_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(TvRoutes.CHANNEL_COMMENT_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
                 ),
         ) { entry ->
             val channelRef =
@@ -263,6 +275,8 @@ fun TvNavHost(
             TvScreenFrame {
                 ChannelScreen(
                     channelUrl = channelRef,
+                    openPostId = entry.arguments?.getString(TvRoutes.CHANNEL_OPEN_POST_ARG),
+                    highlightCommentId = entry.arguments?.getString(TvRoutes.CHANNEL_COMMENT_ARG),
                     onVideoClick = onPlayVideo,
                     onChannelClick = openChannel,
                     onShortClick = { videoId, _ -> onPlayVideoId(videoId) },
@@ -298,6 +312,22 @@ fun TvNavHost(
             onPlayVideo = onPlayVideo,
             onSelectRoot = onSelectRoot,
         )
+        composable(TV_NOTIFICATIONS_ROUTE) {
+            TvScreenFrame {
+                NotificationsScreen(
+                    onBack = { navController.popBackStack() },
+                    onVideoClick = { videoId -> onPlayVideoId(videoId) },
+                    onCommentVideoClick = { videoId, commentId ->
+                        GlobalPlayerState.requestOpenComments(videoId, commentId)
+                        onPlayVideoId(videoId)
+                    },
+                    onOpenPostComments = { channelId, postId, commentId ->
+                        navController.navigate(TvRoutes.channelWithPost(channelId, postId, commentId))
+                    },
+                    onOpenSettings = { onSelectRoot(TV_SETTINGS_ROUTE) },
+                )
+            }
+        }
         tvSettingsRoutes(navController = navController)
     }
 }
