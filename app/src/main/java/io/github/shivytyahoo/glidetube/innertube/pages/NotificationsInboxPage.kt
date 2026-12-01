@@ -164,7 +164,7 @@ private fun JsonObject.toCommentInteractionItem(): CommentInteractionItem? {
     val serverId = this["notificationId"].stringOrNull()?.takeIf { it.isNotBlank() }
     val notificationId =
         serverId
-            ?: "fallback:${targetVideoId ?: targetPostId}:${kind.name}:$actorName:${sentText.orEmpty()}".hashCode().toString()
+            ?: "fallback:" + "${targetVideoId ?: targetPostId}:${kind.name}:$actorName:${sentText.orEmpty()}".hashCode().toString()
     return CommentInteractionItem(
         notificationId = notificationId,
         kind = kind,
