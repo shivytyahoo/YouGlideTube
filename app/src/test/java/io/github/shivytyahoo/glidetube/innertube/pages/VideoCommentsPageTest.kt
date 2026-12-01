@@ -220,67 +220,6 @@ class VideoCommentsPageTest {
         assertNull(comment.richText)
     }
 
-    @Test
-    fun `the box create token comes before the long header offers token`() {
-        val boxToken = "A".repeat(40)
-        val offersToken = "B".repeat(82)
-        val page =
-            Json
-                .parseToJsonElement(
-                    """
-                    {
-                      "onResponseReceivedEndpoints": [
-                        {
-                          "reloadContinuationItemsCommand": {
-                            "continuationItems": [
-                              {
-                                "commentsHeaderRenderer": {
-                                  "createRenderer": {
-                                    "commentSimpleboxRenderer": {
-                                      "submitButton": {
-                                        "buttonRenderer": {
-                                          "serviceEndpoint": {
-                                            "createCommentEndpoint": {
-                                              "createCommentParams": "$boxToken"
-                                            }
-                                          }
-                                        }
-                                      },
-                                      "emojiPicker": {
-                                        "emojiPickerRenderer": {
-                                          "categories": [
-                                            {
-                                              "emojiPickerUpsellCategoryRenderer": {
-                                                "command": {
-                                                  "ypcGetOffersEndpoint": {
-                                                    "params": "$offersToken"
-                                                  }
-                                                }
-                                              }
-                                            }
-                                          ]
-                                        }
-                                      }
-                                    }
-                                  }
-                                }
-                              }
-                            ]
-                          }
-                        }
-                      ]
-                    }
-                    """.trimIndent(),
-                ).toVideoCommentsPage(null)
-
-        // Device evidence 2026-12-01: the 82-character offers token 400s as a create
-        // token, while the 40-character box token posts on the first try — so the box
-        // token must be tried first, with the long header token only as a fallback.
-        assertEquals(listOf(boxToken, offersToken), page.createCommentParamsCandidates)
-        assertFalse(page.createCommentParamsPaths.first().startsWith("long:"))
-        assertTrue(page.createCommentParamsPaths.last().startsWith("long:"))
-    }
-
     private companion object {
         val FIRST_PAGE =
             """

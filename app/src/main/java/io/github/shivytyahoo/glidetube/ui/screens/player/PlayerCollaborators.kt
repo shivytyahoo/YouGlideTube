@@ -4,14 +4,13 @@ import android.content.Context
 import io.github.shivytyahoo.glidetube.data.account.AccountSessionManager
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPager
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPlaybackState
-import io.github.shivytyahoo.glidetube.data.comments.OwnCommentAuthor
-import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.engagement.VideoEngagementUseCase
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedCacheRepository
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
 import io.github.shivytyahoo.glidetube.data.localmedia.LocalSubtitles
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.repository.LiveChatRepository
 import io.github.shivytyahoo.glidetube.data.repository.SponsorBlockRepository
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
@@ -73,14 +72,6 @@ internal class PlayerCollaborators(
                     )
                 },
             isCurrentVideo = { videoId -> uiState.value.cachedVideo?.id == videoId },
-            ownAuthor = {
-                accountSessionManager.active.value?.let {
-                    OwnCommentAuthor(
-                        displayName = it.displayName,
-                        thumbnailUrl = it.thumbnailUrl.orEmpty(),
-                    )
-                }
-            },
         )
 
     val transcripts =

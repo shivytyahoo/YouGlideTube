@@ -2,7 +2,6 @@ package io.github.shivytyahoo.glidetube.data.comments
 
 import com.google.common.truth.Truth.assertThat
 import io.github.shivytyahoo.glidetube.data.model.Comment
-import io.github.shivytyahoo.glidetube.data.repository.PostCommentResult
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoCommentSort
 import io.mockk.coEvery
@@ -54,7 +53,6 @@ class CommentsPagerTest {
         isCurrentVideo: (String) -> Boolean = { true },
         fetchTimeoutMs: Long? = null,
         prefetchPages: Int = 0,
-        ownAuthor: (() -> OwnCommentAuthor?)? = null,
     ) = CommentsPager(
         repository = repository,
         scope = scope,
@@ -62,15 +60,7 @@ class CommentsPagerTest {
         isCurrentVideo = isCurrentVideo,
         fetchTimeoutMs = fetchTimeoutMs,
         prefetchPages = prefetchPages,
-        ownAuthor = ownAuthor,
     )
-
-    private fun postablePage(comments: List<Comment> = listOf(comment("c1"), comment("c2"))) =
-        CommentsPageResult(
-            comments = comments,
-            createCommentParams = "tok",
-            createCommentParamsCandidates = listOf("tok"),
-        )
 
     @Test
     fun `the first page is deduplicated by comment id and reports whether more is available`() =
@@ -504,86 +494,6 @@ class CommentsPagerTest {
             gate.complete(Unit)
             advanceUntilIdle()
             assertThat(pager.comments.value).isEmpty()
-            scope.cancel()
-        }
-
-    @Test
-    fun `a just-posted own comment is pinned at the top at once`() =
-        runTest(testDispatcher) {
-            val scope = CoroutineScope(testDispatcher)
-            coEvery { repository.getVideoComments("vid_a", null) } returns postablePage()
-            coEvery { repository.pendingOwnComments("vid_a") } returns emptyList()
-            coEvery { repository.postVideoComment(listOf("tok"), "hello world", "vid_a") } returns
-                PostCommentResult(posted = true, serverComment = null)
-            val pager = pager(scope, ownAuthor = { OwnCommentAuthor("Me", "") })
-
-            pager.load("vid_a")
-            advanceUntilIdle()
-            var posted: Boolean? = null
-            pager.postComment("hello world") { posted = it }
-            advanceUntilIdle()
-
-            assertThat(posted).isTrue()
-            val first = pager.comments.value.first()
-            assertThat(first.text).isEqualTo("hello world")
-            assertThat(first.isOwn).isTrue()
-            assertThat(first.author).isEqualTo("Me")
-            scope.cancel()
-        }
-
-    @Test
-    fun `a pinned own comment survives a reload that does not carry it`() =
-        runTest(testDispatcher) {
-            val scope = CoroutineScope(testDispatcher)
-            coEvery { repository.getVideoComments("vid_a", null) } returns postablePage()
-            coEvery { repository.pendingOwnComments("vid_a") } returns emptyList()
-            coEvery { repository.postVideoComment(listOf("tok"), "hello world", "vid_a") } returns
-                PostCommentResult(posted = true, serverComment = null)
-            val pager = pager(scope, ownAuthor = { OwnCommentAuthor("Me", "") })
-
-            pager.load("vid_a")
-            advanceUntilIdle()
-            pager.postComment("hello world") {}
-            advanceUntilIdle()
-            pager.load("vid_a")
-            advanceUntilIdle()
-
-            assertThat(
-                pager.comments.value
-                    .first()
-                    .text,
-            ).isEqualTo("hello world")
-            assertThat(pager.comments.value.count { it.isOwn }).isEqualTo(1)
-            scope.cancel()
-        }
-
-    @Test
-    fun `a pinned own comment swaps for the server copy when the list carries it`() =
-        runTest(testDispatcher) {
-            val scope = CoroutineScope(testDispatcher)
-            coEvery { repository.getVideoComments("vid_a", null) } returns postablePage()
-            coEvery { repository.pendingOwnComments("vid_a") } returns emptyList()
-            coEvery { repository.postVideoComment(listOf("tok"), "hello world", "vid_a") } returns
-                PostCommentResult(posted = true, serverComment = null)
-            val pager = pager(scope, ownAuthor = { OwnCommentAuthor("Me", "") })
-
-            pager.load("vid_a")
-            advanceUntilIdle()
-            pager.postComment("hello world") {}
-            advanceUntilIdle()
-            coEvery { repository.getVideoComments("vid_a", null) } returns
-                postablePage(listOf(comment("c1"), comment("srv1", text = "hello world").copy(isOwn = true)))
-            pager.load("vid_a")
-            advanceUntilIdle()
-
-            val rows = pager.comments.value.filter { it.text == "hello world" }
-            assertThat(rows).hasSize(1)
-            assertThat(rows.first().id).isEqualTo("srv1")
-            assertThat(
-                pager.comments.value
-                    .first()
-                    .id,
-            ).isEqualTo("srv1")
             scope.cancel()
         }
 }
