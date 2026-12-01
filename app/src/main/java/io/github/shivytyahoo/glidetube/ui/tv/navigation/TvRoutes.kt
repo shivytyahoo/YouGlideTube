@@ -33,6 +33,10 @@ object TvRoutes {
     const val PLAYLISTS_KIND_ARG = "kind"
     const val PLAYLISTS = "playlists?kind={$PLAYLISTS_KIND_ARG}"
 
+    const val SEARCH_KIND_ARG = "kind"
+    const val SEARCH_QUERY_ARG = "query"
+    const val SEARCH = "search?kind={$SEARCH_KIND_ARG}&query={$SEARCH_QUERY_ARG}"
+
     const val MUSIC_BROWSE_ID_ARG = "browseId"
     const val MUSIC_BROWSE_PARAMS_ARG = "params"
     const val MUSIC_BROWSE = "youtube_browse/{$MUSIC_BROWSE_ID_ARG}?params={$MUSIC_BROWSE_PARAMS_ARG}"
@@ -44,6 +48,19 @@ object TvRoutes {
 
     /** All playlists, or only the video or music ones. */
     fun playlists(kind: MediaKind?): String = if (kind == null) "playlists" else "playlists?kind=${kind.name}"
+
+    /** The search tab, optionally opened on the Music kind or with a query already submitted. */
+    fun search(
+        kind: MediaKind? = null,
+        query: String? = null,
+    ): String {
+        val params =
+            listOfNotNull(
+                kind?.let { "kind=${it.name}" },
+                query?.takeIf(String::isNotBlank)?.let { "query=${Uri.encode(it)}" },
+            )
+        return if (params.isEmpty()) "search" else "search?" + params.joinToString("&")
+    }
 
     fun playlist(playlistId: String): String = "playlist/${Uri.encode(playlistId)}"
 

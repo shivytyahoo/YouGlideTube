@@ -89,7 +89,9 @@ fun TvShell(
 ) {
     val dimens = LocalTvDimens.current
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    // A destination's route is its pattern, arguments included; the shell compares bare routes,
+    // so the query part is dropped before anything below reads it.
+    val currentRoute = backStackEntry?.destination?.route?.substringBefore("?")
     val rootRoutes = navigation.rootRoutes
     val isOnDetailRoute = currentRoute != null && currentRoute !in rootRoutes
     var lastRoot by rememberSaveable { mutableStateOf(navigation.startTab.route) }
@@ -144,7 +146,9 @@ fun TvShell(
                 TabScrollEventBus.emitScrollToTop(pending)
             }
 
-            currentRoute != null && currentRoute in rootRoutes -> pendingReselectRoute = null
+            currentRoute != null && currentRoute in rootRoutes -> {
+                pendingReselectRoute = null
+            }
         }
     }
 
@@ -186,7 +190,12 @@ fun TvShell(
     var pageFocusRequest by remember { mutableStateOf<PageFocusRequest?>(null) }
 
     fun selectFromRail(route: String) {
-        val reselect = route == navController.currentBackStackEntry?.destination?.route
+        val reselect =
+            route ==
+                navController.currentBackStackEntry
+                    ?.destination
+                    ?.route
+                    ?.substringBefore("?")
         selectRoot(route)
         pageFocusRequest = PageFocusRequest(route, afterScroll = reselect)
     }

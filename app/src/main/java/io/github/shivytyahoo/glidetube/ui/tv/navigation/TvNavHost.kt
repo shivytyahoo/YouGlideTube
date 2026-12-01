@@ -126,8 +126,29 @@ fun TvNavHost(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        composable(GlideTab.Search.route) {
+        composable(
+            route = TvRoutes.SEARCH,
+            arguments =
+                listOf(
+                    navArgument(TvRoutes.SEARCH_KIND_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(TvRoutes.SEARCH_QUERY_ARG) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
+        ) { entry ->
+            val initialKind =
+                entry.arguments?.getString(TvRoutes.SEARCH_KIND_ARG)?.let { name ->
+                    MediaKind.entries.firstOrNull { it.name == name }
+                } ?: MediaKind.Videos
             TvSearchScreen(
+                initialKind = initialKind,
+                initialQuery = entry.arguments?.getString(TvRoutes.SEARCH_QUERY_ARG).orEmpty(),
                 viewModel = searchViewModel,
                 onVideoClick = onPlayVideo,
                 onChannelClick = { channel -> openChannel(channel.url.ifBlank { channel.id }) },

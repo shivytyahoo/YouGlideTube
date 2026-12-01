@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import io.github.shivytyahoo.glidetube.data.model.RichText
 import io.github.shivytyahoo.glidetube.data.model.RichTextSpan
 import io.github.shivytyahoo.glidetube.data.model.RichTextTarget
+import io.github.shivytyahoo.glidetube.utils.RICH_TEXT_HASHTAG
 import io.github.shivytyahoo.glidetube.utils.RICH_TEXT_VIDEO
 import io.github.shivytyahoo.glidetube.utils.toAnnotatedString
 import kotlinx.serialization.json.Json
@@ -55,6 +56,47 @@ class RichTextTargetsTest {
         assertEquals(
             listOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s"),
             text.getStringAnnotations(RICH_TEXT_VIDEO, 0, 5).map { it.item },
+        )
+    }
+
+    @Test
+    fun `a plain hashtag the server left unmarked still searches`() {
+        val text =
+            RichText(
+                text = "love #queen vibes",
+            ).toAnnotatedString(linkColor = Color.Blue, textColor = Color.Black)
+
+        assertEquals(
+            listOf("queen"),
+            text.getStringAnnotations(RICH_TEXT_HASHTAG, 0, text.length).map { it.item },
+        )
+    }
+
+    @Test
+    fun `a server-marked hashtag is not annotated twice`() {
+        val text =
+            RichText(
+                text = "love #queen vibes",
+                spans = listOf(RichTextSpan(5, 6, RichTextTarget.Hashtag("queen"))),
+            ).toAnnotatedString(linkColor = Color.Blue, textColor = Color.Black)
+
+        assertEquals(
+            listOf("queen"),
+            text.getStringAnnotations(RICH_TEXT_HASHTAG, 0, text.length).map { it.item },
+        )
+    }
+
+    @Test
+    fun `a hash inside a link is a fragment not a hashtag`() {
+        val text =
+            RichText(
+                text = "see https://example.com/page#part",
+                spans = listOf(RichTextSpan(4, 29, RichTextTarget.Url("https://example.com/page#part"))),
+            ).toAnnotatedString(linkColor = Color.Blue, textColor = Color.Black)
+
+        assertEquals(
+            emptyList<String>(),
+            text.getStringAnnotations(RICH_TEXT_HASHTAG, 0, text.length).map { it.item },
         )
     }
 }

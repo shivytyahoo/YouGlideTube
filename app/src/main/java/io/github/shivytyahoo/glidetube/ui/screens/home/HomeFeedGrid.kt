@@ -136,17 +136,21 @@ internal fun HomeFeedGrid(
     // visible-ids report, so the shelf is no longer the one row that never previews. The
     // effect restarts when that id changes, so a horizontal shelf swipe re-targets the
     // preview without waiting for a vertical scroll.
-    // On TV there is no scroll to settle: the remote moves focus, so the preview follows
-    // the focused card instead of the top-most visible one — otherwise the first video of
-    // the top row would keep previewing no matter which card the pointer sits on.
+    // TV never previews: the remote moves focus from card to card, and a preview per stop
+    // used to start a full extraction plus a 720p video+audio decode inside the focused
+    // card — the lag felt while browsing. TV keeps the still thumbnails.
     val isDpad = LocalDpadNavigation.current
     val batterySaver = LocalBatterySaver.current
-    var focusedVideoId by remember { mutableStateOf<String?>(null) }
     var shelfFirstVisibleShortId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(gridState, rows, shelfFirstVisibleShortId, focusedVideoId, batterySaver) {
+    LaunchedEffect(gridState, rows, shelfFirstVisibleShortId, batterySaver, isDpad) {
         // Battery saver: no feed previews at all — stop any playing one and stay stopped
         // until the saver is off again (the key change restarts the effect then).
         if (batterySaver) {
+            FeedPreviewController.stop()
+            return@LaunchedEffect
+        }
+        // TV: no feed previews at all, for the reason above.
+        if (isDpad) {
             FeedPreviewController.stop()
             return@LaunchedEffect
         }
@@ -180,11 +184,8 @@ internal fun HomeFeedGrid(
                         fallback
                     }
                 }
-            // The D-pad target is always a long video; the viewport target is a Short
-            // exactly when the first fully visible row is the Shorts shelf.
-            val dpadTarget = if (isDpad) focusedVideoId else null
-            val target = dpadTarget ?: viewportTarget
-            val targetIsShort = dpadTarget == null && firstFullyVisible is HomeFeedRow.Shorts
+            val target = viewportTarget
+            val targetIsShort = firstFullyVisible is HomeFeedRow.Shorts
             if (target != null) FeedPreviewController.play(context, target, targetIsShort) else FeedPreviewController.stop()
         }
     }
@@ -226,9 +227,6 @@ internal fun HomeFeedGrid(
                             } else {
                                 null
                             },
-                        onFocusChanged = { focused ->
-                            if (isDpad) focusedVideoId = if (focused) row.video.id else null
-                        },
                     )
                 }
 
@@ -283,9 +281,6 @@ internal fun HomeFeedGrid(
                         cardWidth = feedStripCardWidth(feedLayout.rowWidth, 260.dp),
                         onVideoClick = onVideoClick,
                         onEnrichChannelMetadata = onEnrichChannelMetadata,
-                        onFocusChanged = { videoId, focused ->
-                            if (isDpad) focusedVideoId = if (focused) videoId else null
-                        },
                         modifier = Modifier.testTag("home_shelf"),
                     )
                 }

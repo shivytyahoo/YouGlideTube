@@ -28,6 +28,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.player.stream.PlaybackMethod
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingEntry
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestination
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsPage
@@ -39,6 +40,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.DestinationIndex
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.HomeIndex
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.SettingsSearch
+import io.github.shivytyahoo.glidetube.ui.screens.settings.playback.playbackMethodLabel
 
 private val SearchFieldBottomPadding = 8.dp
 
@@ -58,12 +60,14 @@ internal fun SettingsHomeScreen(
     val context = LocalContext.current
     val deepGlide by viewModel.deepGlide.collectAsStateWithLifecycle()
     val batterySaver by viewModel.batterySaver.collectAsStateWithLifecycle()
+    val playbackMethod by viewModel.playbackMethod.collectAsStateWithLifecycle()
     val updateCheck by viewModel.updateCheck.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
     var query by rememberSaveable { mutableStateOf("") }
     var highlight by remember { mutableStateOf<String?>(null) }
     var showDurationDialog by rememberSaveable { mutableStateOf(false) }
+    var showPlaybackMethodDialog by rememberSaveable { mutableStateOf(false) }
 
     val checkingLabel = stringResource(R.string.checking_for_updates)
     val searchable = rememberSearchableSettings()
@@ -119,6 +123,7 @@ internal fun SettingsHomeScreen(
                         batterySaver = batterySaver,
                         updateCheckingLabel = checkingLabel.takeIf { updateCheck == UpdateCheckState.Checking },
                         selectedRowFocus = selectedRowFocus,
+                        playbackMethod = playbackMethod,
                     ),
                 actions =
                     SettingsHomeActions(
@@ -130,6 +135,7 @@ internal fun SettingsHomeScreen(
                         onScrobbleChange = viewModel::setDeepGlideScrobble,
                         onShowOnSearchChange = viewModel::setDeepGlideOnSearch,
                         onCheckForUpdates = viewModel::checkForUpdates,
+                        onPlaybackMethodClick = { showPlaybackMethodDialog = true },
                     ),
             )
         }
@@ -144,6 +150,18 @@ internal fun SettingsHomeScreen(
             selected = deepGlide.expireHours,
             onSelect = viewModel::setDeepGlideExpireHours,
             onDismiss = { showDurationDialog = false },
+        )
+    }
+
+    // TV only: the same choice the Playback page offers, opened from the settings-list row.
+    if (showPlaybackMethodDialog) {
+        GlideChoiceDialog(
+            title = stringResource(R.string.player_settings_playback_method_dialog_title),
+            description = stringResource(R.string.player_settings_playback_method_dialog_body),
+            options = PlaybackMethod.menuOrder.map { GlideChoice(it, playbackMethodLabel(it)) },
+            selected = playbackMethod,
+            onSelect = viewModel::setPlaybackMethod,
+            onDismiss = { showPlaybackMethodDialog = false },
         )
     }
 

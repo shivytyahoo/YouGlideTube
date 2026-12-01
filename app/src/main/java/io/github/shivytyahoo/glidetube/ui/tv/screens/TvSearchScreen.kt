@@ -11,7 +11,6 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +55,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.shivytyahoo.glidetube.R
@@ -69,10 +69,10 @@ import io.github.shivytyahoo.glidetube.innertube.pages.MoodAndGenres
 import io.github.shivytyahoo.glidetube.ui.components.search.SearchSuggestionsPanel
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideConnectedToggleGroup
-import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
+import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicSearchBody
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicSearchViewModel
@@ -106,6 +106,8 @@ fun TvSearchScreen(
     onOpenMusicPlaylist: (String) -> Unit,
     onOpenMood: (MoodAndGenres.Item) -> Unit,
     onOpenMoods: () -> Unit,
+    initialKind: MediaKind = MediaKind.Videos,
+    initialQuery: String = "",
     modifier: Modifier = Modifier,
     musicViewModel: MusicSearchViewModel = hiltViewModel(),
 ) {
@@ -118,7 +120,10 @@ fun TvSearchScreen(
     val submitVideo = rememberSearchSubmitter(viewModel, state, quickActions)
     val pagingItems = viewModel.searchResults.collectAsLazyPagingItems()
     val gridState = rememberLazyGridState()
-    var kind by rememberSaveable { mutableStateOf(MediaKind.Videos) }
+    // The kind is keyed to the entry point: arriving from Music starts on Music, arriving from
+    // the rail starts on Videos, and a kind the user picked by hand is kept while the entry
+    // point does not change.
+    var kind by rememberSaveable(initialKind) { mutableStateOf(initialKind) }
     val text = state.textFieldState
     val kinds = MediaKind.entries.map { GlideToggleOption(it, stringResource(it.labelRes), it.icon) }
 
@@ -135,12 +140,26 @@ fun TvSearchScreen(
     // takes focus; this page never wired either, so on TV the remote's focus started on
     // the rail, the field never asked the system for the keyboard, and the suggestions
     // state never flipped. Wire both, and raise the keyboard as the screen opens — on a
-    // TV the keyboard is how you type, so it should be there waiting.
+    // TV the keyboard is how you type, so it should be there waiting. A query carried in
+    // already has its results, so the keyboard stays down for that arrival.
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         runCatching { fieldFocus.requestFocus() }
-        delay(250)
-        runCatching { softwareKeyboard?.show() }
+        if (initialQuery.isBlank()) {
+            delay(250)
+            runCatching { softwareKeyboard?.show() }
+        }
+    }
+
+    // A query carried in from elsewhere (a hashtag tap, a search link) runs once, exactly
+    // like a typed search. The flag is keyed to the query, so a second carried query runs too.
+    var initialQueryConsumed by rememberSaveable(initialQuery) { mutableStateOf(false) }
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank() && !initialQueryConsumed) {
+            initialQueryConsumed = true
+            text.setTextAndPlaceCursorAtEnd(initialQuery)
+            submit()
+        }
     }
 
     LaunchedEffect(state) {
@@ -206,7 +225,10 @@ fun TvSearchScreen(
 
                 override fun onPartialResults(partialResults: Bundle?) = Unit
 
-                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+                override fun onEvent(
+                    eventType: Int,
+                    params: Bundle?,
+                ) = Unit
             },
         )
         val intent =
@@ -236,15 +258,22 @@ fun TvSearchScreen(
                 runCatching { recognizerHolder[0]?.stopListening() }
                 listening = false
             }
+
             !SpeechRecognizer.isRecognitionAvailable(context) -> {
                 Toast
                     .makeText(context, R.string.voice_search_unavailable_tv, Toast.LENGTH_LONG)
                     .show()
                 runCatching { fieldFocus.requestFocus() }
             }
+
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED -> beginListening()
-            else -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                PackageManager.PERMISSION_GRANTED -> {
+                beginListening()
+            }
+
+            else -> {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
     }
 

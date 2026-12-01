@@ -66,6 +66,32 @@ internal object HomeIndex {
             destination = home,
             availability = SettingAvailability.UpdaterOnly,
         )
+
+    /**
+     * TV only: the playback-method choice lives three taps deep (Settings > Watching > Playback),
+     * so TV gets a direct row for it on the settings list. Same setting, same options, same
+     * dialog as the Playback page; the row is only a shortcut, not a second setting.
+     */
+    val playbackMethod =
+        SettingEntry(
+            key = "home.playback_method",
+            title = R.string.player_settings_playback_method_title,
+            summary = R.string.player_settings_playback_method_summary,
+            section = R.string.settings_group_watching,
+            destination = home,
+            availability = SettingAvailability.TvOnly,
+        )
+
     /** The persona card is found through Your taste's own destination entry, not listed twice. */
-    val all = listOf(batterySaver, deepGlide, deepGlideDuration, deepGlideHistory, deepGlideScrobble, deepGlideOnSearch, checkForUpdates)
+    val all =
+        listOf(
+            batterySaver,
+            deepGlide,
+            deepGlideDuration,
+            deepGlideHistory,
+            deepGlideScrobble,
+            deepGlideOnSearch,
+            playbackMethod,
+            checkForUpdates,
+        )
 }

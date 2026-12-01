@@ -114,8 +114,29 @@ fun RichText.toAnnotatedString(
                 }
             }
         }
+
+        // A hashtag the server left as plain text still searches in-app. The server only marks a
+        // hashtag when its run carries an onTap endpoint, so descriptions and comments usually
+        // arrive with bare "#tag" text and no span — and a tap on unmarked text does nothing. The
+        // HTML and fallback paths already scan for those; this path renders the server's spans
+        // only, so scan what is left uncovered here. A range a server span already covers keeps
+        // the server's target, and a # inside a URL is its fragment, not a tag.
+        val coveredRanges = spans.map { map(it.start) until map(it.end.coerceAtMost(text.length)) }
+        val plainUrlRanges = PLAIN_URL.findAll(rendered.text).map { it.range }.toList()
+        PLAIN_HASHTAG.findAll(rendered.text).forEach { match ->
+            val start = match.range.first
+            val end = match.range.last + 1
+            if (coveredRanges.any { it.first < end && start < it.last + 1 }) return@forEach
+            if (plainUrlRanges.any { start in it }) return@forEach
+            addStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.Bold), start, end)
+            addStringAnnotation(RICH_TEXT_HASHTAG, match.value.removePrefix("#"), start, end)
+        }
     }
 }
+
+private val PLAIN_URL = Regex("""https?://\S+""")
+
+private val PLAIN_HASHTAG = Regex("""(?<![\w#])#[\p{L}\p{N}_]+""")
 
 private fun linkStyle(
     linkColor: Color,

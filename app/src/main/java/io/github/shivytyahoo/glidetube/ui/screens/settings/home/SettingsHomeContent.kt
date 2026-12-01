@@ -7,6 +7,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import io.github.shivytyahoo.glidetube.BuildConfig
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.player.stream.PlaybackMethod
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestination
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsGroupScope
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsListScope
@@ -16,9 +17,11 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.shared.DeepGlideState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitchRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.deepGlideStatus
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.DestinationIndex
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.HomeIndex
+import io.github.shivytyahoo.glidetube.ui.screens.settings.playback.playbackMethodLabel
 
 @Immutable
 internal data class SettingsHomeState(
@@ -29,6 +32,8 @@ internal data class SettingsHomeState(
     val updateCheckingLabel: String?,
     /** Attached to the [selected] page's row, so a host can return focus to it. */
     val selectedRowFocus: FocusRequester? = null,
+    /** Current forced playback method, shown by the TV-only shortcut row. */
+    val playbackMethod: PlaybackMethod = PlaybackMethod.AUTO,
 )
 
 internal class SettingsHomeActions(
@@ -40,6 +45,7 @@ internal class SettingsHomeActions(
     val onScrobbleChange: (Boolean) -> Unit,
     val onShowOnSearchChange: (Boolean) -> Unit,
     val onCheckForUpdates: () -> Unit,
+    val onPlaybackMethodClick: () -> Unit,
 )
 
 /** The settings list when no search is running. */
@@ -72,6 +78,19 @@ internal fun SettingsListScope.homeContent(
     group(key = "home.watching", header = R.string.settings_group_watching) {
         page(SettingsDestination.CONTENT)
         page(SettingsDestination.PLAYBACK)
+        // TV only: the method choice is three taps deep on the Playback page, so TV gets a
+        // direct row for it here, opening the same dialog. Mobile keeps the existing paths.
+        if (LocalDpadNavigation.current) {
+            row(HomeIndex.playbackMethod.key) { shape ->
+                GlideNavRow(
+                    title = stringResource(HomeIndex.playbackMethod.title),
+                    supportingText = playbackMethodLabel(state.playbackMethod),
+                    onClick = actions.onPlaybackMethodClick,
+                    leadingIcon = destinationIcon(SettingsDestination.PLAYBACK),
+                    shape = shape,
+                )
+            }
+        }
         page(SettingsDestination.QUALITY)
         page(SettingsDestination.INTEGRATIONS)
     }

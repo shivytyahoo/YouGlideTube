@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared.card
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -129,6 +131,10 @@ internal fun Modifier.videoCardClickable(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val context = LocalContext.current
     val videoId = state.video.id
+    // Theme reads happen in composition, never inside the draw lambda below.
+    val isDpad = LocalDpadNavigation.current
+    val ringColor = MaterialTheme.colorScheme.primary
+    val ringShape = MaterialTheme.shapes.large
     // A press held still warms the video before the tap lands: a scroll cancels the press, and a
     // tap shorter than the hold releases first, so only a real dwell pays for the prefetch — and
     // only off a metered connection, where a warm the viewer never opens would cost data.
@@ -159,16 +165,25 @@ internal fun Modifier.videoCardClickable(
     return pressScale(interactionSource)
         .focusLift(interactionSource)
         // The lift alone is too quiet across a room: on TV the focused card also gets a
-        // primary-colour ring, so the remote's pointer is unmistakable. No border at all
-        // off TV — a 0.dp border still draws a 1px hairline, which is how every card on
-        // the phone got an outline it never asked for.
-        .then(
-            if (isFocused && LocalDpadNavigation.current) {
-                Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large)
-            } else {
-                Modifier
-            },
-        ).onMenuKey {
+        // primary-colour ring, so the remote's pointer is unmistakable. The ring is drawn,
+        // not composed: swapping a border modifier in composition re-laid out the card on
+        // every focus move, while the draw phase only repaints it. The stroke is inset by
+        // half its width, so it sits inside the card exactly like the border did. No ring
+        // at all off TV — a 0.dp border still draws a 1px hairline, which is how every
+        // card on the phone got an outline it never asked for.
+        .drawWithContent {
+            drawContent()
+            if (isFocused && isDpad) {
+                val strokeWidth = 2.dp.toPx()
+                inset(strokeWidth / 2) {
+                    drawOutline(
+                        outline = ringShape.createOutline(size, layoutDirection, this),
+                        color = ringColor,
+                        style = Stroke(width = strokeWidth),
+                    )
+                }
+            }
+        }.onMenuKey {
             PlaybackPrefetcher.prefetch(state.video.id)
             if (!NetworkState.isMetered(context)) PlaybackPrefetcher.prefetchDetails(state.video.id)
             state.sheets.showQuickActions = true

@@ -27,7 +27,7 @@ internal class TvMediaNavigator(
 
     override fun openEqualizer() = Unit
 
-    override fun openSearch(query: String) = Unit
+    override fun openSearch(query: String) = open(query, TvRoutes.SEARCH, TvRoutes.SEARCH_QUERY_ARG, { TvRoutes.search(query = it) })
 
     override fun openLink(link: YouTubeLink): Boolean {
         when (link) {
@@ -66,7 +66,7 @@ internal class TvMediaNavigator(
             }
 
             is YouTubeLink.Search -> {
-                return false
+                openSearch(link.query)
             }
         }
         return true

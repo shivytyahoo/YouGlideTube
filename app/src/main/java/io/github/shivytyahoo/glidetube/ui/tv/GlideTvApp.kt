@@ -169,18 +169,18 @@ fun GlideTvApp(
                     val video = activeVideo
                     val visibleMusicTrack = activeMusicTrack.takeIf { musicSessionActive }
                     // The TV screens draw no background of their own, so the root layers
-                    // show through on every tab — frozen while the full-screen player
-                    // or full-screen music covers them, like the phone root does.
-                    val backgroundsAnimated =
-                        video == null && !(musicExpanded && visibleMusicTrack != null)
+                    // show through on every tab. On TV they stay frozen: the circles and
+                    // festival layers redraw a full screen every frame while they drift,
+                    // which starves the feed of frame budget on weak TV chips. Frozen keeps
+                    // the look — a static mid-drift pose — and costs zero frames.
                     MorpheCirclesBackground(
                         modifier = Modifier.fillMaxSize(),
-                        animated = backgroundsAnimated,
+                        animated = false,
                     )
                     FestivalBackgroundLayer(
                         background = FestivalBackground.byId(animatedBackground),
                         modifier = Modifier.fillMaxSize(),
-                        animated = backgroundsAnimated,
+                        animated = false,
                     )
                     if (video == null && musicExpanded && visibleMusicTrack != null) {
                         TvMusicNowPlaying(

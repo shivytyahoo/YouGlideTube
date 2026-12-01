@@ -10,3 +10,7 @@ DATE: 2026-11-28
 • 📺 TV remote navigation fixed — on TV you can now move down past a video to the content below it, on channel pages, the watch page, search and everywhere else in the app
 • 👤 Opening a profile from comments now loads the channel — a failed load shows an error with retry instead of an endless spinner with no videos
 • 🧱 Walled videos play again: when every direct client is blocked, the app now keeps the web session itself — even when it carries no direct stream URLs — instead of dropping it, and re-rolls to a genuinely fresh visitor, so a video that would not play at all has a way to play
+• #️⃣ Hashtags work now: tapping a #tag in a description, a comment or anywhere else searches for it, instead of doing nothing
+• 🎵 Searching from Music on TV now stays in Music — the same as on the phone — instead of opening the main search
+• 📺 TV is smoother now: the animated background is frozen on TV, feed previews no longer start on every remote move, and focus no longer re-lays out the whole feed, so browsing keeps up with the remote
+• 🎛️ Playback method on TV: the same VISIONOS / AUTO / SABR choice from the phone is now one tap away in Settings on TV, and TV playback uses the same fastest-first path as the phone

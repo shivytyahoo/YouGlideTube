@@ -35,7 +35,7 @@ internal fun NavGraphBuilder.tvMusicRoutes(
                 onSongClick = musicPlayerViewModel::loadAndPlayTrack,
                 onVideoClick = { track -> onPlayVideo(track.toVideo()) },
                 onArtistClick = { navController.navigate(TvRoutes.musicArtist(it)) },
-                onSearchClick = { onSelectRoot(GlideTab.Search.route) },
+                onSearchClick = { onSelectRoot(TvRoutes.search(kind = MediaKind.Music)) },
                 onAlbumClick = { navController.navigate(TvRoutes.musicCollection(it)) },
                 onMoodsClick = { item -> navController.navigate(item?.let(TvRoutes::musicBrowse) ?: TvRoutes.MOODS) },
                 onPlaylistClick = { navController.navigate(TvRoutes.musicCollection(it)) },

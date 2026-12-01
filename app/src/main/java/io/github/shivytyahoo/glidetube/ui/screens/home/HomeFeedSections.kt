@@ -123,7 +123,6 @@ internal fun HomeShelfRow(
     cardWidth: Dp,
     onVideoClick: (Video) -> Unit,
     onEnrichChannelMetadata: (Video) -> Unit,
-    onFocusChanged: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
@@ -152,7 +151,6 @@ internal fun HomeShelfRow(
                     layout = VideoCardLayout.Stacked,
                     useInternalPadding = true,
                     modifier = Modifier.width(cardWidth),
-                    onFocusChanged = { focused -> onFocusChanged(video.id, focused) },
                 )
             }
         }
