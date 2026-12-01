@@ -1,26 +1,28 @@
 package io.github.shivytyahoo.glidetube.data.comments
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-import io.github.shivytyahoo.glidetube.utils.formatLikeCount
-
 import android.util.Log
+import io.github.shivytyahoo.glidetube.data.comments.PENDING_OWN_COMMENT_TTL_MS
+import io.github.shivytyahoo.glidetube.data.comments.PendingOwnComment
 import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.distinctByNonBlankKey
 import io.github.shivytyahoo.glidetube.data.model.mergeDistinctByNonBlankKey
+import io.github.shivytyahoo.glidetube.data.repository.PostCommentResult
 import io.github.shivytyahoo.glidetube.data.repository.PostReplyResult
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoCommentSort
 import io.github.shivytyahoo.glidetube.player.PlaybackStartupPolicy
+import io.github.shivytyahoo.glidetube.utils.ShivLog
+import io.github.shivytyahoo.glidetube.utils.formatLikeCount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -47,6 +49,12 @@ internal data class CommentsPlaybackState(
     }
 }
 
+/** The signed-in account's display identity, for a just-posted comment's local row. */
+internal data class OwnCommentAuthor(
+    val displayName: String,
+    val thumbnailUrl: String,
+)
+
 /**
  * The comment list for one video: first page, further pages, and a comment's replies.
  *
@@ -68,6 +76,8 @@ internal class CommentsPager(
     private val isCurrentVideo: (String) -> Boolean = { true },
     private val fetchTimeoutMs: Long? = null,
     private val prefetchPages: Int = DEFAULT_PREFETCH_PAGES,
+    /** The signed-in account's display identity, for a just-posted comment's local row. */
+    private val ownAuthor: (() -> OwnCommentAuthor?)? = null,
 ) {
     private val _comments = MutableStateFlow<List<Comment>>(emptyList())
     val comments: StateFlow<List<Comment>> = _comments.asStateFlow()
@@ -96,7 +106,7 @@ internal class CommentsPager(
     val createCommentParams: StateFlow<String?> = _createCommentParams.asStateFlow()
 
     /** Every create token the section carried; posting tries them in order. */
-    private val _createCommentParamsCandidates = MutableStateFlow<List<String>>(emptyList())
+    private val createCommentParamsCandidates = MutableStateFlow<List<String>>(emptyList())
 
     private var next: CommentsPageResult = CommentsPageResult.EMPTY
     private var loadJob: Job? = null
@@ -104,6 +114,22 @@ internal class CommentsPager(
     private var loadingVideoId: String? = null
     private var activeSortToken: String? = null
     private val repliesInFlight = mutableSetOf<String>()
+
+    /**
+     * A just-posted own top-level comment, pinned at the top of the list. The row is
+     * the server's own copy once a fetched page has carried it, else a local row;
+     * null while no row could be built yet (no identity anywhere) and the pager is
+     * still watching for the server copy. A pin is dropped only when it expires —
+     * never because a fetched page omits it, which is exactly how a fresh comment
+     * vanishes (ranking, propagation, or a YouTube-side hold).
+     */
+    private data class PinnedOwn(
+        var row: Comment?,
+        val text: String,
+        val postedAtMillis: Long,
+    )
+
+    private val pinnedOwnByVideo = mutableMapOf<String, MutableList<PinnedOwn>>()
 
     /** Empties the list, for a video with no comments to fetch and for a player being torn down. */
     fun clear() {
@@ -114,6 +140,7 @@ internal class CommentsPager(
         loadingVideoId = null
         activeSortToken = null
         next = CommentsPageResult.EMPTY
+        pinnedOwnByVideo.clear()
         _comments.value = emptyList()
         _isLoading.value = false
         _hasMore.value = false
@@ -122,7 +149,7 @@ internal class CommentsPager(
         _totalText.value = null
         _totalCount.value = null
         _createCommentParams.value = null
-        _createCommentParamsCandidates.value = emptyList()
+        createCommentParamsCandidates.value = emptyList()
     }
 
     fun load(videoId: String) {
@@ -139,7 +166,15 @@ internal class CommentsPager(
         startLoad(videoId, sortToken = sort.token)
     }
 
-    /** Posts [text] as a new top-level comment, then reloads the section so it shows up. */
+    /**
+     * Posts [text] as a new top-level comment and pins it at the top of the list at once.
+     * The server's list does not carry a fresh 0-like comment (ranking, propagation, or a
+     * YouTube-side hold — device evidence 2026-12-01: created 200 OK, own=1 once, then
+     * own=0 on every load including newest-first, and nowhere in the official app either),
+     * so a reload right after posting loses it the way the reply path lost replies before
+     * its local insert. The pinned row stays until the server's own copy appears in a
+     * fetched page (and swaps for it), or the pin expires.
+     */
     fun postComment(
         text: String,
         onResult: (Boolean) -> Unit,
@@ -151,21 +186,242 @@ internal class CommentsPager(
             return
         }
         scope.launch {
-            val posted =
+            val result =
                 try {
                     val candidates =
-                        _createCommentParamsCandidates.value
+                        createCommentParamsCandidates.value
                             .ifEmpty { listOf(params) }
                     repository.postVideoComment(candidates, text.trim(), videoId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Error posting comment", e)
-                    false
+                    PostCommentResult(posted = false, serverComment = null)
                 }
-            onResult(posted)
-            if (posted && isCurrentVideo(videoId)) {
+            onResult(result.posted)
+            if (!result.posted || !isCurrentVideo(videoId)) return@launch
+            val trimmed = text.trim()
+            val postedAt = System.currentTimeMillis()
+            val row = result.serverComment ?: buildOwnRow(trimmed)
+            pinOwnComment(videoId, row, trimmed, postedAt)
+            if (row != null) {
+                _comments.value = listOf(row) + _comments.value.filterNot { it.id == row.id }
+            } else {
+                // No row could be built (no identity anywhere): reload so the post-creation
+                // echo can still surface the server row, which the pin then captures.
                 startLoad(videoId, sortToken = activeSortToken)
+            }
+            scheduleOwnRowUpgrade(videoId, trimmed)
+        }
+    }
+
+    /** The local row for a just-posted comment, from a borrowed or account identity. */
+    private fun buildOwnRow(text: String): Comment? {
+        val identity = ownIdentity()
+        if (identity != null) {
+            return localOwnComment(text, identity.author, identity.authorThumbnail, identity.authorChannelId)
+        }
+        val account = ownAuthor?.invoke() ?: return null
+        return localOwnComment(text, account.displayName, account.thumbnailUrl, "")
+    }
+
+    private fun localOwnComment(
+        text: String,
+        author: String,
+        authorThumbnail: String,
+        authorChannelId: String,
+    ): Comment =
+        Comment(
+            id = "local-${java.util.UUID.randomUUID()}",
+            author = author,
+            authorThumbnail = authorThumbnail,
+            text = text,
+            likeCount = 0,
+            publishedTime = "",
+            authorChannelId = authorChannelId,
+            isOwn = true,
+        )
+
+    /** Pins a just-posted own comment for [videoId], in memory and in the store. */
+    private fun pinOwnComment(
+        videoId: String,
+        row: Comment?,
+        text: String,
+        postedAtMillis: Long,
+    ) {
+        val entries = pinnedOwnByVideo.getOrPut(videoId) { mutableListOf() }
+        entries.removeAll { it.text.trim() == text.trim() }
+        entries.add(0, PinnedOwn(row = row, text = text, postedAtMillis = postedAtMillis))
+        val entry =
+            row?.toPendingEntry(videoId, text, postedAtMillis)
+                ?: PendingOwnComment(
+                    videoId = videoId,
+                    text = text,
+                    author = "",
+                    authorThumbnail = "",
+                    authorChannelId = "",
+                    postedAtMillis = postedAtMillis,
+                )
+        scope.launch { runCatching { repository.savePendingOwnComment(entry) } }
+    }
+
+    private fun Comment.toPendingEntry(
+        videoId: String,
+        text: String,
+        postedAtMillis: Long,
+    ): PendingOwnComment =
+        PendingOwnComment(
+            videoId = videoId,
+            text = text,
+            author = author,
+            authorThumbnail = authorThumbnail,
+            authorChannelId = authorChannelId,
+            serverId = id.takeUnless { it.startsWith("local-") },
+            postedAtMillis = postedAtMillis,
+        )
+
+    /**
+     * Seeds this video's pinned own comments from the store (cold start, or a second
+     * surface), merging with the in-memory pins by text. Pins for other videos drop
+     * out of memory here; the store still holds them.
+     */
+    private suspend fun seedPinnedOwn(videoId: String) {
+        pinnedOwnByVideo.keys.filter { it != videoId }.forEach { pinnedOwnByVideo.remove(it) }
+        val stored =
+            try {
+                repository.pendingOwnComments(videoId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Error reading pinned own comments", e)
+                emptyList()
+            }
+        if (stored.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val entries = pinnedOwnByVideo.getOrPut(videoId) { mutableListOf() }
+        for (storedEntry in stored) {
+            if (storedEntry.postedAtMillis + PENDING_OWN_COMMENT_TTL_MS <= now) continue
+            if (entries.any { it.text.trim() == storedEntry.text.trim() }) continue
+            entries.add(
+                PinnedOwn(
+                    row = storedEntry.toComment(),
+                    text = storedEntry.text,
+                    postedAtMillis = storedEntry.postedAtMillis,
+                ),
+            )
+        }
+    }
+
+    private fun PendingOwnComment.toComment(): Comment? {
+        if (author.isBlank() && serverId == null) return null
+        return Comment(
+            id = serverId ?: "local-${java.util.UUID.randomUUID()}",
+            author = author,
+            authorThumbnail = authorThumbnail,
+            text = text,
+            likeCount = 0,
+            publishedTime = "",
+            authorChannelId = authorChannelId,
+            isOwn = true,
+        )
+    }
+
+    /**
+     * Folds this video's pinned own comments into [visible], using [fresh] to look for
+     * the server's own copy of each pin. A pinned row stays at the top even when the
+     * fetched page drops it, and swaps for the server's copy when the page carries
+     * one — the copy stays pinned too, because later pages drop it again.
+     */
+    private fun applyPinnedOwn(
+        videoId: String,
+        visible: List<Comment>,
+        fresh: List<Comment> = visible,
+    ): List<Comment> {
+        val entries = pinnedOwnByVideo[videoId].orEmpty()
+        if (entries.isEmpty()) return visible
+        val now = System.currentTimeMillis()
+        val expired = entries.filter { it.postedAtMillis + PENDING_OWN_COMMENT_TTL_MS <= now }
+        val live = entries - expired.toSet()
+        if (expired.isNotEmpty()) {
+            pinnedOwnByVideo[videoId] = live.toMutableList()
+            expired.forEach { expiredEntry ->
+                scope.launch { runCatching { repository.removePendingOwnComment(videoId, expiredEntry.text) } }
+            }
+        }
+        if (live.isEmpty()) return visible
+        val claimedIds = mutableSetOf<String>()
+        val shown = mutableListOf<Comment>()
+        val rest = visible.toMutableList()
+        for (entry in live) {
+            val previousId = entry.row?.id
+            val serverCopy =
+                fresh.firstOrNull { candidate ->
+                    candidate.isOwn &&
+                        candidate.id != previousId &&
+                        candidate.id !in claimedIds &&
+                        candidate.text.trim() == entry.text.trim()
+                }
+            val row =
+                if (serverCopy != null) {
+                    claimedIds += serverCopy.id
+                    if (previousId != serverCopy.id) {
+                        entry.row = serverCopy
+                        scope.launch {
+                            runCatching {
+                                repository.savePendingOwnComment(
+                                    serverCopy.toPendingEntry(videoId, entry.text, entry.postedAtMillis),
+                                )
+                            }
+                        }
+                    }
+                    serverCopy
+                } else {
+                    entry.row
+                }
+            if (row != null) {
+                shown += row
+                claimedIds += row.id
+                rest.removeAll { it.id == row.id || it.id == previousId }
+            }
+        }
+        return shown + rest
+    }
+
+    /**
+     * Retries fetching a just-posted own comment's server row (with its vote/menu
+     * tokens) after propagation lands it in the list. Mirrors the reply token
+     * retries: the pinned row stays put until a matching server row is actually
+     * found, so nothing vanishes while waiting.
+     */
+    private fun scheduleOwnRowUpgrade(
+        videoId: String,
+        text: String,
+    ) {
+        scope.launch {
+            for ((attempt, delayMs) in listOf(1 to 3_000L, 2 to 20_000L, 3 to 60_000L)) {
+                delay(delayMs)
+                if (!isCurrentVideo(videoId)) return@launch
+                val entry =
+                    pinnedOwnByVideo[videoId]?.firstOrNull { it.text.trim() == text.trim() }
+                        ?: return@launch
+                val currentRow = entry.row
+                if (currentRow != null && !currentRow.id.startsWith("local-")) return@launch
+                val page =
+                    try {
+                        fetch { repository.getVideoComments(videoId, activeSortToken) }
+                    } catch (e: Exception) {
+                        null
+                    }
+                if (page == null) {
+                    ShivLog.i("ownRowRetry attempt=$attempt found=false")
+                    continue
+                }
+                _comments.value = applyPinnedOwn(videoId, _comments.value, page.comments)
+                val upgradedRow =
+                    pinnedOwnByVideo[videoId]?.firstOrNull { it.text.trim() == text.trim() }?.row
+                val upgraded = upgradedRow != null && !upgradedRow.id.startsWith("local-")
+                ShivLog.i("ownRowRetry attempt=$attempt found=$upgraded")
+                if (upgraded) return@launch
             }
         }
     }
@@ -460,13 +716,18 @@ internal class CommentsPager(
      * top-level comments (their stored tokens are proven) and when no fresh row is found,
      * in which case the caller falls back to the stored tokens.
      */
-    private suspend fun freshReplyRow(videoId: String, comment: Comment): Comment? {
+    private suspend fun freshReplyRow(
+        videoId: String,
+        comment: Comment,
+    ): Comment? {
         val ancestor = topLevelAncestorOf(comment.id) ?: return null
         if (ancestor.id == comment.id) return null
         val direct = ancestor.continuationToken
         if (direct != null) {
             try {
-                repository.getVideoCommentReplies(videoId, direct).comments
+                repository
+                    .getVideoCommentReplies(videoId, direct)
+                    .comments
                     .firstOrNull { it.id == comment.id }
                     ?.let { return it }
             } catch (e: Exception) {
@@ -482,7 +743,9 @@ internal class CommentsPager(
             val page = repository.getVideoComments(videoId, activeSortToken)
             val freshAncestor = page.comments.firstOrNull { it.id == ancestor.id } ?: return null
             val continuation = freshAncestor.continuationToken ?: return null
-            repository.getVideoCommentReplies(videoId, continuation).comments
+            repository
+                .getVideoCommentReplies(videoId, continuation)
+                .comments
                 .firstOrNull { it.id == comment.id }
         } catch (e: Exception) {
             null
@@ -497,14 +760,18 @@ internal class CommentsPager(
      * Returns null when the row is not on the freshly fetched page (ranking), in
      * which case the caller falls back to the stored tokens.
      */
-    private suspend fun freshTopLevelRow(videoId: String, commentId: String): Comment? {
-        return try {
-            repository.getVideoComments(videoId, activeSortToken).comments
+    private suspend fun freshTopLevelRow(
+        videoId: String,
+        commentId: String,
+    ): Comment? =
+        try {
+            repository
+                .getVideoComments(videoId, activeSortToken)
+                .comments
                 .firstOrNull { it.id == commentId }
         } catch (e: Exception) {
             null
         }
-    }
 
     /** Edits one of the viewer's own comments; the new text replaces the old on success. */
     fun editComment(
@@ -628,29 +895,41 @@ internal class CommentsPager(
         // text, so flipping only the vote state left the number visibly frozen.
         val optimistic =
             when {
-                like && comment.isLiked -> comment.copy(
-                    isLiked = false,
-                    likeCount = (comment.likeCount - 1).coerceAtLeast(0),
-                )
-                like -> comment.copy(
-                    isLiked = true,
-                    isDisliked = false,
-                    likeCount = comment.likeCount + 1,
-                    likeCountLikedText = comment.likeCountLikedText.ifBlank {
-                        formatLikeCount(comment.likeCount + 1)
-                    },
-                )
-                comment.isDisliked -> comment.copy(isDisliked = false)
-                else -> comment.copy(
-                    isDisliked = true,
-                    isLiked = false,
-                    likeCount =
-                        if (comment.isLiked) {
-                            (comment.likeCount - 1).coerceAtLeast(0)
-                        } else {
-                            comment.likeCount
-                        },
-                )
+                like && comment.isLiked -> {
+                    comment.copy(
+                        isLiked = false,
+                        likeCount = (comment.likeCount - 1).coerceAtLeast(0),
+                    )
+                }
+
+                like -> {
+                    comment.copy(
+                        isLiked = true,
+                        isDisliked = false,
+                        likeCount = comment.likeCount + 1,
+                        likeCountLikedText =
+                            comment.likeCountLikedText.ifBlank {
+                                formatLikeCount(comment.likeCount + 1)
+                            },
+                    )
+                }
+
+                comment.isDisliked -> {
+                    comment.copy(isDisliked = false)
+                }
+
+                else -> {
+                    comment.copy(
+                        isDisliked = true,
+                        isLiked = false,
+                        likeCount =
+                            if (comment.isLiked) {
+                                (comment.likeCount - 1).coerceAtLeast(0)
+                            } else {
+                                comment.likeCount
+                            },
+                    )
+                }
             }
         replaceComment(optimistic)
         scope.launch {
@@ -685,7 +964,7 @@ internal class CommentsPager(
             _totalText.value = null
             _totalCount.value = null
             _createCommentParams.value = null
-            _createCommentParamsCandidates.value = emptyList()
+            createCommentParamsCandidates.value = emptyList()
         }
         loadingVideoId = videoId
         activeSortToken = sortToken
@@ -707,18 +986,21 @@ internal class CommentsPager(
                         }
                     }
                     if (!isCurrentVideo(videoId)) return@launch
+                    seedPinnedOwn(videoId)
                     val page = fetch { repository.getVideoComments(videoId, sortToken) } ?: return@launch
                     if (!isCurrentVideo(videoId)) return@launch
-                    _comments.value = page.comments.distinctByNonBlankKey(Comment::id)
-                    // The restart question (an own comment present in-session, absent after a
-                    // cold start) is decided by these two numbers on the post-restart load.
-                    ShivLog.i("commentsLoaded video=$videoId count=${_comments.value.size} " +
+                    _comments.value = applyPinnedOwn(videoId, page.comments.distinctByNonBlankKey(Comment::id))
+                    // Pinned own comments ride along in this count: a just-posted row stays
+                    // pinned from the store across a cold start, so own=1 here after a
+                    // restart means the pin held, not that the server returned it.
+                    ShivLog.i(
+                        "commentsLoaded video=$videoId count=${_comments.value.size} " +
                             "own=${_comments.value.count { it.isOwn }}",
                     )
                     next = page
                     _hasMore.value = page.hasMore
                     page.createCommentParams?.let { _createCommentParams.value = it }
-                    _createCommentParamsCandidates.value = page.createCommentParamsCandidates
+                    createCommentParamsCandidates.value = page.createCommentParamsCandidates
                     if (page.sortOptions.isNotEmpty()) _sortOptions.value = page.sortOptions
                     page.totalText?.let { _totalText.value = it }
                     page.totalCount?.let { _totalCount.value = it }
@@ -794,6 +1076,7 @@ internal class CommentsPager(
             }
         if (!isCurrentVideo(videoId)) return
         _comments.value = _comments.value.mergeDistinctByNonBlankKey(page.comments, Comment::id)
+        _comments.value = applyPinnedOwn(videoId, _comments.value, page.comments)
         next = page
         _hasMore.value = page.hasMore
     }

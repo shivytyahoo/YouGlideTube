@@ -25,8 +25,9 @@ data class VideoCommentsPage(
     /** The create box's token for posting a comment; only a logged-in section carries one. */
     val createCommentParams: String? = null,
     /**
-     * Every create token the payload carries, in payload order. A section payload holds
-     * more than one kind of create token (the box's own, and per-thread reply ones), and
+     * Every create token the payload carries, in posting order: the box's own create
+     * tokens first, long header tokens last as a fallback. A section payload holds more
+     * than one kind of create token (the box's own, and per-thread reply ones), and
      * only one of them posts a top-level comment — the poster tries them in order.
      */
     val createCommentParamsCandidates: List<String> = emptyList(),
@@ -110,7 +111,7 @@ internal fun JsonElement.toVideoCommentsPage(ownVideoId: String?): VideoComments
                 ?.takeIf { it > 0L },
         createCommentParams = findCreateCommentParams(),
         createCommentParamsCandidates =
-            (findLongHeaderParams().map { it.second } + findAllCreateCommentParams()).distinct(),
+            (findAllCreateCommentParams() + findLongHeaderParams().map { it.second }).distinct(),
         createCommentParamsPaths =
             findCreateCommentParamPaths() + findLongHeaderParams().map { "long:" + it.first },
     )
@@ -121,13 +122,16 @@ private val PARAM_KEY_HINTS = listOf("param", "create")
 /**
  * Long token-like strings inside the comments header's own subtree, as (path, value).
  *
- * The value this payload carries at the box's `createCommentParams` is 40 characters —
- * far shorter than a working create token — so if the real one rides the header under a
- * less obvious key, it is here. Sort-menu continuations are excluded by the key filter
- * (they live under "continuation"); values only, never logged beyond path and length.
+ * Fallback only: the box's own 40-character `createCommentParams` posts fine (device
+ * evidence 2026-12-01), while the longest value found here is the emoji picker's
+ * offers token (`ypcGetOffersEndpoint`), which 400s as a create token — so these ride
+ * behind the real create tokens, never ahead of them. Sort-menu continuations are
+ * excluded by the key filter (they live under "continuation"); values only, never
+ * logged beyond path and length.
  */
 fun JsonElement.findLongHeaderParams(): List<Pair<String, String>> {
     var header: JsonObject? = null
+
     fun seek(node: JsonElement) {
         if (header != null) return
         when (node) {
@@ -138,29 +142,43 @@ fun JsonElement.findLongHeaderParams(): List<Pair<String, String>> {
                 }
                 node.values.forEach(::seek)
             }
-            is JsonArray -> node.forEach(::seek)
-            else -> Unit
+
+            is JsonArray -> {
+                node.forEach(::seek)
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
     seek(this)
     val root = header ?: return emptyList()
     val found = mutableListOf<Pair<String, String>>()
+
     fun walk(
         node: JsonElement,
         key: String?,
         path: String,
     ) {
         when (node) {
-            is JsonPrimitive ->
-                node.stringOrNull()
+            is JsonPrimitive -> {
+                node
+                    .stringOrNull()
                     ?.takeIf { value ->
                         value.length >= 60 &&
                             key != null &&
                             PARAM_KEY_HINTS.any { key.contains(it, ignoreCase = true) }
                     }?.let { found += path to it }
-            is JsonObject ->
+            }
+
+            is JsonObject -> {
                 node.entries.forEach { (k, v) -> walk(v, k, if (path.isEmpty()) k else "$path/$k") }
-            is JsonArray -> node.forEachIndexed { i, v -> walk(v, key, "$path[$i]") }
+            }
+
+            is JsonArray -> {
+                node.forEachIndexed { i, v -> walk(v, key, "$path[$i]") }
+            }
         }
     }
     walk(root, null, "commentsHeaderRenderer")
@@ -170,6 +188,7 @@ fun JsonElement.findLongHeaderParams(): List<Pair<String, String>> {
 /** The payload path of every create token, in the order found — what each token actually is. */
 fun JsonElement.findCreateCommentParamPaths(): List<String> {
     val found = mutableListOf<String>()
+
     fun walk(
         node: JsonElement,
         path: String,
@@ -183,8 +202,14 @@ fun JsonElement.findCreateCommentParamPaths(): List<String> {
                     walk(value, if (path.isEmpty()) key else "$path/$key")
                 }
             }
-            is JsonArray -> node.forEachIndexed { index, value -> walk(value, "$path[$index]") }
-            else -> Unit
+
+            is JsonArray -> {
+                node.forEachIndexed { index, value -> walk(value, "$path[$index]") }
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
     walk(this, "")
@@ -198,21 +223,34 @@ fun JsonElement.findCreateCommentParams(): String? =
             val direct = this["createCommentParams"].stringOrNull()?.takeIf(String::isNotBlank)
             direct ?: values.firstNotNullOfOrNull { it.findCreateCommentParams() }
         }
-        is JsonArray -> firstNotNullOfOrNull { it.findCreateCommentParams() }
-        else -> null
+
+        is JsonArray -> {
+            firstNotNullOfOrNull { it.findCreateCommentParams() }
+        }
+
+        else -> {
+            null
+        }
     }
 
 /** Every create token in the payload, in the order they appear, duplicates removed. */
 fun JsonElement.findAllCreateCommentParams(): List<String> {
     val found = mutableListOf<String>()
+
     fun walk(node: JsonElement) {
         when (node) {
             is JsonObject -> {
                 node["createCommentParams"].stringOrNull()?.takeIf(String::isNotBlank)?.let(found::add)
                 node.values.forEach(::walk)
             }
-            is JsonArray -> node.forEach(::walk)
-            else -> Unit
+
+            is JsonArray -> {
+                node.forEach(::walk)
+            }
+
+            else -> {
+                Unit
+            }
         }
     }
     walk(this)

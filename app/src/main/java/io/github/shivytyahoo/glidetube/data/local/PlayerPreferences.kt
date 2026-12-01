@@ -5,6 +5,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
+import io.github.shivytyahoo.glidetube.data.comments.MAX_PENDING_OWN_COMMENTS
+import io.github.shivytyahoo.glidetube.data.comments.PENDING_OWN_COMMENT_TTL_MS
+import io.github.shivytyahoo.glidetube.data.comments.PendingOwnComment
 import io.github.shivytyahoo.glidetube.data.model.SponsorBlockCategories
 import io.github.shivytyahoo.glidetube.data.playlist.PlaylistListOrder
 import io.github.shivytyahoo.glidetube.data.video.downloader.work.RetagResult
@@ -305,6 +308,7 @@ class PlayerPreferences(
         val COMMENT_INTERACTION_CHECK_SEEDED = booleanPreferencesKey("comment_interaction_check_seeded")
         val COMMENT_INTERACTION_CHECK_LAST_MS = longPreferencesKey("comment_interaction_check_last_ms")
         val NOTIFICATION_INBOX = stringPreferencesKey("notification_inbox")
+        val PENDING_OWN_COMMENTS = stringPreferencesKey("pending_own_comments")
         val NOTIF_SHORTS_ENABLED = booleanPreferencesKey("notif_shorts_enabled")
         val NOTIF_DOWNLOADS_ENABLED = booleanPreferencesKey("notif_downloads_enabled")
         val NOTIF_REMINDERS_ENABLED = booleanPreferencesKey("notif_reminders_enabled")
@@ -2051,6 +2055,52 @@ class PlayerPreferences(
     suspend fun clearInboxNotifications() {
         context.playerPreferencesDataStore.edit { preferences ->
             preferences.remove(Keys.NOTIFICATION_INBOX)
+        }
+    }
+
+    private fun Preferences.pendingOwnEntries(): List<PendingOwnComment> {
+        val raw = this[Keys.PENDING_OWN_COMMENTS].orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching { InboxJson.decodeFromString<List<PendingOwnComment>>(raw) }.getOrDefault(emptyList())
+    }
+
+    /** Just-posted own comments the server's list does not carry yet; the list pins from these. */
+    val pendingOwnComments: Flow<List<PendingOwnComment>> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences.pendingOwnEntries() }
+
+    /**
+     * Records [entry], newest first, dropping expired entries and any older entry for
+     * the same video and text, and trimming to [MAX_PENDING_OWN_COMMENTS] so the list
+     * cannot grow without bound. Saving the same text again replaces it, which is how
+     * a pinned local row is upgraded to the server's copy.
+     */
+    suspend fun savePendingOwnComment(entry: PendingOwnComment) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            val now = System.currentTimeMillis()
+            val current =
+                preferences
+                    .pendingOwnEntries()
+                    .filter { it.postedAtMillis + PENDING_OWN_COMMENT_TTL_MS > now }
+                    .filterNot { it.videoId == entry.videoId && it.text.trim() == entry.text.trim() }
+            val merged =
+                (listOf(entry) + current)
+                    .sortedByDescending { it.postedAtMillis }
+                    .take(MAX_PENDING_OWN_COMMENTS)
+            preferences[Keys.PENDING_OWN_COMMENTS] = InboxJson.encodeToString(merged)
+        }
+    }
+
+    suspend fun removePendingOwnComment(
+        videoId: String,
+        text: String,
+    ) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            val current = preferences.pendingOwnEntries()
+            val removed = current.filterNot { it.videoId == videoId && it.text.trim() == text.trim() }
+            if (removed.size != current.size) {
+                preferences[Keys.PENDING_OWN_COMMENTS] = InboxJson.encodeToString(removed)
+            }
         }
     }
 

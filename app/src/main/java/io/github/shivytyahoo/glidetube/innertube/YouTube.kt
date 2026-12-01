@@ -3267,17 +3267,22 @@ object YouTube {
             params
         }.getOrNull()
 
-    /** Posts a top-level comment on a video, with the create box token its section carried. */
+    /**
+     * Posts a top-level comment on a video, with the create box token its section carried.
+     * The answer body is returned: it carries the new comment's entity when YouTube
+     * created one, which is how the poster knows the real row (and whether the
+     * comment was held) without waiting on a list fetch that may never show it.
+     */
     suspend fun createComment(
         createCommentParams: String,
         commentText: String,
-    ): Result<Unit> =
+    ): Result<String> =
         runCatching {
             val response = innerTube.createComment(createCommentParams, commentText)
             val bodyText = runCatching { response.bodyAsText() }.getOrDefault("")
             ShivLog.i("commentCreate status=${response.status.value} body=${bodyText.take(200)}")
             check(response.status.isSuccess()) { "comment create answered ${response.status.value}" }
-            Unit
+            bodyText
         }.onFailure { e ->
             // The HTTP client throws on a non-2xx answer, so a refusal arrives here, not at
             // the status line above; its message carries the status and YouTube's own words.

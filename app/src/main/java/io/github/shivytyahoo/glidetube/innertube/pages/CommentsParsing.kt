@@ -1,13 +1,12 @@
 package io.github.shivytyahoo.glidetube.innertube.pages
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-
 import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.RichText
 import io.github.shivytyahoo.glidetube.data.model.RichTextEmoji
 import io.github.shivytyahoo.glidetube.data.model.RichTextHighlight
 import io.github.shivytyahoo.glidetube.data.model.RichTextSpan
 import io.github.shivytyahoo.glidetube.data.model.RichTextTarget
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.YouTubeLink
 import io.github.shivytyahoo.glidetube.utils.youTubeBrowseLink
 import kotlinx.serialization.json.Json
@@ -33,8 +32,14 @@ private fun JsonElement?.findKeyObject(key: String): JsonObject? {
             (this[key] as? JsonObject)?.let { return it }
             for (value in values) value.findKeyObject(key)?.let { return it }
         }
-        is JsonArray -> for (item in this) item.findKeyObject(key)?.let { return it }
-        else -> Unit
+
+        is JsonArray -> {
+            for (item in this) item.findKeyObject(key)?.let { return it }
+        }
+
+        else -> {
+            Unit
+        }
     }
     return null
 }
@@ -46,8 +51,14 @@ private fun JsonElement?.findKeyString(key: String): String? {
             this[key].stringOrNull()?.let { return it }
             for (value in values) value.findKeyString(key)?.let { return it }
         }
-        is JsonArray -> for (item in this) item.findKeyString(key)?.let { return it }
-        else -> Unit
+
+        is JsonArray -> {
+            for (item in this) item.findKeyString(key)?.let { return it }
+        }
+
+        else -> {
+            Unit
+        }
     }
     return null
 }
@@ -66,8 +77,14 @@ private fun JsonElement?.findAllKeyObjects(
             (this[key] as? JsonObject)?.let(out::add)
             for (value in values) value.findAllKeyObjects(key, out)
         }
-        is JsonArray -> for (item in this) item.findAllKeyObjects(key, out)
-        else -> Unit
+
+        is JsonArray -> {
+            for (item in this) item.findAllKeyObjects(key, out)
+        }
+
+        else -> {
+            Unit
+        }
     }
     return out
 }
@@ -284,10 +301,14 @@ private fun JsonObject?.menuWrites(): MenuWrites {
 }
 
 /** Delete-probe budget: the first two parsed entities per process reveal their full key sets. */
-private val commentProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
+private val commentProbeCount =
+    java.util.concurrent.atomic
+        .AtomicInteger(0)
 
 /** Write-offer budget: the first few parsed comments per process report what they offer. */
-private val writeProbeCount = java.util.concurrent.atomic.AtomicInteger(0)
+private val writeProbeCount =
+    java.util.concurrent.atomic
+        .AtomicInteger(0)
 
 /**
  * Entity payloads keyed by the key a `commentViewModel` points at.
@@ -311,12 +332,15 @@ internal fun JsonElement?.commentMutations(): Map<String, JsonElement?> =
         }.toMap()
 
 /**
- * The reply a `comment/create_comment_reply` answer itself carries, built from its mutation
- * batch — no list fetch, no propagation wait. The batch holds the new reply's entity plus its
- * toolbar surface, which is where the vote/menu/reply tokens live. Returns null when the batch
- * does not carry a usable own reply, so the caller falls back to the bare row + refresh paths.
+ * The row for a comment YouTube just created, read from the write answer's entity
+ * mutations: the answer carries the new comment (real id, author, toolbar) in the
+ * same shape whether it was a reply or a top-level comment. Null when the answer
+ * carries no entity for this text — the row is then built locally instead.
  */
-internal fun parsePostedReply(responseBody: String, postedText: String): Comment? {
+internal fun parsePostedEntity(
+    responseBody: String,
+    postedText: String,
+): Comment? {
     val root = runCatching { Json.parseToJsonElement(responseBody) }.getOrNull() ?: return null
     val mutations = root.commentMutations()
     val wanted = postedText.trim()
@@ -325,11 +349,13 @@ internal fun parsePostedReply(responseBody: String, postedText: String): Comment
             val entityPayload =
                 payload.objectOrNull()?.get("commentEntityPayload").objectOrNull()
                     ?: return@firstNotNullOfOrNull null
-            val author = entityPayload["author"].objectOrNull()
-                ?: return@firstNotNullOfOrNull null
+            val author =
+                entityPayload["author"].objectOrNull()
+                    ?: return@firstNotNullOfOrNull null
             if (!author["isCurrentUser"].booleanOrFalse()) return@firstNotNullOfOrNull null
-            val props = entityPayload["properties"].objectOrNull()
-                ?: return@firstNotNullOfOrNull null
+            val props =
+                entityPayload["properties"].objectOrNull()
+                    ?: return@firstNotNullOfOrNull null
             val text = props["content"].youtubeText()?.trim()
             if (text != wanted) return@firstNotNullOfOrNull null
             entityPayload
@@ -349,7 +375,8 @@ internal fun parsePostedReply(responseBody: String, postedText: String): Comment
     val comment =
         Comment(
             id =
-                props["commentId"].stringOrNull()
+                props["commentId"]
+                    .stringOrNull()
                     ?.takeIf(String::isNotBlank)
                     ?: return null,
             author = author?.get("displayName").stringOrNull().orEmpty(),
@@ -393,12 +420,36 @@ internal fun parsePostedReply(responseBody: String, postedText: String): Comment
             editPrefill = menu.editText,
             deleteAction = menu.deleteAction,
         )
-    ShivLog.i(
-        "replyEntity like=${comment.likeAction != null} edit=${comment.editParams != null} " +
-            "delete=${comment.deleteAction != null} reply=${comment.replyParams != null}",
-    )
     return comment
 }
+
+/** The row for a just-posted reply, read from the reply write's answer. */
+internal fun parsePostedReply(
+    responseBody: String,
+    postedText: String,
+): Comment? =
+    parsePostedEntity(responseBody, postedText)?.also { comment ->
+        ShivLog.i(
+            "replyEntity like=${comment.likeAction != null} edit=${comment.editParams != null} " +
+                "delete=${comment.deleteAction != null} reply=${comment.replyParams != null}",
+        )
+    }
+
+/**
+ * The row for a just-posted top-level comment, read from the create answer.
+ * A create_comment answer carries the new comment in the same entity-payload
+ * mutations as a reply write, so the reply parser reads it too.
+ */
+internal fun parsePostedComment(
+    responseBody: String,
+    postedText: String,
+): Comment? =
+    parsePostedEntity(responseBody, postedText)?.also { comment ->
+        ShivLog.i(
+            "commentEntity like=${comment.likeAction != null} edit=${comment.editParams != null} " +
+                "delete=${comment.deleteAction != null} reply=${comment.replyParams != null}",
+        )
+    }
 
 internal fun JsonObject.toModernComment(
     mutations: Map<String, JsonElement?>,
@@ -421,7 +472,8 @@ internal fun JsonObject.toModernComment(
     // entity's three parts for the first couple of comments parsed in this process.
     val probe = commentProbeCount.incrementAndGet() <= 2
     if (probe) {
-        ShivLog.i("commentEntityProbe entity=${entity.keys} props=${properties.keys} " +
+        ShivLog.i(
+            "commentEntityProbe entity=${entity.keys} props=${properties.keys} " +
                 "author=${author?.keys} toolbar=${toolbar?.keys}",
         )
     }
@@ -474,7 +526,8 @@ internal fun JsonObject.toModernComment(
                 ?.values
                 ?.firstOrNull()
                 .objectOrNull()
-        ShivLog.i("commentSurfaceProbe vm=${this.keys} surface=${toolbarSurface?.keys} " +
+        ShivLog.i(
+            "commentSurfaceProbe vm=${this.keys} surface=${toolbarSurface?.keys} " +
                 "commentSurface=${commentSurface?.keys} commentSurfaceInner=${commentSurfaceInner?.keys}",
         )
     }
@@ -484,7 +537,8 @@ internal fun JsonObject.toModernComment(
     // Own comments always report their offers (they are rare and always the interesting
     // case); other comments share a small budget so the log stays readable.
     if (isOwnComment || writeProbeCount.incrementAndGet() <= 6) {
-        ShivLog.i("writeOffers own=$isOwnComment reply=${replyWrite != null} " +
+        ShivLog.i(
+            "writeOffers own=$isOwnComment reply=${replyWrite != null} " +
                 "edit=${menu.edit != null} delete=${menu.deleteAction != null}",
         )
     }

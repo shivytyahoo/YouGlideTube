@@ -1,10 +1,9 @@
 package io.github.shivytyahoo.glidetube.data.repository
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-
 import android.util.Log
 import android.util.LruCache
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPageResult
+import io.github.shivytyahoo.glidetube.data.comments.PendingOwnComment
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.Video
@@ -23,6 +22,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.parseYouTubeViewCount
 import io.github.shivytyahoo.glidetube.innertube.pages.search.resultVideos
 import io.github.shivytyahoo.glidetube.player.stream.InFlightRequestCoalescer
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import io.github.shivytyahoo.glidetube.utils.avatarImageIdentityKey
 import io.github.shivytyahoo.glidetube.utils.bestImageUrl
@@ -56,13 +56,19 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Singleton
 /** A posted reply plus, when the answer carried it, the reply's real server row. */
 data class PostReplyResult(
     val posted: Boolean,
     val serverReply: Comment?,
 )
 
+/** A posted top-level comment, with the server's own row when the create answer returned one. */
+data class PostCommentResult(
+    val posted: Boolean,
+    val serverComment: Comment?,
+)
+
+@Singleton
 class YouTubeRepository
     @Inject
     constructor(
@@ -527,17 +533,17 @@ class YouTubeRepository
                 }
             }
 
+        /** Account-scoped responses must not survive an account switch. */
+        fun clearWatchNextCache() {
+            watchNextCache.evictAll()
+        }
+
         /**
          * The web watch response for [videoId], fetched once and shared.
          *
          * Returns null when the request fails; callers fall back to whatever they used before
          * rather than failing the surface.
          */
-        /** Account-scoped responses must not survive an account switch. */
-        fun clearWatchNextCache() {
-            watchNextCache.evictAll()
-        }
-
         suspend fun watchNextResponse(videoId: String): JsonElement? {
             watchNextCache.get(videoId)?.let { return it }
             return watchNextCoalescer.run(videoId) {
@@ -671,10 +677,8 @@ class YouTubeRepository
                 val candidates =
                     page?.createCommentParamsCandidates?.takeIf { it.isNotEmpty() }
                         ?: listOfNotNull(createParams)
-                ShivLog.i("commentBox video=$videoId params=${createParams != null} candidates=${candidates.size}",
-                )
-                ShivLog.i("commentTokenPaths video=$videoId paths=${page?.createCommentParamsPaths}",
-                )
+                ShivLog.i("commentBox video=$videoId params=${createParams != null} candidates=${candidates.size}")
+                ShivLog.i("commentTokenPaths video=$videoId paths=${page?.createCommentParamsPaths}")
                 if (page != null && (page.comments.isNotEmpty() || createParams != null)) {
                     return@withContext CommentsPageResult(
                         comments = page.comments,
@@ -715,33 +719,76 @@ class YouTubeRepository
             }
 
         /**
-         * Posts a comment with the section's create tokens; true when YouTube accepted it.
-         * The section payload carries several create tokens (the box's own and per-thread
-         * reply ones) and only one of them posts a top-level comment, so each candidate is
-         * tried in payload order; the watch-response scan token is the last resort.
+         * Posts a comment with the section's create tokens; the result carries the new
+         * comment's own row when the create answer returned one. The section payload
+         * carries several create tokens (the box's own and per-thread reply ones) and
+         * only one of them posts a top-level comment, so each candidate is tried in
+         * candidate order (the box's create tokens first); the watch-response scan
+         * token is the last resort.
          */
         suspend fun postVideoComment(
             createCommentParamsCandidates: List<String>,
             commentText: String,
             videoId: String? = null,
-        ): Boolean =
+        ): PostCommentResult =
             withContext(Dispatchers.IO) {
                 val tried = mutableSetOf<String>()
                 createCommentParamsCandidates.forEachIndexed { index, token ->
                     if (token.isBlank() || !tried.add(token)) return@forEachIndexed
-                    if (YouTube.createComment(token, commentText).isSuccess) {
+                    val created = YouTube.createComment(token, commentText)
+                    if (created.isSuccess) {
                         ShivLog.i("commentCreate OK candidate=$index")
-                        return@withContext true
+                        return@withContext createdCommentResult(created.getOrNull().orEmpty(), commentText)
                     }
                 }
                 val alt =
                     videoId
                         ?.let { YouTube.createCommentParams(it) }
                         ?.takeIf { it.isNotBlank() && it !in tried }
-                        ?: return@withContext false
+                        ?: return@withContext PostCommentResult(posted = false, serverComment = null)
                 ShivLog.i("commentCreate retrying with the watch-response token")
-                YouTube.createComment(alt, commentText).isSuccess
+                val created = YouTube.createComment(alt, commentText)
+                if (created.isSuccess) {
+                    createdCommentResult(created.getOrNull().orEmpty(), commentText)
+                } else {
+                    PostCommentResult(posted = false, serverComment = null)
+                }
             }
+
+        /**
+         * The result of a successful create, with the new comment's row when the answer
+         * carried its entity. The entity line is the held-or-lost discriminator for a
+         * later diagnostics report: an entity here plus no list appearance means
+         * YouTube holds the comment, not that the app lost it.
+         */
+        private fun createdCommentResult(
+            body: String,
+            commentText: String,
+        ): PostCommentResult {
+            val serverComment =
+                io.github.shivytyahoo.glidetube.innertube.pages
+                    .parsePostedComment(body, commentText)
+            ShivLog.i(
+                "commentCreateEntity found=${serverComment != null} " +
+                    "batch=${body.contains("entityBatchUpdate")} " +
+                    "heldMarker=${body.contains("heldForReview") || body.contains("pendingApproval")} " +
+                    "bodyLen=${body.length}",
+            )
+            return PostCommentResult(posted = true, serverComment = serverComment)
+        }
+
+        /** Just-posted own comments for [videoId] that the server's list does not carry yet. */
+        suspend fun pendingOwnComments(videoId: String): List<PendingOwnComment> =
+            playerPreferences.pendingOwnComments.first().filter { it.videoId == videoId }
+
+        /** Records a just-posted own comment so the list can pin it until the server returns it. */
+        suspend fun savePendingOwnComment(entry: PendingOwnComment) = playerPreferences.savePendingOwnComment(entry)
+
+        /** Drops the pinned record for a posted text, once the server's copy has taken over or it expired. */
+        suspend fun removePendingOwnComment(
+            videoId: String,
+            text: String,
+        ) = playerPreferences.removePendingOwnComment(videoId, text)
 
         /**
          * Posts with exactly these create tokens and nothing else. A reply must never fall
@@ -789,7 +836,8 @@ class YouTubeRepository
                 // the mutation batch instead of waiting on a list fetch that may never come.
                 val serverReply =
                     runCatching {
-                        io.github.shivytyahoo.glidetube.innertube.pages.parsePostedReply(body, commentText)
+                        io.github.shivytyahoo.glidetube.innertube.pages
+                            .parsePostedReply(body, commentText)
                     }.getOrNull()
                 PostReplyResult(posted = true, serverReply = serverReply)
             }

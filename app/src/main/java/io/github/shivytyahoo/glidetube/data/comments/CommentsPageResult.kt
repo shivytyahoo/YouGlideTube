@@ -20,7 +20,7 @@ data class CommentsPageResult(
     val totalCount: Long? = null,
     /** The create box token for posting, present only when the section was fetched signed in. */
     val createCommentParams: String? = null,
-    /** Every create token the section carried, in order; the poster tries them in turn. */
+    /** Every create token the section carried, in posting order (the box's create tokens first); the poster tries them in turn. */
     val createCommentParamsCandidates: List<String> = emptyList(),
 ) {
     val hasMore: Boolean get() = continuation != null || legacyPage != null
