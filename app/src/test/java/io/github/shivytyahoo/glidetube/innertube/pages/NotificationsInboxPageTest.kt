@@ -66,7 +66,7 @@ class NotificationsInboxPageTest {
     }
 
     companion object {
-        private const val FEED =
+        private val FEED =
             """
             {
               "unseenCount": 3,
