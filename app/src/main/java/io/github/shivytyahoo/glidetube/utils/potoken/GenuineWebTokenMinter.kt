@@ -348,7 +348,7 @@ object GenuineWebTokenMinter {
             return result
         }
 
-        private suspend fun generateIntegrityToken(botguardResponse: String): Pair<String, Long>? =
+        suspend fun generateIntegrityToken(botguardResponse: String): Pair<String, Long>? =
             try {
                 withContext(Dispatchers.IO) {
                     val body = fetchGenerateIt(botguardResponse)
@@ -382,7 +382,7 @@ object GenuineWebTokenMinter {
         /** Creates the minter from the page's webPoSignalOutput, as the existing generator does. */
         suspend fun createMinter(integrityToken: String) {
             withTimeoutOrNull(MINTER_TIMEOUT_MS) {
-                suspendCancellableCoroutine { cont ->
+                suspendCancellableCoroutine<Unit> { cont ->
                     minterContinuation.set(cont)
                     cont.invokeOnCancellation { minterContinuation.compareAndSet(cont, null) }
                     evaluateOnMain(
@@ -408,7 +408,7 @@ object GenuineWebTokenMinter {
             val u8 = stringToU8(identifier)
             val poTokenU8 =
                 withTimeoutOrNull(MINT_TIMEOUT_MS) {
-                    suspendCancellableCoroutine { cont ->
+                    suspendCancellableCoroutine<String> { cont ->
                         synchronized(tokenContinuations) { tokenContinuations[identifier] = cont }
                         cont.invokeOnCancellation {
                             synchronized(tokenContinuations) { tokenContinuations.remove(identifier) }

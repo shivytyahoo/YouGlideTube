@@ -1,6 +1,9 @@
 package io.github.shivytyahoo.glidetube.utils.potoken
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -189,28 +192,15 @@ fun extractTvConfigChallenge(body: String): String? {
     val raw = findJsonObject(body, "bgChallenge") ?: return null
     return try {
         val challenge = Json.parseToJsonElement(raw).jsonObject
-        val program =
-            challenge["program"]
-                ?.jsonPrimitive
-                ?.contentOrNull
+        val program = challenge["program"].stringContentOrNull()
         val interpreterUrl =
             challenge["interpreterUrl"]
-                ?.jsonObject
+                .objectOrNull()
                 ?.get("privateDoNotAccessOrElseTrustedResourceUrlWrappedValue")
-                ?.jsonPrimitive
-                ?.contentOrNull
-        val interpreterHash =
-            challenge["interpreterHash"]
-                ?.jsonPrimitive
-                ?.contentOrNull
-        val globalName =
-            challenge["globalName"]
-                ?.jsonPrimitive
-                ?.contentOrNull
-        val experiments =
-            challenge["clientExperimentsStateBlob"]
-                ?.jsonPrimitive
-                ?.contentOrNull
+                .stringContentOrNull()
+        val interpreterHash = challenge["interpreterHash"].stringContentOrNull()
+        val globalName = challenge["globalName"].stringContentOrNull()
+        val experiments = challenge["clientExperimentsStateBlob"].stringContentOrNull()
         if (program.isNullOrEmpty() || interpreterUrl.isNullOrEmpty() ||
             interpreterHash.isNullOrEmpty() || globalName.isNullOrEmpty() || experiments == null
         ) {
@@ -222,6 +212,15 @@ fun extractTvConfigChallenge(body: String): String? {
         null
     }
 }
+
+// Safe string reads for the challenge check above: the throwing jsonPrimitive/jsonObject
+// accessors would break this file's never-throws contract on an unexpected shape.
+private fun JsonElement?.stringContentOrNull(): String? {
+    val primitive = this as? JsonPrimitive ?: return null
+    return if (primitive is JsonNull) null else primitive.content
+}
+
+private fun JsonElement?.objectOrNull(): JsonObject? = this as? JsonObject
 
 /**
  * The JSON object under `"[key]":{...}` in [body], found by a balanced-brace scan so a nested
