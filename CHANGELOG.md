@@ -8,8 +8,9 @@
 - Bot wall beaten back: when a video is blocked, the app now mints a genuine token from a real YouTube page in the background and plays it through a local stream session, trying kids videos, then the local session, then TV, and only refreshing the visitor identity as a last resort
 - Attestation hardened: tokens are now required, never skipped, on the clients that demand them, and attached everywhere they are checked; plus a fresh visitor per request, live client versions, consent cookie, and IPv4 preference with an automatic address-family switch when blocked
 - Shorts comments on TV now take remote focus: liking or replying to a comment in Shorts no longer scrolls the video away
-- TV video resize is here: fullscreen, fill and zoom are now available on TV, same as on the phone
+- TV video resize is here: Fit, Zoom to fill and 2x zoom are now available on TV, same as on the phone
 - TV glass theme: the TV background now has the same frosted glass look as mobile
+- Playback heals itself after an update: the app now refreshes its YouTube session and clears stale playback data on its own after an update, and after repeated blocks, so videos stay fast without reinstalling the app
 
 ## 1.1.5 — 2026-11-28
 

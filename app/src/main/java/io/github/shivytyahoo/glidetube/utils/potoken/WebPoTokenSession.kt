@@ -4,6 +4,7 @@ import android.util.Log
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.error.PlayerDiagnostics
 import io.github.shivytyahoo.glidetube.player.stream.InFlightRequestCoalescer
+import io.github.shivytyahoo.glidetube.player.stream.clearCachesAfterVisitorReroll
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -292,6 +293,7 @@ object WebPoTokenSession {
             tokenRejections = 0
             YouTube.visitorData = fresh
             identityGeneration++
+            clearCachesAfterVisitorReroll()
             logWall("$client walled this visitor; re-rolled the visitor identity")
             true
         }
@@ -340,6 +342,7 @@ object WebPoTokenSession {
             YouTube.visitorData = fresh
             identityGeneration++
             playerWallRerollGeneration = identityGeneration
+            clearCachesAfterVisitorReroll()
             logWall("every client walled this visitor at /player; re-rolled it (new network=$newNetwork)")
             return PlayerWallReroll.REROLLED
         }

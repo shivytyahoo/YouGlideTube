@@ -133,6 +133,37 @@ class ClientGateRegistryTest {
     }
 
     @Test
+    fun `clearing named clients restores only those and leaves the rest gated`() {
+        registry.reportGated("VISIONOS")
+        registry.reportGated("ANDROID_VR")
+
+        registry.clearClients(setOf("VISIONOS"))
+
+        assertThat(registry.isGated("VISIONOS")).isFalse()
+        assertThat(registry.isGated("ANDROID_VR")).isTrue()
+    }
+
+    @Test
+    fun `clearing named clients resets their refusal strikes too`() {
+        registry.reportRefused("VISIONOS")
+        registry.reportRefused("MWEB")
+
+        registry.clearClients(setOf("visionos"))
+
+        assertThat(registry.reportRefused("VISIONOS")).isFalse()
+        assertThat(registry.reportRefused("MWEB")).isTrue()
+    }
+
+    @Test
+    fun `clearing an empty set changes nothing`() {
+        registry.reportGated("VISIONOS")
+
+        registry.clearClients(emptySet())
+
+        assertThat(registry.isGated("VISIONOS")).isTrue()
+    }
+
+    @Test
     fun `a refused url without a token demotes the client that minted it`() {
         val kind = registry.reportDenied(streamUrl(client = "VISIONOS", expire = 3_600L))
 

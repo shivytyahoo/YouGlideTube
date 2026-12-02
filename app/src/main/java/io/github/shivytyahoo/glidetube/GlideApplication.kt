@@ -21,6 +21,7 @@ import io.github.shivytyahoo.glidetube.notification.NotificationHelper
 import io.github.shivytyahoo.glidetube.player.PlaybackShutdown
 import io.github.shivytyahoo.glidetube.player.SleepTimerManager
 import io.github.shivytyahoo.glidetube.player.stream.PlaybackPrefetcher
+import io.github.shivytyahoo.glidetube.player.stream.StaleStateSelfHeal
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedLocaleReset
 import io.github.shivytyahoo.glidetube.utils.AppLanguageManager
 import io.github.shivytyahoo.glidetube.utils.GlideCrashHandler
@@ -70,6 +71,9 @@ class GlideApplication :
 
     @Inject
     lateinit var visitorIdentityStore: VisitorIdentityStore
+
+    @Inject
+    lateinit var staleStateSelfHeal: StaleStateSelfHeal
 
     @Inject
     lateinit var youTubeRepository: YouTubeRepository
@@ -193,6 +197,10 @@ class GlideApplication :
         WebPoTokenSession.bindIdentityStore(visitorIdentityStore)
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                // Before restoring the stored visitor: on the first launch after an update the
+                // stored identity may be the flagged one the update carried over, so the heal
+                // refreshes the session first and the restore then finds nothing stale to bring back.
+                staleStateSelfHeal.healOnUpdateIfNeeded()
                 visitorIdentityStore.restore()?.let { restored ->
                     YouTube.visitorData = restored
                     Log.d(TAG, "visitorData restored")

@@ -79,6 +79,20 @@ open class ClientGateRegistry(
         refusalStrikes.clear()
     }
 
+    /**
+     * Drops the demotion and refusal strikes of [clientNames] only. A visitor rotation heals
+     * through this: the gates were graded against the old visitor, so the fresh one starts
+     * ungated — but a gate that is a property of the client on this network (ANDROID_VR) must
+     * survive the rotation and lapse only on its TTL.
+     */
+    fun clearClients(clientNames: Set<String>) {
+        clientNames.forEach { name ->
+            val key = name.takeIf { it.isNotBlank() }?.uppercase() ?: return@forEach
+            gatedUntilMs.remove(key)
+            refusalStrikes.remove(key)
+        }
+    }
+
     private companion object {
         const val REFUSALS_BEFORE_DEMOTION = 2
     }
@@ -93,7 +107,17 @@ open class ClientGateRegistry(
 object ClientGateTracker : ClientGateRegistry(
     ttlMs = TimeUnit.MINUTES.toMillis(30),
     onGated = { client -> if (client in VISITOR_WALLED_CLIENTS) WebPoTokenSession.rerollAfterWall(client) },
-)
+) {
+    /**
+     * Drops the demotions of the visitor-walled clients after a visitor rotation, so the fresh
+     * visitor is tried on the fast clients at once instead of waiting out the 30-minute TTL.
+     * ANDROID_VR is deliberately not cleared: its gate is a property of the client on this
+     * network, not of the visitor.
+     */
+    fun clearVisitorWalled() {
+        clearClients(VISITOR_WALLED_CLIENTS)
+    }
+}
 
 /**
  * The app clients GVS walls per visitor rather than per client (#921): a fresh visitor is served

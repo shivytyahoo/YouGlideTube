@@ -39,6 +39,7 @@ class LocalDataManager
             private val UPDATE_SKIPPED_VERSION = stringPreferencesKey("update_skipped_version")
             private val UPDATE_NOTIFIED_VERSION = stringPreferencesKey("update_notified_version")
             private val UPDATE_LAST_SEEN_VERSION_CODE = intPreferencesKey("update_last_seen_version_code")
+            private val UPDATE_LAST_SELF_HEAL_VERSION_CODE = intPreferencesKey("update_last_self_heal_version_code")
             private val BEDTIME_REMINDER =
                 androidx.datastore.preferences.core
                     .booleanPreferencesKey("bedtime_reminder")
@@ -114,6 +115,13 @@ class LocalDataManager
 
         suspend fun setLastSeenVersionCode(versionCode: Int) {
             context.dataStore.edit { it[UPDATE_LAST_SEEN_VERSION_CODE] = versionCode }
+        }
+
+        /** The installed versionCode the stale-state self-heal last ran for, if any. */
+        val lastSelfHealVersionCode: Flow<Int?> = context.dataStore.data.map { it[UPDATE_LAST_SELF_HEAL_VERSION_CODE] }
+
+        suspend fun setLastSelfHealVersionCode(versionCode: Int) {
+            context.dataStore.edit { it[UPDATE_LAST_SELF_HEAL_VERSION_CODE] = versionCode }
         }
 
         // Theme Settings
