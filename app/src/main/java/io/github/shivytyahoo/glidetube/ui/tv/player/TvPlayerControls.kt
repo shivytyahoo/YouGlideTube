@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.tv.player
 
-import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -32,6 +31,9 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -101,6 +103,9 @@ internal class TvPlayerUtilityActions(
     val onDislike: () -> Unit,
     val isLiked: Boolean = false,
     val isDisliked: Boolean = false,
+    val onResize: () -> Unit = {},
+    /** The phone player's mode: 0 fit, 1 zoom to fill, 2 two-x. */
+    val resizeMode: Int = 0,
 )
 
 /**
@@ -373,26 +378,52 @@ private fun TvPlayerUtilities(
     subtitlesOn: Boolean,
     actions: TvPlayerUtilityActions,
 ) {
+    // The phone player's mode names, as its top bar reads them out.
+    val resizeModes =
+        listOf(
+            stringResource(R.string.resize_fit),
+            stringResource(R.string.resize_zoom_fill),
+            stringResource(R.string.resize_zoom_2x),
+        )
     val utilities =
         buildList {
-            add(TvPlayerUtility(Icons.Outlined.ThumbUp, R.string.like, actions.onLike, actions.isLiked))
-            add(TvPlayerUtility(Icons.Outlined.ThumbDown, R.string.dislike, actions.onDislike, actions.isDisliked))
+            add(TvPlayerUtility(Icons.Outlined.ThumbUp, stringResource(R.string.like), actions.onLike, actions.isLiked))
+            add(TvPlayerUtility(Icons.Outlined.ThumbDown, stringResource(R.string.dislike), actions.onDislike, actions.isDisliked))
             if (subtitlesAvailable) {
                 add(
-                    TvPlayerUtility(Icons.Outlined.ClosedCaption, R.string.filter_subtitles, actions.onCaptions, subtitlesOn),
+                    TvPlayerUtility(
+                        Icons.Outlined.ClosedCaption,
+                        stringResource(R.string.filter_subtitles),
+                        actions.onCaptions,
+                        subtitlesOn,
+                    ),
                 )
             }
-            add(TvPlayerUtility(Icons.AutoMirrored.Outlined.PlaylistAdd, R.string.save, actions.onSave))
+            add(TvPlayerUtility(Icons.AutoMirrored.Outlined.PlaylistAdd, stringResource(R.string.save), actions.onSave))
             if (!isLive) {
-                add(TvPlayerUtility(Icons.Outlined.Download, R.string.download, actions.onDownload))
+                add(TvPlayerUtility(Icons.Outlined.Download, stringResource(R.string.download), actions.onDownload))
             }
             if (isLive) {
-                add(TvPlayerUtility(Icons.Outlined.Forum, R.string.live_chat, actions.onLiveChat))
+                add(TvPlayerUtility(Icons.Outlined.Forum, stringResource(R.string.live_chat), actions.onLiveChat))
             } else {
-                add(TvPlayerUtility(Icons.AutoMirrored.Outlined.Comment, R.string.comments, actions.onComments))
+                add(TvPlayerUtility(Icons.AutoMirrored.Outlined.Comment, stringResource(R.string.comments), actions.onComments))
             }
-            add(TvPlayerUtility(Icons.Outlined.Info, R.string.description, actions.onInfo))
-            add(TvPlayerUtility(Icons.Outlined.Settings, R.string.player_settings, actions.onSettings))
+            add(TvPlayerUtility(Icons.Outlined.Info, stringResource(R.string.description), actions.onInfo))
+            add(TvPlayerUtility(Icons.Outlined.Settings, stringResource(R.string.player_settings), actions.onSettings))
+            // The resize control the phone player's top bar carries, with its icon and
+            // label for the mode it is in now; each press cycles Fit -> Zoom to fill -> 2x.
+            add(
+                TvPlayerUtility(
+                    icon =
+                        when (actions.resizeMode) {
+                            0 -> Icons.Rounded.AspectRatio
+                            1 -> Icons.Rounded.Crop
+                            else -> Icons.Rounded.ZoomIn
+                        },
+                    label = stringResource(R.string.resize_to, resizeModes[actions.resizeMode]),
+                    onClick = actions.onResize,
+                ),
+            )
         }
     Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         utilities.forEachIndexed { index, utility ->
@@ -403,7 +434,7 @@ private fun TvPlayerUtilities(
 
 private class TvPlayerUtility(
     val icon: ImageVector,
-    @param:StringRes val labelRes: Int,
+    val label: String,
     val onClick: () -> Unit,
     val checked: Boolean = false,
 )
@@ -417,7 +448,7 @@ private fun TvPlayerUtilityButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    val label = stringResource(utility.labelRes)
+    val label = utility.label
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ToggleButton(
             checked = utility.checked,

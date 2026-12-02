@@ -1,9 +1,5 @@
 package io.github.shivytyahoo.glidetube.player.datasource
 
-import okhttp3.Dispatcher
-import okhttp3.ConnectionPool
-import okhttp3.Protocol
-import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.C
@@ -13,10 +9,16 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import io.github.shivytyahoo.glidetube.di.AddressFamilyDns
+import io.github.shivytyahoo.glidetube.di.NetworkModule
 import io.github.shivytyahoo.glidetube.network.AppProxyManager
+import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.error.PlayerDiagnostics
 import io.github.shivytyahoo.glidetube.player.error.StreamDenialClassifier
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import java.util.concurrent.TimeUnit
 
 /**
@@ -69,9 +71,18 @@ class YouTubeHttpDataSource private constructor(
 
             return synchronized(clientLock) {
                 cachedClient?.takeIf { cachedProxySignature == proxySignature } ?: run {
+                    // The pool is held so the address-family flip can evict it; the DNS
+                    // orders IPv4 first while the preference is on (see AddressFamily).
+                    val pool =
+                        ConnectionPool(
+                            PlayerConfig.CONNECTION_POOL_SIZE,
+                            PlayerConfig.CONNECTION_POOL_KEEP_ALIVE_MINUTES,
+                            TimeUnit.MINUTES,
+                        )
                     val client =
                         AppProxyManager
                             .applyTo(OkHttpClient.Builder())
+                            .dns(AddressFamilyDns())
                             .connectTimeout(PlayerConfig.CONNECT_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                             .readTimeout(PlayerConfig.READ_TIMEOUT_SECONDS, TimeUnit.SECONDS)
                             .writeTimeout(PlayerConfig.WRITE_TIMEOUT_SECONDS, TimeUnit.SECONDS)
@@ -82,17 +93,13 @@ class YouTubeHttpDataSource private constructor(
                                     maxRequests = PlayerConfig.MAX_REQUESTS
                                     maxRequestsPerHost = PlayerConfig.MAX_REQUESTS_PER_HOST
                                 },
-                            ).connectionPool(
-                                ConnectionPool(
-                                    PlayerConfig.CONNECTION_POOL_SIZE,
-                                    PlayerConfig.CONNECTION_POOL_KEEP_ALIVE_MINUTES,
-                                    TimeUnit.MINUTES,
-                                ),
-                            ).protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                            ).connectionPool(pool)
+                            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                             .followRedirects(true)
                             .followSslRedirects(true)
                             .retryOnConnectionFailure(true)
                             .build()
+                    NetworkModule.registerConnectionPool(pool)
                     cachedProxySignature = proxySignature
                     cachedClient = client
                     client

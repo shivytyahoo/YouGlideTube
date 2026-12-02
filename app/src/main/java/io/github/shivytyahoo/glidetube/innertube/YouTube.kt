@@ -127,6 +127,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.toVideoCommentsPage
 import io.github.shivytyahoo.glidetube.innertube.pages.toVideoDescriptionPage
 import io.github.shivytyahoo.glidetube.innertube.pages.toVideoPlaylistPage
 import io.github.shivytyahoo.glidetube.innertube.pages.videoCommentsContinuation
+import io.github.shivytyahoo.glidetube.player.sabr.core.SabrCpn
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.avatarImageIdentityKey
@@ -3130,10 +3131,21 @@ object YouTube {
         poToken: String? = null,
         localeOverride: YouTubeLocale? = null,
         apiUrl: String? = null,
+        freshVisitor: Boolean = false,
     ): Result<PlayerResponse> =
         playerResponse {
-            innerTube.player(client, videoId, playlistId, signatureTimestamp, poToken, localeOverride, apiUrl).body<PlayerResponse>()
-        }
+            innerTube
+                .player(
+                    client,
+                    videoId,
+                    playlistId,
+                    signatureTimestamp,
+                    poToken,
+                    localeOverride,
+                    apiUrl,
+                    freshVisitor,
+                ).body<PlayerResponse>()
+        }.map { response -> withStreamCpns(response) }
 
     /**
      * Re-asks once when the response body is cut short: a truncated player response fails to
@@ -3161,6 +3173,7 @@ object YouTube {
         reloadToken: String? = null,
         client: YouTubeClient = YouTubeClient.WEB,
         withAuth: Boolean = false,
+        freshVisitor: Boolean = false,
     ): Result<PlayerResponse> =
         playerResponse {
             innerTube
@@ -3174,6 +3187,7 @@ object YouTube {
                     reloadToken,
                     client,
                     withAuth,
+                    freshVisitor,
                 ).body<PlayerResponse>()
         }
 
@@ -3914,4 +3928,37 @@ object YouTube {
         }
 
     private val VISITOR_DATA_REGEX = Regex("^Cg[t|s]")
+}
+
+/**
+ * Stamps one fresh random cpn on every adaptive format URL of [response] that lacks one. One
+ * cpn per response: the formats of one playback share a session nonce, the way the server
+ * mints one cpn per watch. URLs that already carry a cpn — server-issued, for example — are
+ * left untouched, as are formats with no URL at all.
+ */
+internal fun withStreamCpns(response: PlayerResponse): PlayerResponse {
+    val streamingData = response.streamingData ?: return response
+    if (streamingData.adaptiveFormats.isEmpty()) return response
+    val cpn = SabrCpn.generate()
+    val formats = streamingData.adaptiveFormats.map { format -> format.copy(url = appendStreamCpn(format.url, cpn)) }
+    return response.copy(streamingData = streamingData.copy(adaptiveFormats = formats))
+}
+
+/** [url] with `cpn=[cpn]` appended, unless it already carries a cpn or has no URL to stamp. */
+internal fun appendStreamCpn(
+    url: String?,
+    cpn: String,
+): String? {
+    if (url.isNullOrBlank()) return url
+    if (hasQueryParam(url, "cpn")) return url
+    val separator = if ('?' in url) "&" else "?"
+    return "$url${separator}cpn=$cpn"
+}
+
+private fun hasQueryParam(
+    url: String,
+    name: String,
+): Boolean {
+    val query = url.substringAfter('?', "")
+    return query.split('&').any { it.substringBefore('=') == name }
 }

@@ -13,6 +13,7 @@ import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
 
@@ -45,6 +46,21 @@ object NetworkModule {
     private const val MAX_REQUESTS_TOTAL = 32 // Max concurrent requests
     private const val MAX_REQUESTS_PER_HOST = 5 // Max per host
 
+    /**
+     * Every connection pool a client in this module — or a client built elsewhere, such as the
+     * InnerTube engine — hands over. [AddressFamily.flip] evicts them all so the next request
+     * re-resolves under the flipped family instead of reusing a pooled socket's old address.
+     */
+    private val connectionPools = Collections.synchronizedSet(mutableSetOf<ConnectionPool>())
+
+    fun registerConnectionPool(pool: ConnectionPool) {
+        connectionPools += pool
+    }
+
+    fun evictConnectionPools() {
+        connectionPools.forEach { it.evictAll() }
+    }
+
     @Provides
     @Singleton
     fun provideOkHttpClient(
@@ -60,6 +76,7 @@ object NetworkModule {
                 KEEP_ALIVE_DURATION_MINUTES,
                 TimeUnit.MINUTES,
             )
+        registerConnectionPool(connectionPool)
 
         // Dispatcher for high concurrency parallel requests
         val dispatcher =
@@ -73,6 +90,8 @@ object NetworkModule {
                 .Builder()
                 // Enable HTTP/2 for multiplexing (parallel streams on single connection)
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                // IPv4-first resolution; the flip drops it process-wide after a wall.
+                .dns(AddressFamilyDns())
                 // Connection pool for reuse
                 .connectionPool(connectionPool)
                 // High concurrency dispatcher
@@ -101,11 +120,22 @@ object NetworkModule {
     @Provides
     @Singleton
     @ImageClient
-    fun provideImageClient(): OkHttpClient =
-        AppProxyManager.buildLive(
+    fun provideImageClient(): OkHttpClient {
+        // An explicit pool, like the shared client, so a flip can evict it too — the default
+        // pool OkHttp builds internally is unreachable from here.
+        val connectionPool =
+            ConnectionPool(
+                MAX_IDLE_CONNECTIONS,
+                KEEP_ALIVE_DURATION_MINUTES,
+                TimeUnit.MINUTES,
+            )
+        registerConnectionPool(connectionPool)
+        return AppProxyManager.buildLive(
             OkHttpClient
                 .Builder()
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
+                .dns(AddressFamilyDns())
+                .connectionPool(connectionPool)
                 .connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)
                 .writeTimeout(WRITE_TIMEOUT, TimeUnit.SECONDS)
@@ -114,6 +144,7 @@ object NetworkModule {
                 .followRedirects(true)
                 .followSslRedirects(true),
         )
+    }
 
     /**
      * Provides a lightweight client for quick metadata requests
@@ -124,17 +155,21 @@ object NetworkModule {
     @MetadataClient
     fun provideMetadataClient(
         @ApplicationContext context: Context,
-    ): OkHttpClient =
-        AppProxyManager.buildLive(
+    ): OkHttpClient {
+        val connectionPool = ConnectionPool(2, 1, TimeUnit.MINUTES)
+        registerConnectionPool(connectionPool)
+        return AppProxyManager.buildLive(
             OkHttpClient
                 .Builder()
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-                .connectionPool(ConnectionPool(2, 1, TimeUnit.MINUTES))
+                .dns(AddressFamilyDns())
+                .connectionPool(connectionPool)
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
                 .writeTimeout(10, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(true),
         )
+    }
 }
 
 /**

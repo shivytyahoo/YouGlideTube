@@ -17,6 +17,10 @@ data class SabrStreamInfo(
     val durationMs: Long,
     val poToken: String = "",
     val visitorId: String = "",
+    // The video-bound content token minted from a genuine page session, when the caller has
+    // one. It travels with the session so the SABR request and any reload can prefer it over
+    // the pre-existing token; null means the session was minted the old way.
+    val genuineToken: String? = null,
     val ustreamerConfig: ByteArray = ByteArray(0),
     val audioMimeType: String = "",
     val videoMimeType: String = "",
@@ -55,12 +59,15 @@ object SabrUrlResolver {
      * @param injectedPoToken the GVS/streaming PoToken (base64) to send in StreamerContext.po_token.
      *   Preferred over any `pot` query param on the URL (which is the non-SABR mechanism).
      * @param injectedVisitorData the session-bound visitorData, must match the one used to mint the token.
+     * @param genuinePoToken the same video-bound token when it was minted from a genuine page
+     *   session; carried on the session so the request prefers it.
      */
     fun resolve(
         playerResponse: PlayerResponse,
         preferredCodec: String? = null,
         injectedPoToken: String? = null,
         injectedVisitorData: String? = null,
+        genuinePoToken: String? = null,
     ): SabrStreamInfo? {
         val streamingData = playerResponse.streamingData ?: return null
         val sabrUrl = streamingData.serverAbrStreamingUrl
@@ -135,6 +142,7 @@ object SabrUrlResolver {
             durationMs = durationMs,
             poToken = poToken,
             visitorId = visitorId,
+            genuineToken = genuinePoToken?.takeIf { it.isNotEmpty() },
             ustreamerConfig = ustreamerConfig,
             audioMimeType = selectedAudio.mimeType,
             videoMimeType = selectedVideo.mimeType,
@@ -149,6 +157,7 @@ object SabrUrlResolver {
         preferredCodec: String? = null,
         injectedPoToken: String? = null,
         injectedVisitorData: String? = null,
+        genuinePoToken: String? = null,
     ): SabrStreamInfo? {
         val streamingData = playerResponse.streamingData ?: return null
         val sabrUrl = streamingData.serverAbrStreamingUrl ?: return null
@@ -193,6 +202,7 @@ object SabrUrlResolver {
             durationMs = durationMs,
             poToken = poToken,
             visitorId = visitorId,
+            genuineToken = genuinePoToken?.takeIf { it.isNotEmpty() },
             ustreamerConfig = ustreamerConfig,
             audioMimeType = selectedAudio.mimeType,
             videoMimeType = selectedVideo.mimeType,

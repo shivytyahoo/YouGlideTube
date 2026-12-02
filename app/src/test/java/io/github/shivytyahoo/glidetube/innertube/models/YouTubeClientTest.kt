@@ -113,5 +113,48 @@ class YouTubeClientTest {
         assertTrue(vr.clientVersion in vr.userAgent)
     }
 
+    @Test
+    fun frozenWebKeepsFrozenVersionWithoutLiveFetch() {
+        YouTubeClient.liveWebClientVersion = null
+        assertEquals(YouTubeClient.WEB.clientVersion, YouTubeClient.WEB.effectiveClientVersion())
+        assertEquals(YouTubeClient.WEB.clientVersion, contextOf(YouTubeClient.WEB).client.clientVersion)
+    }
+
+    @Test
+    fun frozenWebSendsLiveVersionWhenKnown() {
+        YouTubeClient.liveWebClientVersion = "2.20261130.09.00"
+        try {
+            assertEquals("2.20261130.09.00", YouTubeClient.WEB.effectiveClientVersion())
+            assertEquals("2.20261130.09.00", contextOf(YouTubeClient.WEB).client.clientVersion)
+            // A WEB copy (loginSupported and friends) is still the WEB client.
+            assertEquals("2.20261130.09.00", YouTubeClient.WEB.copy(loginSupported = true).effectiveClientVersion())
+        } finally {
+            YouTubeClient.liveWebClientVersion = null
+        }
+    }
+
+    @Test
+    fun webCopyWithOwnVersionKeepsIt() {
+        YouTubeClient.liveWebClientVersion = "2.20261130.09.00"
+        try {
+            val copy = YouTubeClient.WEB.copy(clientVersion = "2.20250101.00.00")
+            assertEquals("2.20250101.00.00", copy.effectiveClientVersion())
+        } finally {
+            YouTubeClient.liveWebClientVersion = null
+        }
+    }
+
+    @Test
+    fun nonWebClientsIgnoreLiveVersion() {
+        YouTubeClient.liveWebClientVersion = "2.20261130.09.00"
+        try {
+            assertEquals(YouTubeClient.VISIONOS.clientVersion, YouTubeClient.VISIONOS.effectiveClientVersion())
+            assertEquals(YouTubeClient.WEB_REMIX.clientVersion, YouTubeClient.WEB_REMIX.effectiveClientVersion())
+            assertEquals(YouTubeClient.MWEB.clientVersion, YouTubeClient.MWEB.effectiveClientVersion())
+        } finally {
+            YouTubeClient.liveWebClientVersion = null
+        }
+    }
+
     private fun Context.platform() = client.platform
 }

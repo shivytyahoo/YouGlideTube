@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.player.sabr.integration
 
-import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.MediaItem
@@ -11,6 +10,7 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import io.github.shivytyahoo.glidetube.innertube.models.YouTubeClient
+import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.sabr.core.SabrCpn
 import io.github.shivytyahoo.glidetube.player.sabr.core.SabrSessionState
 import io.github.shivytyahoo.glidetube.player.sabr.core.SabrStreamController
@@ -48,6 +48,7 @@ object SabrMediaSourceFactory {
                 this.selectedVideoHeight = info.videoHeight
                 this.playheadPositionMs = startPositionMs
                 this.poToken = info.poToken
+                this.genuinePoToken = info.genuineToken.orEmpty()
                 this.visitorId = info.visitorId
                 this.ustreamerConfig = info.ustreamerConfig
                 this.durationMs = durationMs
@@ -86,12 +87,19 @@ object SabrMediaSourceFactory {
                 )
             }
 
+        // A genuine session is read through the loopback relay; a pre-existing session
+        // reads the buffers directly, exactly as before. A failed bind returns null and
+        // the data sources fall back to the buffers.
+        val localhostRelay =
+            if (!info.genuineToken.isNullOrEmpty()) orchestrator.attachLocalhostRelay() else null
+
         val audioDataSourceFactory =
             SabrExoPlayerDataSource
                 .Factory(
                     orchestrator.audioBuffer,
                     orchestrator.videoBuffer,
                 ).setAudio(true)
+                .setRelay(localhostRelay)
 
         val videoDataSourceFactory =
             SabrExoPlayerDataSource
@@ -99,6 +107,7 @@ object SabrMediaSourceFactory {
                     orchestrator.audioBuffer,
                     orchestrator.videoBuffer,
                 ).setAudio(false)
+                .setRelay(localhostRelay)
 
         val audioUri = Uri.parse("sabr://$videoId/audio")
         val videoUri = Uri.parse("sabr://$videoId/video")

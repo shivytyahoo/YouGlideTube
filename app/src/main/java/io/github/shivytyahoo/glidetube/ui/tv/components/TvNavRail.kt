@@ -45,6 +45,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -56,11 +58,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import dev.chrisbanes.haze.HazeState
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.PlayingWaveform
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.icon
 import io.github.shivytyahoo.glidetube.ui.components.music.common.LocalMusicNowPlayingAnimates
+import io.github.shivytyahoo.glidetube.ui.theme.morpheGlassFill
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_NOTIFICATIONS_ROUTE
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_SETTINGS_ROUTE
 
@@ -84,6 +88,8 @@ fun TvNavRail(
     modifier: Modifier = Modifier,
     nowPlayingTitle: String? = null,
     onOpenNowPlaying: () -> Unit = {},
+    /** The glass blur's state, null with battery saver: the rail stays solid then. */
+    hazeState: HazeState? = null,
 ) {
     val state = rememberWideNavigationRailState()
     var hasFocus by remember { mutableStateOf(false) }
@@ -94,6 +100,17 @@ fun TvNavRail(
     val selectedRequester = remember { FocusRequester() }
     val towardRail = railFocusDirection(LocalLayoutDirection.current)
     val colors = MaterialTheme.colorScheme
+    // The mobile nav pill's glass, thinned the same way: the rail blurs the frozen
+    // background behind it instead of sitting on a solid fill. The blur's source is
+    // the background layers only, so it renders once over static content.
+    val isDark = colors.background.luminance() < 0.5f
+    val glass = colors.surfaceVariant.copy(alpha = if (isDark) 0.22f else 0.45f)
+    val railContainerColor =
+        when {
+            hazeState != null -> Color.Transparent
+            expanded -> colors.surfaceContainer
+            else -> colors.background
+        }
 
     WideNavigationRail(
         modifier =
@@ -109,9 +126,10 @@ fun TvNavRail(
                         if (!redirected) selectedRequester.requestFocus()
                     }
                     onExit = { if (requestedFocusDirection == towardRail) cancelFocusChange() }
-                }.focusGroup(),
+                }.focusGroup()
+                .then(if (hazeState != null) Modifier.morpheGlassFill(glass, RectangleShape, hazeState) else Modifier),
         state = state,
-        colors = WideNavigationRailDefaults.colors(containerColor = if (expanded) colors.surfaceContainer else colors.background),
+        colors = WideNavigationRailDefaults.colors(containerColor = railContainerColor),
         header = { TvRailLogo() },
         arrangement = LastItemAtBottom,
     ) {

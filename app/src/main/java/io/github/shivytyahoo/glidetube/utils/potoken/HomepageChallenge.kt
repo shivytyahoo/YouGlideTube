@@ -9,6 +9,7 @@ import java.util.regex.Pattern
 // Ported from NewTube's PoTokenWebView4 support code (bgutil PR #243 patterns), compiled once.
 private val YTCFG_PATTERN = Pattern.compile("""ytcfg\.set\((\{.+?\})\);""", Pattern.DOTALL)
 private val YT_ATN_PATTERN = Pattern.compile("""window\.ytAtN\(\s*(\{[\s\S]*?\})\s*\)""")
+
 // The flag rides serializedExperimentFlags, where the page escapes '=' as \u003d
 // (issue5/embed.html, 2026-09-28: "html5_generate_content_po_token\u003dtrue").
 private val CONTENT_FLAG_PATTERN =
@@ -29,7 +30,7 @@ class HomepageChallenge(
     /** `html5_generate_content_po_token` in the page: "y", "n", or "?" when the page does not say. */
     val contentFlag: String,
     /** Why [rawChallenge] is null (`no-atn`, `atn-parse`, `no-bgchallenge`, `ytcfg-parse`); null when usable. */
-    val failure: String?
+    val failure: String?,
 )
 
 /**
@@ -70,15 +71,17 @@ fun extractHomepageChallenge(html: String): HomepageChallenge {
         return HomepageChallenge(null, ytcfg, hasEventId, contentFlag, "no-atn")
     }
 
-    val rawChallenge = try {
-        parseLooseJSON(attMatcher.group(1)!!)["R"]
-    } catch (e: Exception) {
-        return HomepageChallenge(null, ytcfg, hasEventId, contentFlag, "atn-parse")
-    }
+    val rawChallenge =
+        try {
+            parseLooseJSON(attMatcher.group(1)!!)["R"]
+        } catch (e: Exception) {
+            return HomepageChallenge(null, ytcfg, hasEventId, contentFlag, "atn-parse")
+        }
 
-    if (rawChallenge == null || !rawChallenge.contains("bgChallenge")
-            || !rawChallenge.contains("program")
-            || !rawChallenge.contains("interpreterUrl")) {
+    if (rawChallenge == null || !rawChallenge.contains("bgChallenge") ||
+        !rawChallenge.contains("program") ||
+        !rawChallenge.contains("interpreterUrl")
+    ) {
         return HomepageChallenge(null, ytcfg, hasEventId, contentFlag, "no-bgchallenge")
     }
 
@@ -86,10 +89,15 @@ fun extractHomepageChallenge(html: String): HomepageChallenge {
 }
 
 /** A 200 answer and the host that finally gave it (after redirects). */
-class PageAnswer(val body: String, val host: String)
+class PageAnswer(
+    val body: String,
+    val host: String,
+)
 
 /** A BotGuard/homepage request answered with something other than 200. */
-class HttpCodeException(val code: Int) : RuntimeException("Invalid response code: $code")
+class HttpCodeException(
+    val code: Int,
+) : RuntimeException("Invalid response code: $code")
 
 /**
  * The outcome of [attemptHomepageChallenge]: the challenge ready for `runBotGuard` and the page's
@@ -98,7 +106,7 @@ class HttpCodeException(val code: Int) : RuntimeException("Invalid response code
 class HomepageAttempt(
     val challengeData: String?,
     val ytcfg: String?,
-    val info: PoTokenChallengeInfo
+    val info: PoTokenChallengeInfo,
 )
 
 /**
@@ -113,7 +121,7 @@ class HomepageAttempt(
  */
 fun attemptHomepageChallenge(
     fetchPage: () -> PageAnswer,
-    descramble: (String) -> String
+    descramble: (String) -> String,
 ): HomepageAttempt {
     val startedMs = System.nanoTime() / 1_000_000
     var pageHost: String? = null
@@ -121,42 +129,156 @@ fun attemptHomepageChallenge(
     var contentFlag = "?"
     var step = "page"
 
-    val failure = try {
-        val page = fetchPage()
-        pageMs = System.nanoTime() / 1_000_000 - startedMs
-        pageHost = page.host
-        step = "parse"
-        val homepage = extractHomepageChallenge(page.body)
-        contentFlag = homepage.contentFlag
-        val rawChallenge = homepage.rawChallenge
+    val failure =
+        try {
+            val page = fetchPage()
+            pageMs = System.nanoTime() / 1_000_000 - startedMs
+            pageHost = page.host
+            step = "parse"
+            val homepage = extractHomepageChallenge(page.body)
+            contentFlag = homepage.contentFlag
+            val rawChallenge = homepage.rawChallenge
 
-        if (rawChallenge != null) {
-            step = "interpreter"
-            val challengeData = descramble(rawChallenge)
+            if (rawChallenge != null) {
+                step = "interpreter"
+                val challengeData = descramble(rawChallenge)
 
-            return HomepageAttempt(
-                challengeData, homepage.ytcfg,
-                PoTokenChallengeInfo(
-                    PoTokenChallengeInfo.HOMEPAGE, homepage.ytcfg != null, homepage.hasEventId,
-                    contentFlag, pageHost, pageMs
+                return HomepageAttempt(
+                    challengeData,
+                    homepage.ytcfg,
+                    PoTokenChallengeInfo(
+                        PoTokenChallengeInfo.HOMEPAGE,
+                        homepage.ytcfg != null,
+                        homepage.hasEventId,
+                        contentFlag,
+                        pageHost,
+                        pageMs,
+                    ),
                 )
-            )
+            }
+
+            homepage.failure ?: "no-challenge"
+        } catch (e: HttpCodeException) {
+            "http-${e.code}"
+        } catch (e: Exception) {
+            "$step-${e.javaClass.simpleName}"
         }
 
-        homepage.failure ?: "no-challenge"
-    } catch (e: HttpCodeException) {
-        "http-${e.code}"
-    } catch (e: Exception) {
-        "$step-${e.javaClass.simpleName}"
-    }
-
     return HomepageAttempt(
-        null, null,
+        null,
+        null,
         PoTokenChallengeInfo(
-            PoTokenChallengeInfo.ATT_GET, contentFlag = contentFlag, pageHost = pageHost,
-            pageMs = pageMs, homepageFailure = failure
-        )
+            PoTokenChallengeInfo.ATT_GET,
+            contentFlag = contentFlag,
+            pageHost = pageHost,
+            pageMs = pageMs,
+            homepageFailure = failure,
+        ),
     )
+}
+
+/**
+ * Extracts a BotGuard challenge from a `/tv_config?action_get_config=true` answer. The endpoint
+ * needs no EVENT_ID and no page: its body carries the same `bgChallenge` object the homepage
+ * embeds in `window.ytAtN` (program, interpreterUrl, interpreterHash, globalName,
+ * clientExperimentsStateBlob). Returns the `bgChallenge` JSON text for
+ * [parseDescrambledChallengeData], or null when the body has no usable challenge — the shape is
+ * not pinned down, so anything unexpected is a miss, never an exception. Never throws.
+ */
+fun extractTvConfigChallenge(body: String): String? {
+    val raw = findJsonObject(body, "bgChallenge") ?: return null
+    return try {
+        val challenge = Json.parseToJsonElement(raw).jsonObject
+        val program =
+            challenge["program"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+        val interpreterUrl =
+            challenge["interpreterUrl"]
+                ?.jsonObject
+                ?.get("privateDoNotAccessOrElseTrustedResourceUrlWrappedValue")
+                ?.jsonPrimitive
+                ?.contentOrNull
+        val interpreterHash =
+            challenge["interpreterHash"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+        val globalName =
+            challenge["globalName"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+        val experiments =
+            challenge["clientExperimentsStateBlob"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+        if (program.isNullOrEmpty() || interpreterUrl.isNullOrEmpty() ||
+            interpreterHash.isNullOrEmpty() || globalName.isNullOrEmpty() || experiments == null
+        ) {
+            null
+        } else {
+            raw
+        }
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/**
+ * The JSON object under `"[key]":{...}` in [body], found by a balanced-brace scan so a nested
+ * object is returned whole. Null when the key is absent or the braces never balance.
+ */
+fun findJsonObject(
+    body: String,
+    key: String,
+): String? {
+    val marker = "\"$key\""
+    var searchFrom = 0
+    while (true) {
+        val keyAt = body.indexOf(marker, searchFrom)
+        if (keyAt < 0) return null
+        var i = keyAt + marker.length
+        while (i < body.length && body[i].isWhitespace()) i++
+        if (i < body.length && body[i] == ':') {
+            i++
+            while (i < body.length && body[i].isWhitespace()) i++
+            if (i < body.length && body[i] == '{') {
+                val start = i
+                var depth = 0
+                var inString = false
+                var escaped = false
+                while (i < body.length) {
+                    val c = body[i]
+                    if (inString) {
+                        if (escaped) {
+                            escaped = false
+                        } else if (c == '\\') {
+                            escaped = true
+                        } else if (c == '"') {
+                            inString = false
+                        }
+                    } else {
+                        when (c) {
+                            '"' -> {
+                                inString = true
+                            }
+
+                            '{' -> {
+                                depth++
+                            }
+
+                            '}' -> {
+                                depth--
+                                if (depth == 0) return body.substring(start, i + 1)
+                            }
+                        }
+                    }
+                    i++
+                }
+                return null
+            }
+        }
+        searchFrom = keyAt + marker.length
+    }
 }
 
 private fun contentPoTokenFlag(html: String): String {
@@ -190,21 +312,21 @@ class PoTokenChallengeInfo(
     val pageHost: String? = null,
     val pageMs: Long = -1,
     val homepageFailure: String? = null,
-    val ttlSecs: Long = -1
+    val ttlSecs: Long = -1,
 ) {
-    fun toLogFields(): String = buildString {
-        append(" challenge=").append(challenge)
-        append(" ytcfg=").append(if (ytcfg) "y" else "n")
-        append(" eventId=").append(if (eventId) "y" else "n")
-        append(" contentFlag=").append(contentFlag)
-        pageHost?.let { append(" pageHost=").append(it) }
-        if (pageMs >= 0) append(" pageMs=").append(pageMs)
-        homepageFailure?.let { append(" homepageFail=").append(it) }
-        if (ttlSecs >= 0) append(" ttl=").append(ttlSecs)
-    }
+    fun toLogFields(): String =
+        buildString {
+            append(" challenge=").append(challenge)
+            append(" ytcfg=").append(if (ytcfg) "y" else "n")
+            append(" eventId=").append(if (eventId) "y" else "n")
+            append(" contentFlag=").append(contentFlag)
+            pageHost?.let { append(" pageHost=").append(it) }
+            if (pageMs >= 0) append(" pageMs=").append(pageMs)
+            homepageFailure?.let { append(" homepageFail=").append(it) }
+            if (ttlSecs >= 0) append(" ttl=").append(ttlSecs)
+        }
 
-    fun withTtl(ttlSecs: Long) =
-        PoTokenChallengeInfo(challenge, ytcfg, eventId, contentFlag, pageHost, pageMs, homepageFailure, ttlSecs)
+    fun withTtl(ttlSecs: Long) = PoTokenChallengeInfo(challenge, ytcfg, eventId, contentFlag, pageHost, pageMs, homepageFailure, ttlSecs)
 
     companion object {
         const val HOMEPAGE = "homepage"

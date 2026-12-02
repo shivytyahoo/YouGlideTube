@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.ui.screens.shorts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -137,6 +140,15 @@ fun ShortsScreen(
 
     LaunchedEffect(source) { viewModel.load(source) }
 
+    // TV focus: the pager and the comments sheet each own a requester, so opening the
+    // sheet moves focus into it and closing hands it back to the pager.
+    val pagerFocusRequester = remember { FocusRequester() }
+    val commentsSheetFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(showCommentsSheet, enableDpadPaging) {
+        if (!enableDpadPaging) return@LaunchedEffect
+        if (showCommentsSheet) commentsSheetFocusRequester.requestFocus() else pagerFocusRequester.requestFocus()
+    }
+
     // Release the pool on the way out — unless a later Shorts screen has claimed it in the meantime.
     // An external /shorts/ link arriving while the Shorts tab is open pushes a second destination,
     // and the outgoing screen's dispose runs after the incoming one has already prepared its players.
@@ -201,7 +213,8 @@ fun ShortsScreen(
                 // TV has no swipe: with D-pad paging, up/down move between
                 // shorts and consume the key before focus search can steal it
                 // for the reel's own buttons. Left/right still reach the actions.
-                val pagerFocusRequester = remember { FocusRequester() }
+                // While a sheet is open the keys are not the pager's to take: the
+                // sheet owns up/down, so the video cannot scroll away from it.
                 LaunchedEffect(enableDpadPaging) {
                     if (enableDpadPaging) pagerFocusRequester.requestFocus()
                 }
@@ -217,6 +230,7 @@ fun ShortsScreen(
                                         .focusable()
                                         .onKeyEvent { event ->
                                             if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                                            if (screenSheetOpen) return@onKeyEvent false
                                             val target =
                                                 when (event.key) {
                                                     Key.DirectionUp -> pagerState.currentPage - 1
@@ -279,39 +293,57 @@ fun ShortsScreen(
 
         if (showCommentsSheet) {
             DisposableEffect(Unit) { onDispose { sheetInsets.release() } }
-            GlideCommentsBottomSheet(
-                comments = visibleComments,
-                isLoading = isLoadingComments,
-                selectedFilter = commentSortFilter,
-                totalText = commentTotalText,
-                timedOnly = commentsTimedOnly,
-                onTimedChange = { commentsTimedOnly = it },
-                onFilterChanged = { filter ->
-                    commentSortFilter = filter
-                    videoCommentSortFor(commentSortOptions, filter)?.let { sort ->
-                        uiState.shorts
-                            .getOrNull(uiState.currentIndex)
-                            ?.id
-                            ?.let { videoId -> viewModel.selectCommentSort(videoId, sort) }
-                    }
-                },
-                onLoadReplies = { viewModel.loadCommentReplies(it) },
-                canPostComment = canPostComment,
-                onPostComment = viewModel::postComment,
-                onToggleLike = viewModel::toggleCommentLike,
-                onToggleDislike = viewModel::toggleCommentDislike,
-                onPostReply = { comment, text, onResult -> viewModel.postCommentReply(comment, text, onResult) },
-                onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
-                onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
-                onAuthorClick = { authorChannelRef ->
-                    showCommentsSheet = false
-                    onChannelClick(authorChannelRef)
-                },
-                expandedHeight = sheetExpandedHeight,
-                onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
-                dismissOnOutsideTap = true,
-                onDismiss = { showCommentsSheet = false },
-            )
+            // TV: the sheet is a non-modal overlay, so without a trap focus stays on
+            // the pager and up/down pages the video instead of reaching the comments.
+            // The trap mirrors TvSidePanelSurface: focus enters the sheet's first row
+            // and no D-pad direction leaves it while it is open.
+            Box(
+                modifier =
+                    Modifier.fillMaxSize().then(
+                        if (enableDpadPaging) {
+                            Modifier
+                                .focusRequester(commentsSheetFocusRequester)
+                                .focusGroup()
+                                .focusProperties { onExit = { cancelFocusChange() } }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                GlideCommentsBottomSheet(
+                    comments = visibleComments,
+                    isLoading = isLoadingComments,
+                    selectedFilter = commentSortFilter,
+                    totalText = commentTotalText,
+                    timedOnly = commentsTimedOnly,
+                    onTimedChange = { commentsTimedOnly = it },
+                    onFilterChanged = { filter ->
+                        commentSortFilter = filter
+                        videoCommentSortFor(commentSortOptions, filter)?.let { sort ->
+                            uiState.shorts
+                                .getOrNull(uiState.currentIndex)
+                                ?.id
+                                ?.let { videoId -> viewModel.selectCommentSort(videoId, sort) }
+                        }
+                    },
+                    onLoadReplies = { viewModel.loadCommentReplies(it) },
+                    canPostComment = canPostComment,
+                    onPostComment = viewModel::postComment,
+                    onToggleLike = viewModel::toggleCommentLike,
+                    onToggleDislike = viewModel::toggleCommentDislike,
+                    onPostReply = { comment, text, onResult -> viewModel.postCommentReply(comment, text, onResult) },
+                    onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
+                    onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
+                    onAuthorClick = { authorChannelRef ->
+                        showCommentsSheet = false
+                        onChannelClick(authorChannelRef)
+                    },
+                    expandedHeight = sheetExpandedHeight,
+                    onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
+                    dismissOnOutsideTap = true,
+                    onDismiss = { showCommentsSheet = false },
+                )
+            }
         }
 
         if (showDescriptionSheet && uiState.shorts.isNotEmpty()) {

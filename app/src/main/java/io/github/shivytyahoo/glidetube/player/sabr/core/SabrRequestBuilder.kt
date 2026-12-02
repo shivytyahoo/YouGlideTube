@@ -55,9 +55,16 @@ object SabrRequestBuilder {
                     "prefAudio=${state.selectedAudioItag}/${state.selectedAudioLmt} " +
                     "prefVideo=${state.selectedVideoItag}/${state.selectedVideoLmt} " +
                     "track='${state.audioTrackId}' enabledTracks=${state.enabledTrackTypes} " +
+                    "genuineToken=${state.genuinePoToken.isNotEmpty()} " +
                     "playhead=${playheadMs}ms buffered=${buffered.size} sticky=$effectiveResolution",
             )
         }
+
+        // A genuine page-minted token goes in StreamerContext.po_token as raw bytes, exactly
+        // where the pre-existing token goes; it only wins when the session has one, so a
+        // session minted the old way sends exactly what it sent before.
+        val poTokenBytes =
+            state.genuinePoTokenBytes().takeIf { it.isNotEmpty() } ?: state.poTokenBytes()
 
         val request =
             VideoPlaybackAbrRequest(
@@ -90,7 +97,7 @@ object SabrRequestBuilder {
                                 osName = state.osName,
                                 osVersion = state.osVersion,
                             ),
-                        poToken = state.poTokenBytes(),
+                        poToken = poTokenBytes,
                         playbackCookie = state.playbackCookie,
                         sabrContexts = state.activeSabrContexts(),
                         unsentSabrContextTypes = state.unsentSabrContextTypes(),

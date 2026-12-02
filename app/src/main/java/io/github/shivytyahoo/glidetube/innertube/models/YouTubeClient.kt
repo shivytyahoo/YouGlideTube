@@ -70,7 +70,7 @@ data class YouTubeClient(
         client =
             Context.Client(
                 clientName = clientName,
-                clientVersion = clientVersion,
+                clientVersion = effectiveClientVersion(),
                 osName = osName,
                 osVersion = osVersion,
                 deviceMake = deviceMake,
@@ -100,7 +100,28 @@ data class YouTubeClient(
             ),
     )
 
+    /**
+     * The client version actually sent on the wire for this client. A WEB client still carrying
+     * the frozen [WEB] constant sends the live version fetched from the main site instead, once
+     * one is known — a frozen version is one more stale fingerprint. Every other client, and a
+     * WEB copy already carrying its own fetched version, sends exactly what it was built with.
+     */
+    fun effectiveClientVersion(): String =
+        if (clientName == WEB.clientName && clientVersion == WEB.clientVersion) {
+            liveWebClientVersion ?: clientVersion
+        } else {
+            clientVersion
+        }
+
     companion object {
+        /**
+         * The live WEB client version fetched from the main site's sw.js_data, when one has been
+         * fetched this session; null keeps the frozen [WEB] constant. Set only by the InnerTube
+         * refresh, read on every request through [effectiveClientVersion].
+         */
+        @Volatile
+        var liveWebClientVersion: String? = null
+
         const val USER_AGENT_WEB = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
         const val USER_AGENT_MWEB =

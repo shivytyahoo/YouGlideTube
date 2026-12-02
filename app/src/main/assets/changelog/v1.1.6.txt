@@ -3,3 +3,8 @@ DATE: 2026-12-01
 • 💬 Comment activity notifications: when someone replies to or likes your comment — on a video, or on a channel's community post — you now get a notification, and the comment is in the inbox; tapping it opens the video's comments or the post's comments, on the comment itself. Off by default — turn it on in Settings → Notifications → Comment Activity
 • 📺 Comment notifications work on TV too: the Comment Activity switch is in TV Settings, and the inbox is in the TV rail, with the same replies and likes as on the phone
 • ✍️ Writing a comment on TV is one tap now: "Write a comment" above the comments opens a composer typed on the TV's own letter keyboard, instead of scrolling past every comment to reach the box
+• 🤖 Bot wall beaten back: when a video is blocked, the app now mints a genuine token from a real YouTube page in the background and plays it through a local stream session, trying kids videos, then the local session, then TV, and only refreshing the visitor identity as a last resort
+• 🛡️ Attestation hardened: tokens are now required, never skipped, on the clients that demand them, and attached everywhere they are checked; plus a fresh visitor per request, live client versions, consent cookie, and IPv4 preference with an automatic address-family switch when blocked
+• 📺 Shorts comments on TV now take remote focus: liking or replying to a comment in Shorts no longer scrolls the video away
+• 📺 TV video resize is here: fullscreen, fill and zoom are now available on TV, same as on the phone
+• 📺 TV glass theme: the TV background now has the same frosted glass look as mobile

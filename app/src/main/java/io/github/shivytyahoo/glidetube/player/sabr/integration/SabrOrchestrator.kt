@@ -4,8 +4,10 @@ import android.util.Log
 import io.github.shivytyahoo.glidetube.innertube.models.YouTubeClient
 import io.github.shivytyahoo.glidetube.player.sabr.core.SabrEvent
 import io.github.shivytyahoo.glidetube.player.sabr.core.SabrStreamController
+import io.github.shivytyahoo.glidetube.player.sabr.network.SabrLocalhostRelay
 import io.github.shivytyahoo.glidetube.player.sabr.proto.FormatInitializationMetadata
 import io.github.shivytyahoo.glidetube.player.stream.ClientGateTracker
+import io.github.shivytyahoo.glidetube.utils.potoken.GenuineWebTokenMinter
 import io.github.shivytyahoo.glidetube.utils.potoken.WebPoTokenSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -17,6 +19,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class SabrOrchestrator(
     private val controller: SabrStreamController,
@@ -39,6 +42,10 @@ class SabrOrchestrator(
         private const val URL_EXPIRY_MARGIN_MS = 60_000L
         private const val MAX_PLAYER_RESPONSE_RELOADS = 2
         private const val MAX_MIS_START_RESTARTS = 3
+
+        // A genuine re-mint runs a real page load; bound well under the follow-up loop's
+        // patience so a slow page cannot stall the session past recovery.
+        private const val GENUINE_REMINT_TIMEOUT_MS = 30_000L
     }
 
     val audioBuffer = SabrSegmentBuffer()
@@ -71,6 +78,10 @@ class SabrOrchestrator(
     // Whether the byte allow-gate is holding the fetch back; cleared once the lead drains.
     private val byteAllowGate = SabrByteAllowGate()
 
+    // The loopback relay serving this session's media to ExoPlayer, when the session is
+    // genuine; null on a pre-existing session or when the bind failed.
+    private var localhostRelay: SabrLocalhostRelay? = null
+
     @Volatile
     var isRunning = false
         private set
@@ -86,6 +97,22 @@ class SabrOrchestrator(
     var onFormatInitialized: ((FormatInitializationMetadata) -> Unit)? = null
     var onError: ((Int, String, Boolean) -> Unit)? = null
     var onEndOfTrack: (() -> Unit)? = null
+
+    /**
+     * Starts the loopback relay for this session's segment buffers. The media source factory
+     * calls this before building the ExoPlayer data sources, so a genuine session is read
+     * through the relay from the first byte. Null when the bind fails — the data sources then
+     * read the buffers directly and playback is unaffected.
+     */
+    fun attachLocalhostRelay(): SabrLocalhostRelay? {
+        val relay = SabrLocalhostRelay()
+        return if (relay.start(audioBuffer, videoBuffer)) {
+            localhostRelay = relay
+            relay
+        } else {
+            null
+        }
+    }
 
     fun start() {
         if (isRunning) return
@@ -123,6 +150,8 @@ class SabrOrchestrator(
         poTokenRefreshJob?.cancel()
         playerResponseReloadJob?.cancel()
         controller.abort()
+        localhostRelay?.stop()
+        localhostRelay = null
         audioBuffer.signalEndOfStream()
         videoBuffer.signalEndOfStream()
         scope?.cancel()
@@ -250,27 +279,51 @@ class SabrOrchestrator(
         poTokenRefreshJob =
             scope?.async(Dispatchers.IO) {
                 val videoId = controller.sessionState.videoId
-                val fresh =
-                    try {
-                        val visitorData = controller.sessionState.visitorId
-                        if (visitorData.isBlank()) {
-                            null
-                        } else if (urgent) {
-                            WebPoTokenSession.refreshForVisitorData(videoId, visitorData)
+                val visitorData = controller.sessionState.visitorId
+                // A token that expired mid-playback is re-minted and swapped in place: the
+                // session keeps its URL, buffers and playhead, and the very next follow-up
+                // request carries the fresh token — playback never restarts. The genuine
+                // page mint goes first (bounded, so a slow page cannot stall the session);
+                // the pre-existing generator path is the fallback, as before.
+                val (freshPlayerToken, genuine) =
+                    if (visitorData.isBlank()) {
+                        null to false
+                    } else {
+                        val genuineResult =
+                            try {
+                                withTimeoutOrNull(GENUINE_REMINT_TIMEOUT_MS) {
+                                    GenuineWebTokenMinter.mintContentPoToken(videoId, visitorData)
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w(TAG, "Genuine re-mint threw: ${e.message}")
+                                null
+                            }
+                        val genuineToken = genuineResult?.playerRequestPoToken?.takeIf { it.isNotEmpty() }
+                        if (genuineToken != null) {
+                            genuineToken to true
                         } else {
-                            WebPoTokenSession.mintForVisitorData(videoId, visitorData)
+                            val fallback =
+                                try {
+                                    if (urgent) {
+                                        WebPoTokenSession.refreshForVisitorData(videoId, visitorData)
+                                    } else {
+                                        WebPoTokenSession.mintForVisitorData(videoId, visitorData)
+                                    }
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Log.w(TAG, "PoToken refresh threw: ${e.message}")
+                                    null
+                                }
+                            fallback?.playerRequestPoToken?.takeIf { it.isNotEmpty() } to false
                         }
-                    } catch (e: kotlinx.coroutines.CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w(TAG, "PoToken refresh threw: ${e.message}")
-                        null
                     }
-                // videoId-bound content token, same binding the session was created with
-                val streamingToken = fresh?.playerRequestPoToken
-                if (!streamingToken.isNullOrEmpty()) {
-                    controller.sessionState.poToken = streamingToken
-                    Log.w(TAG, "PoToken refreshed for $videoId (urgent=$urgent)")
+                if (!freshPlayerToken.isNullOrEmpty()) {
+                    controller.sessionState.poToken = freshPlayerToken
+                    if (genuine) controller.sessionState.genuinePoToken = freshPlayerToken
+                    Log.w(TAG, "PoToken refreshed for $videoId (urgent=$urgent genuine=$genuine)")
                     PoTokenRefreshResult(success = true, required = urgent)
                 } else if (urgent) {
                     onError?.invoke(-5, "PoToken refresh failed while attestation required", false)
@@ -350,6 +403,7 @@ class SabrOrchestrator(
                     audioTrackId = fresh.audioTrackId,
                     audioXtags = fresh.audioXtags,
                     videoXtags = fresh.videoXtags,
+                    genuinePoToken = fresh.genuineToken.orEmpty(),
                 )
                 Log.w(
                     TAG,

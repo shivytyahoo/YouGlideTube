@@ -3,6 +3,8 @@ package io.github.shivytyahoo.glidetube.innertube
 import android.util.Log
 import io.github.shivytyahoo.glidetube.GlideApplication
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.di.AddressFamilyDns
+import io.github.shivytyahoo.glidetube.di.NetworkModule
 import io.github.shivytyahoo.glidetube.innertube.models.Context
 import io.github.shivytyahoo.glidetube.innertube.models.MediaInfo
 import io.github.shivytyahoo.glidetube.innertube.models.OAuthIdentity
@@ -40,6 +42,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -49,10 +52,20 @@ import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import java.io.IOException
 import java.net.Proxy
+import java.security.SecureRandom
 import java.util.*
 import kotlin.io.encoding.Base64
 
 private const val TAG = "InnerTube"
+
+/** The consent cookie a web request carries so the main site treats it as a consented session. */
+private const val CONSENT_COOKIE = "SOCS=CAE="
+
+/** Length of the random `t` token a VISIONOS player request carries. */
+private const val STREAM_TOKEN_LENGTH = 12
+
+/** How long a fetched live WEB client version is trusted before it is re-fetched. */
+private const val LIVE_WEB_VERSION_TTL_MS = 24L * 60L * 60L * 1000L
 
 /**
  * Provide access to InnerTube endpoints.
@@ -125,6 +138,9 @@ class InnerTube {
 
     var useLoginForBrowse: Boolean = false
 
+    /** When the live WEB client version was last fetched successfully, for its 24h TTL. */
+    private var liveWebClientVersionFetchedAtMs: Long = 0L
+
     private fun sanitizeLocale(value: YouTubeLocale): YouTubeLocale =
         YouTubeLocale(
             gl = sanitizeCountryCode(value.gl),
@@ -149,8 +165,19 @@ class InnerTube {
     private fun sanitizeLanguageCode(value: String): String = normalizeYouTubeHostLanguage(value)
 
     @OptIn(ExperimentalSerializationApi::class)
-    private fun createClient() =
-        HttpClient(OkHttp) {
+    private fun createClient(): HttpClient {
+        // The engine's pool is registered for eviction when the address family flips: a pooled
+        // connection keeps its resolved address, so without eviction the next request would reuse
+        // the old family's socket. Re-created with the client on proxy/cache changes; a stale
+        // pool in the registry is harmless — evictAll on it is a no-op.
+        val connectionPool =
+            ConnectionPool(
+                15, // Increased from 10 - more connections available
+                5, // keepAliveDuration
+                java.util.concurrent.TimeUnit.MINUTES,
+            )
+        NetworkModule.registerConnectionPool(connectionPool)
+        return HttpClient(OkHttp) {
             expectSuccess = true
 
             install(ContentNegotiation) {
@@ -172,13 +199,10 @@ class InnerTube {
             engine {
                 config {
                     // Aggressive connection pool for faster connection reuse
-                    connectionPool(
-                        okhttp3.ConnectionPool(
-                            15, // Increased from 10 - more connections available
-                            5, // keepAliveDuration
-                            java.util.concurrent.TimeUnit.MINUTES,
-                        ),
-                    )
+                    connectionPool(connectionPool)
+
+                    // IPv4-first resolution; the flip drops it process-wide after a wall.
+                    dns(AddressFamilyDns())
 
                     // Faster timeout configurations - fail fast, retry smart
                     connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
@@ -239,6 +263,7 @@ class InnerTube {
                 header("Cache-Control", "no-cache")
             }
         }
+    }
 
     /**
      * Simple retry wrapper for transient IO errors (socket aborts, timeouts).
@@ -279,6 +304,7 @@ class InnerTube {
         setLogin: Boolean = false,
         apiUrl: String? = null,
         includeVisitorHeader: Boolean = true,
+        visitorDataOverride: String? = null,
     ) {
         val useMainSite = apiUrl != null && apiUrl != YouTubeClient.API_URL_YOUTUBE_MUSIC
         val origin = if (useMainSite) YouTubeClient.ORIGIN_YOUTUBE else YouTubeClient.ORIGIN_YOUTUBE_MUSIC
@@ -289,10 +315,10 @@ class InnerTube {
         headers {
             append("X-Goog-Api-Format-Version", "1")
             append("X-YouTube-Client-Name", client.clientId)
-            append("X-YouTube-Client-Version", client.clientVersion)
+            append("X-YouTube-Client-Version", client.effectiveClientVersion())
             append("X-Origin", origin)
             append("Referer", referer)
-            if (includeVisitorHeader) visitorData?.let { append("X-Goog-Visitor-Id", it) }
+            if (includeVisitorHeader) (visitorDataOverride ?: visitorData)?.let { append("X-Goog-Visitor-Id", it) }
             if (setLogin && client.loginSupported) {
                 cookie?.let { cookie ->
                     append("cookie", cookie)
@@ -361,7 +387,7 @@ class InnerTube {
             httpClient.post("https://www.youtube.com/youtubei/v1/search") {
                 headers {
                     append("X-YouTube-Client-Name", client.clientId)
-                    append("X-YouTube-Client-Version", client.clientVersion)
+                    append("X-YouTube-Client-Version", client.effectiveClientVersion())
                     if (anonymous) {
                         append(HttpHeaders.Origin, YouTubeClient.ORIGIN_YOUTUBE)
                         append("Referer", YouTubeClient.ORIGIN_YOUTUBE)
@@ -418,9 +444,10 @@ class InnerTube {
             httpClient.post("https://www.youtube.com/youtubei/v1/$path") {
                 headers {
                     append("X-YouTube-Client-Name", client.clientId)
-                    append("X-YouTube-Client-Version", client.clientVersion)
+                    append("X-YouTube-Client-Version", client.effectiveClientVersion())
                     append("X-Origin", YouTubeClient.ORIGIN_YOUTUBE)
                     append("Referer", YouTubeClient.REFERER_YOUTUBE)
+                    append(HttpHeaders.Cookie, CONSENT_COOKIE)
                     requestVisitorData?.let { append("X-Goog-Visitor-Id", it) }
                 }
                 contentType(ContentType.Application.Json)
@@ -549,6 +576,12 @@ class InnerTube {
         )
     }
 
+    /**
+     * @param freshVisitor when true, mint a fresh visitor for this call only: the minted value
+     * rides the header and the context of this request and is never written back to the session
+     * visitor, so the next call still uses the persisted identity. A mint failure falls back to
+     * the session visitor rather than failing the playback.
+     */
     suspend fun player(
         client: YouTubeClient,
         videoId: String,
@@ -557,43 +590,66 @@ class InnerTube {
         poToken: String? = null,
         localeOverride: YouTubeLocale? = null,
         apiUrl: String? = null,
-    ) = withRetry {
-        httpClient
-            .post(apiUrl?.let { "${it}player" } ?: "player") {
-                ytClient(client, setLogin = true, apiUrl = apiUrl)
-                setBody(
-                    PlayerBody(
-                        context =
-                            client.toContext(localeOverride ?: locale, visitorData, dataSyncId).let {
-                                if (client.isEmbedded) {
-                                    it.copy(
-                                        thirdParty =
-                                            Context.ThirdParty(
-                                                embedUrl = "https://www.youtube.com/watch?v=$videoId",
-                                            ),
+        freshVisitor: Boolean = false,
+    ): HttpResponse {
+        if (client.clientName == YouTubeClient.WEB.clientName) {
+            runCatching { ensureLiveWebClientVersion() }
+        }
+        val requestVisitorData =
+            if (freshVisitor) {
+                runCatching { mintVisitorId() }.getOrNull()?.takeIf { it.isNotBlank() } ?: visitorData
+            } else {
+                visitorData
+            }
+        return withRetry {
+            httpClient
+                .post(apiUrl?.let { "${it}player" } ?: "player") {
+                    ytClient(
+                        client,
+                        setLogin = true,
+                        apiUrl = apiUrl,
+                        visitorDataOverride = requestVisitorData.takeIf { freshVisitor },
+                    )
+                    // A fresh random token on every VISIONOS request: this client carries its
+                    // request params on the URL, and a repeated token is one more stable
+                    // fingerprint across extractions.
+                    if (client.clientName == YouTubeClient.VISIONOS.clientName) {
+                        parameter("t", randomStreamToken(STREAM_TOKEN_LENGTH))
+                    }
+                    setBody(
+                        PlayerBody(
+                            context =
+                                client.toContext(localeOverride ?: locale, requestVisitorData, dataSyncId).let {
+                                    if (client.isEmbedded) {
+                                        it.copy(
+                                            thirdParty =
+                                                Context.ThirdParty(
+                                                    embedUrl = "https://www.youtube.com/watch?v=$videoId",
+                                                ),
+                                        )
+                                    } else {
+                                        it
+                                    }
+                                },
+                            videoId = videoId,
+                            playlistId = playlistId,
+                            playbackContext =
+                                if (client.useSignatureTimestamp && signatureTimestamp != null) {
+                                    PlayerBody.PlaybackContext(
+                                        PlayerBody.PlaybackContext.ContentPlaybackContext(
+                                            signatureTimestamp,
+                                        ),
                                     )
                                 } else {
-                                    it
-                                }
-                            },
-                        videoId = videoId,
-                        playlistId = playlistId,
-                        playbackContext =
-                            if (client.useSignatureTimestamp && signatureTimestamp != null) {
-                                PlayerBody.PlaybackContext(
-                                    PlayerBody.PlaybackContext.ContentPlaybackContext(
-                                        signatureTimestamp,
-                                    ),
-                                )
-                            } else {
-                                null
-                            },
-                        serviceIntegrityDimensions = poToken?.let { PlayerBody.ServiceIntegrityDimensions(it) },
-                    ),
-                )
-            }.also { response ->
-                if (Backoff.isBusy(response.status.value)) throw RateLimitedException(response.status.value)
-            }
+                                    null
+                                },
+                            serviceIntegrityDimensions = poToken?.let { PlayerBody.ServiceIntegrityDimensions(it) },
+                        ),
+                    )
+                }.also { response ->
+                    if (Backoff.isBusy(response.status.value)) throw RateLimitedException(response.status.value)
+                }
+        }
     }
 
     /**
@@ -602,6 +658,10 @@ class InnerTube {
      * [client] must be a web-like client served from `www.youtube.com/youtubei/v1` — WEB or MWEB.
      * The Android/iOS clients live on the gapis host with a different header set and do not belong
      * here.
+     *
+     * @param freshVisitor when true, mint a fresh visitor for this call only: the minted value
+     * replaces the passed [visitorData] in the header and the context of this request and is
+     * never written back to the session visitor. A mint failure keeps the passed visitor.
      */
     suspend fun playerWeb(
         videoId: String,
@@ -613,80 +673,95 @@ class InnerTube {
         reloadToken: String? = null,
         client: YouTubeClient = YouTubeClient.WEB,
         withAuth: Boolean = false,
-    ) = withRetry {
-        httpClient
-            .post("https://www.youtube.com/youtubei/v1/player") {
-                headers {
-                    append("X-Goog-Api-Format-Version", "1")
-                    append("X-YouTube-Client-Name", client.clientId)
-                    append("X-YouTube-Client-Version", client.clientVersion)
-                    append("X-Origin", "https://www.youtube.com")
-                    append("Referer", "https://www.youtube.com/")
-                    visitorData?.let { append("X-Goog-Visitor-Id", it) }
-                    if (withAuth) {
-                        // The tracking fetch wants an ACCOUNT-minted blob, not a
-                        // guest-visitor one: the beacon later presents the same
-                        // auth, so the server can attribute the blob to the
-                        // account's history. Kept off the SABR path (default)
-                        // so working streams never change shape.
-                        cookie?.let { cookieValue ->
-                            append("cookie", cookieValue)
-                            val sapisid =
-                                cookieMap["SAPISID"]
-                                    ?: cookieMap["__Secure-3PSAPISID"]
-                                    ?: cookieMap["__Secure-1PSAPISID"]
-                            if (sapisid != null) {
-                                val currentTime = System.currentTimeMillis() / 1000
-                                val sapisidHash = sha1("$currentTime $sapisid https://www.youtube.com")
-                                append("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
+        freshVisitor: Boolean = false,
+    ): HttpResponse {
+        if (client.clientName == YouTubeClient.WEB.clientName) {
+            runCatching { ensureLiveWebClientVersion() }
+        }
+        val requestVisitorData =
+            if (freshVisitor) {
+                runCatching { mintVisitorId() }.getOrNull()?.takeIf { it.isNotBlank() } ?: visitorData
+            } else {
+                visitorData
+            }
+        return withRetry {
+            httpClient
+                .post("https://www.youtube.com/youtubei/v1/player") {
+                    headers {
+                        append("X-Goog-Api-Format-Version", "1")
+                        append("X-YouTube-Client-Name", client.clientId)
+                        append("X-YouTube-Client-Version", client.effectiveClientVersion())
+                        append("X-Origin", "https://www.youtube.com")
+                        append("Referer", "https://www.youtube.com/")
+                        requestVisitorData?.let { append("X-Goog-Visitor-Id", it) }
+                        if (withAuth) {
+                            // The tracking fetch wants an ACCOUNT-minted blob, not a
+                            // guest-visitor one: the beacon later presents the same
+                            // auth, so the server can attribute the blob to the
+                            // account's history. Kept off the SABR path (default)
+                            // so working streams never change shape.
+                            cookie?.let { cookieValue ->
+                                append("cookie", "$cookieValue; $CONSENT_COOKIE")
+                                val sapisid =
+                                    cookieMap["SAPISID"]
+                                        ?: cookieMap["__Secure-3PSAPISID"]
+                                        ?: cookieMap["__Secure-1PSAPISID"]
+                                if (sapisid != null) {
+                                    val currentTime = System.currentTimeMillis() / 1000
+                                    val sapisidHash = sha1("$currentTime $sapisid https://www.youtube.com")
+                                    append("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
+                                }
                             }
-                        }
-                        if (cookie == null) {
-                            oauthAccessToken?.let { token -> append("Authorization", "Bearer $token") }
+                            if (cookie == null) {
+                                oauthAccessToken?.let { token -> append("Authorization", "Bearer $token") }
+                                append("cookie", CONSENT_COOKIE)
+                            }
+                        } else {
+                            append("cookie", CONSENT_COOKIE)
                         }
                     }
+                    contentType(ContentType.Application.Json)
+                    userAgent(client.userAgent)
+                    parameter("prettyPrint", false)
+                    setBody(
+                        PlayerBody(
+                            context = client.toContext(locale, requestVisitorData, null),
+                            videoId = videoId,
+                            playlistId = null,
+                            playbackContext =
+                                if (signatureTimestamp != null || reloadToken != null) {
+                                    PlayerBody.PlaybackContext(
+                                        contentPlaybackContext =
+                                            signatureTimestamp?.let {
+                                                PlayerBody.PlaybackContext.ContentPlaybackContext(
+                                                    signatureTimestamp = it,
+                                                    referer = "https://www.youtube.com/watch?v=$videoId",
+                                                    vis = 0,
+                                                    splay = false,
+                                                    lactMilliseconds = "-1",
+                                                    html5Preference = "HTML5_PREF_WANTS",
+                                                )
+                                            },
+                                        reloadPlaybackContext =
+                                            reloadToken?.let {
+                                                PlayerBody.PlaybackContext.ReloadPlaybackContext(
+                                                    PlayerBody.PlaybackContext.ReloadPlaybackContext.ReloadPlaybackParams(it),
+                                                )
+                                            },
+                                    )
+                                } else {
+                                    null
+                                },
+                            serviceIntegrityDimensions = poToken?.let { PlayerBody.ServiceIntegrityDimensions(it) },
+                            contentCheckOk = true,
+                            racyCheckOk = true,
+                            cpn = cpn,
+                        ),
+                    )
+                }.also { response ->
+                    if (Backoff.isBusy(response.status.value)) throw RateLimitedException(response.status.value)
                 }
-                contentType(ContentType.Application.Json)
-                userAgent(client.userAgent)
-                parameter("prettyPrint", false)
-                setBody(
-                    PlayerBody(
-                        context = client.toContext(locale, visitorData, null),
-                        videoId = videoId,
-                        playlistId = null,
-                        playbackContext =
-                            if (signatureTimestamp != null || reloadToken != null) {
-                                PlayerBody.PlaybackContext(
-                                    contentPlaybackContext =
-                                        signatureTimestamp?.let {
-                                            PlayerBody.PlaybackContext.ContentPlaybackContext(
-                                                signatureTimestamp = it,
-                                                referer = "https://www.youtube.com/watch?v=$videoId",
-                                                vis = 0,
-                                                splay = false,
-                                                lactMilliseconds = "-1",
-                                                html5Preference = "HTML5_PREF_WANTS",
-                                            )
-                                        },
-                                    reloadPlaybackContext =
-                                        reloadToken?.let {
-                                            PlayerBody.PlaybackContext.ReloadPlaybackContext(
-                                                PlayerBody.PlaybackContext.ReloadPlaybackContext.ReloadPlaybackParams(it),
-                                            )
-                                        },
-                                )
-                            } else {
-                                null
-                            },
-                        serviceIntegrityDimensions = poToken?.let { PlayerBody.ServiceIntegrityDimensions(it) },
-                        contentCheckOk = true,
-                        racyCheckOk = true,
-                        cpn = cpn,
-                    ),
-                )
-            }.also { response ->
-                if (Backoff.isBusy(response.status.value)) throw RateLimitedException(response.status.value)
-            }
+        }
     }
 
     suspend fun registerPlayback(
@@ -959,9 +1034,10 @@ class InnerTube {
         headers {
             append("X-Goog-Api-Format-Version", "1")
             append("X-YouTube-Client-Name", client.clientId)
-            append("X-YouTube-Client-Version", client.clientVersion)
+            append("X-YouTube-Client-Version", client.effectiveClientVersion())
             append("X-Origin", "https://www.youtube.com")
             append("Referer", "https://www.youtube.com/")
+            append(HttpHeaders.Cookie, CONSENT_COOKIE)
             visitorData?.let { append("X-Goog-Visitor-Id", it) }
         }
         contentType(ContentType.Application.Json)
@@ -1330,6 +1406,30 @@ class InnerTube {
     }
 
     suspend fun getSwJsData() = httpClient.get("https://music.youtube.com/sw.js_data")
+
+    /** The main site's sw.js_data, which carries the live WEB client version (client id 1). */
+    suspend fun getWebSwJsData() = httpClient.get("https://www.youtube.com/sw.js_data")
+
+    /**
+     * Refreshes the live WEB client version when none is cached or the cached one is older than
+     * ~24h. Lazy and best-effort: a failed fetch or an unparseable payload keeps the frozen
+     * version, so this never fails a playback. Callers run it before a WEB player request.
+     */
+    suspend fun ensureLiveWebClientVersion() {
+        val now = System.currentTimeMillis()
+        if (YouTubeClient.liveWebClientVersion != null &&
+            now - liveWebClientVersionFetchedAtMs < LIVE_WEB_VERSION_TTL_MS
+        ) {
+            return
+        }
+        fetchLiveWebClientVersion()?.let { version ->
+            YouTubeClient.liveWebClientVersion = version
+            liveWebClientVersionFetchedAtMs = now
+        }
+    }
+
+    private suspend fun fetchLiveWebClientVersion(): String? =
+        runCatching { parseLiveWebClientVersion(getWebSwJsData().bodyAsText()) }.getOrNull()
 
     /**
      * Mints a fresh visitorData from POST /youtubei/v1/visitor_id. Unlike the sw.js_data
@@ -2022,4 +2122,52 @@ class InnerTube {
                 videoId_tag = bestAudio?.itag,
             )
         }
+}
+
+private val webClientVersionRegex = Regex("^2\\.\\d{8}\\.\\d{2}\\.\\d{2}$")
+
+/**
+ * The live WEB client version out of a main-site sw.js_data payload, or null when the payload
+ * is not the WEB one. The version row sits at `[0][2][0][0]`, with the client id at index 15
+ * and the version at index 16 — the music host's payload has the same shape but client id 67
+ * and a `1.x` version, so the id anchor is what keeps a wrong host's version out. Any shape
+ * drift falls back to a search of the same entries for a row carrying client id 1.
+ */
+internal fun parseLiveWebClientVersion(swJsDataText: String): String? {
+    val jsonText = swJsDataText.removePrefix(")]}'").trimStart()
+    val root = runCatching { Json.parseToJsonElement(jsonText) }.getOrNull() as? JsonArray ?: return null
+    val entries = (root.getOrNull(0) as? JsonArray)?.getOrNull(2) as? JsonArray ?: return null
+
+    fun versionOf(row: JsonElement): String? {
+        val rowArray = row as? JsonArray ?: return null
+        if (rowArray.getOrNull(15)?.jsonPrimitive?.intOrNull != 1) return null
+        return rowArray
+            .getOrNull(16)
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.takeIf { webClientVersionRegex.matches(it) }
+    }
+
+    fun search(element: JsonElement): String? {
+        versionOf(element)?.let { return it }
+        if (element is JsonArray) {
+            element.forEach { child -> search(child)?.let { return it } }
+        }
+        return null
+    }
+    return entries.firstNotNullOfOrNull { search(it) }
+}
+
+private const val STREAM_TOKEN_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+/**
+ * A random alphanumeric token of [length] characters, for the per-request tokens the player
+ * path stamps on URLs (the VISIONOS `t`).
+ */
+internal fun randomStreamToken(length: Int): String {
+    require(length > 0) { "token length must be positive" }
+    val random = SecureRandom()
+    return buildString(length) {
+        repeat(length) { append(STREAM_TOKEN_ALPHABET[random.nextInt(STREAM_TOKEN_ALPHABET.length)]) }
+    }
 }

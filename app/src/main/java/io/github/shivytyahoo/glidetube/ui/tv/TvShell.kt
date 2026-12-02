@@ -43,6 +43,7 @@ import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import dev.chrisbanes.haze.HazeState
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.ui.TabScrollEventBus
@@ -86,6 +87,8 @@ fun TvShell(
     onExpandMusic: () -> Unit,
     onDismissMusic: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The glass blur's state, null with battery saver: the rail stays solid then. */
+    hazeState: HazeState? = null,
 ) {
     val dimens = LocalTvDimens.current
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -322,6 +325,7 @@ fun TvShell(
             onOtherEntry = { contentFocusRequester.requestFocus().also { taken -> railHoldsFocusForPage = !taken } },
             nowPlayingTitle = activeMusicTrack?.title,
             onOpenNowPlaying = onExpandMusic,
+            hazeState = hazeState,
             modifier =
                 Modifier
                     .align(Alignment.CenterStart)

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
+import io.github.shivytyahoo.glidetube.di.AddressFamily
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.models.AttestationPlatform
 import io.github.shivytyahoo.glidetube.innertube.models.YouTubeClient
@@ -18,6 +19,7 @@ import io.github.shivytyahoo.glidetube.player.sabr.integration.SabrStreamInfo
 import io.github.shivytyahoo.glidetube.player.sabr.integration.SabrUrlResolver
 import io.github.shivytyahoo.glidetube.utils.cipher.CipherDeobfuscator
 import io.github.shivytyahoo.glidetube.utils.cipher.PipePipeNsigDecoder
+import io.github.shivytyahoo.glidetube.utils.potoken.GenuineWebTokenMinter
 import io.github.shivytyahoo.glidetube.utils.potoken.PlayerWallReroll
 import io.github.shivytyahoo.glidetube.utils.potoken.PoTokenResult
 import io.github.shivytyahoo.glidetube.utils.potoken.WebPoTokenSession
@@ -165,7 +167,8 @@ object InnerTubeVideoStreamExtractor {
     // The token-free direct clients. VISIONOS first: it serves direct adaptive URLs with no PO Token
     // and no `n` parameter, so first frame costs neither an attestation nor an nsig decode. GVS
     // honours them for the whole video unless it has walled this visitor, which it does a minute in
-    // on every video (#921); then the ladder goes to TV_TIZEN and the visitor is re-rolled.
+    // on every video (#921); then the ladder goes KIDS → SABR → TV, and the visitor is only
+    // re-rolled after the whole ladder has failed.
     // IOS_PRODUCER second: the Studio iPhone app, plain direct H.264/AAC links to 1080p, whole
     // videos — the fallback when VISIONOS can't play a video, before the ANDROID_VR variants.
     private val FAST_CLIENTS: List<YouTubeClient> =
@@ -278,15 +281,6 @@ object InnerTubeVideoStreamExtractor {
     ): VideoExtractionResult? {
         val sabr = forceSabr || forcedMethod == PlaybackMethod.SABR
         val key = ExtractionKey(videoId, sabr, audioOnly, skipSabrUpgrade, forcedMethod.storedValue)
-        // A walled visitor's cached result hands back the URLs that just 403'd, and the
-        // re-roll the denial report fired races the reload that needs it. Await a fresh
-        // visitor while the fast path is demoted: the generation bump invalidates the
-        // cache below, so the ladder runs again under the new identity. Auto only: a
-        // forced method retries the same client under the new identity inside its own
-        // path instead.
-        if (forcedMethod == PlaybackMethod.AUTO && FAST_CLIENTS.ungated().isEmpty()) {
-            WebPoTokenSession.rerollAfterWallNow(FAST_CLIENTS.first().clientName)
-        }
         // Only the plain calls are cached. A forced-SABR result is a recovery path that
         // must always re-run the ladder, an audio-only result answers a different
         // question, and a low-trust Shorts result was minted under a trust exception the
@@ -376,7 +370,7 @@ object InnerTubeVideoStreamExtractor {
 
             var failureReasons = mutableListOf<String>()
             val walledGeneration = WebPoTokenSession.identityGeneration
-            walkLadder(videoId, audioOnly, failureReasons, allowLowTrust, skipSabrUpgrade, walledGeneration)?.let { return@withContext it }
+            walkLadder(videoId, audioOnly, failureReasons, allowLowTrust, skipSabrUpgrade)?.let { return@withContext it }
 
             // A wall at /player issues no stream URLs, so no 403 ever reaches the re-roll that GVS
             // refusals trigger, and a retry would ask again with the same walled visitor (#1354).
@@ -391,10 +385,29 @@ object InnerTubeVideoStreamExtractor {
                     failureReasons,
                     allowLowTrust,
                     skipSabrUpgrade,
-                    walledGeneration,
                 )?.let { return@withContext it }
             }
             val freshVisitorWalled = reroll == PlayerWallReroll.REROLLED || reroll == PlayerWallReroll.FRESH_VISITOR_WALLED
+
+            // Last network-level remedy when the wall held for a fresh visitor too: the visitor
+            // is no longer the likeliest cause, the network path is. One address-family flip,
+            // then one fast-race retry under it — the rest of the ladder is not re-walked.
+            if (PlayabilityVerdict.everyClientWalled(failureReasons) && AddressFamily.flip()) {
+                Log.w(TAG, "Address family flipped for $videoId — re-running the fast race once")
+                PlayerDiagnostics.logWarning(TAG, "address family flipped for $videoId — fast race retry")
+                val flipFailures = mutableListOf<String>()
+                val flipLive = booleanArrayOf(false)
+                tryFastRace(
+                    videoId,
+                    audioOnly,
+                    FAST_CLIENTS.ungated(),
+                    flipFailures,
+                    allowLowTrust,
+                    skipSabrUpgrade,
+                    flipLive,
+                ).first?.let { return@withContext it }
+                failureReasons += flipFailures
+            }
 
             Log.e(TAG, "All clients failed for $videoId (forceSabr=$forceSabr). Reasons: ${failureReasons.joinToString(" | ")}")
             PlayerDiagnostics.logError(TAG, "ALL clients failed $videoId: ${failureReasons.joinToString(" | ")}")
@@ -407,8 +420,12 @@ object InnerTubeVideoStreamExtractor {
         }
 
     /**
-     * Steps 1 to 5 of the ladder, from the fast token-free clients to the demoted retry. Null when
-     * every step failed, with why in [failureReasons].
+     * The ladder, from the fast token-free clients to the demoted retry, in rank order:
+     * fast race → live → KIDS → SABR → TV → gated → last resort → demoted retry. Null when
+     * every step failed, with why in [failureReasons]. The visitor re-roll is deliberately
+     * not here: it is the last resort in [selectStreams], after the whole ladder has been
+     * walked — re-rolling mid-ladder spent the identity on a visitor the later steps
+     * still needed.
      */
     private suspend fun walkLadder(
         videoId: String,
@@ -416,7 +433,6 @@ object InnerTubeVideoStreamExtractor {
         failureReasons: MutableList<String>,
         allowLowTrust: Boolean = false,
         skipSabrUpgrade: Boolean = false,
-        walledGeneration: Int,
     ): VideoExtractionResult? {
         val liveDetected = booleanArrayOf(false)
         // Warm the streaming engine while the fast-client race runs, so the fallback step
@@ -431,63 +447,27 @@ object InnerTubeVideoStreamExtractor {
         // every single video, which is what "every video stops at a minute" looks like.
         val fastClients = FAST_CLIENTS.ungated()
         if (fastClients.isEmpty()) {
-            Log.w(TAG, "Fast clients demoted for $videoId (gated: ${ClientGateTracker.gatedClients()}) — trying TV_TIZEN")
+            Log.w(
+                TAG,
+                "Fast clients demoted for $videoId (gated: ${ClientGateTracker.gatedClients()}) — falling through to KIDS → SABR → TV",
+            )
             PlayerDiagnostics.logWarning(
                 TAG,
                 "fast path SKIPPED $videoId — gated clients: ${ClientGateTracker.gatedClients().joinToString()}",
             )
-            // The walled visitor's other app clients and token-backed web clients stop at the
-            // same minute; TV_TIZEN is the measured way past it (#921).
-            TizenStreamResolver.resolve(videoId, failureReasons)?.let {
-                Log.w(TAG, "Extraction OK for $videoId via TV_TIZEN (mode=DIRECT/walled)")
-                PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via TV_TIZEN mode=DIRECT/walled")
-                return it
-            }
         } else {
-            // The wall is known the moment the fast race ends: every fast client refused
-            // this visitor. Re-roll NOW and re-race, instead of spending the user's
-            // patience on SABR/Tizen/gated steps that need the same walled visitor — that
-            // tail is why a wall used to end with the user leaving before the end-of-ladder
-            // recovery ever ran (#67). Once per generation, like the ladder-end recovery.
-            var reRaced = false
-            while (true) {
-                // A cold start pays DNS and TLS inside the first request, which can outlast the
-                // per-client timeout; one retry on the warm connection beats falling to the web path.
-                // The first gated client races the fast path instead of waiting behind the SABR
-                // and Tizen steps: whichever answers playable first wins, the loser is cancelled,
-                // and step 3 below retries only the gated clients this race did not already try.
-                val raceGatedFirst = GATED_FALLBACK_CLIENTS.ungated().firstOrNull()
-                racedGatedClient = raceGatedFirst
-                val direct =
-                    if (raceGatedFirst != null) {
-                        raceFirstTwoDirectClients(videoId, fastClients, raceGatedFirst, failureReasons, liveDetected, allowLowTrust)
-                    } else {
-                        tryDirectClients(
-                            videoId,
-                            fastClients,
-                            failureReasons,
-                            liveDetected = liveDetected,
-                            retryTimeoutOnce = true,
-                            allowLowTrust = allowLowTrust,
-                        )
-                    }
-                direct?.let {
-                    val result = if (audioOnly || skipSabrUpgrade) it else maybeUpgradeToSabr(videoId, it, failureReasons)
-                    Log.w(TAG, "Extraction OK for $videoId via ${result.usedClient.clientName} (mode=${resultMode(result)})")
-                    PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via ${result.usedClient.clientName} mode=${resultMode(result)}")
-                    return result
-                }
-                if (!reRaced && PlayabilityVerdict.everyClientWalled(failureReasons) &&
-                    WebPoTokenSession.rerollAfterPlayerWall(walledGeneration) == PlayerWallReroll.REROLLED
-                ) {
-                    reRaced = true
-                    Log.w(TAG, "Fast clients walled for $videoId — re-rolled the visitor, re-racing them")
-                    PlayerDiagnostics.logWarning(TAG, "fast path walled $videoId — re-rolled visitor, re-racing")
-                    failureReasons.clear()
-                    continue
-                }
-                break
-            }
+            val (direct, raced) =
+                tryFastRace(
+                    videoId,
+                    audioOnly,
+                    fastClients,
+                    failureReasons,
+                    allowLowTrust,
+                    skipSabrUpgrade,
+                    liveDetected,
+                )
+            racedGatedClient = raced
+            direct?.let { return it }
         }
 
         if (liveDetected[0]) {
@@ -497,60 +477,41 @@ object InnerTubeVideoStreamExtractor {
             }
         }
 
-        // When the fast clients all refused the video itself (UNPLAYABLE — a content
-        // restriction, not a wall), the video comes from SABR or Tizen and nothing else
-        // in the ladder can serve it sooner. Race them instead of walking SABR first
-        // and Tizen after: a working SABR still wins in ~1s, and a failing SABR no
-        // longer costs its full time before Tizen starts (#69 — 6.5s to first frame).
-        val allUnplayable =
-            !liveDetected[0] && failureReasons.isNotEmpty() && failureReasons.all { "status=UNPLAYABLE" in it }
-        if (allUnplayable) {
-            raceSabrVsTizen(videoId, failureReasons)?.let {
-                if (it.usedClient == YouTubeClient.TV_TIZEN) {
-                    Log.w(TAG, "Extraction OK for $videoId via TV_TIZEN (mode=DIRECT/web-fallback)")
-                    PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via TV_TIZEN mode=DIRECT/web-fallback")
-                    return it
-                }
-                Log.w(TAG, "Extraction OK for $videoId via ${it.usedClient.clientName} (mode=SABR)")
-                PlayerDiagnostics.logWarning(TAG, "extract OK $videoId mode=SABR (durable) via ${it.usedClient.clientName}")
-                return if (liveDetected[0] && !it.isLive) it.copy(isLive = true) else it
-            }
-        } else {
-            // ANDROID_KIDS is a separate app client: when the fast race was bot-walled it can
-            // still serve the video, so try it before the SABR path instead of after. Gated on
-            // the wall, so an unwalled video never pays a direct attempt here.
-            if (PlayabilityVerdict.everyClientWalled(failureReasons)) {
-                tryDirectClients(
-                    videoId,
-                    listOf(YouTubeClient.ANDROID_KIDS),
-                    failureReasons,
-                    liveDetected = liveDetected,
-                    retryTimeoutOnce = true,
-                )?.let {
-                    val result = if (audioOnly || skipSabrUpgrade) it else maybeUpgradeToSabr(videoId, it, failureReasons)
-                    Log.w(TAG, "Extraction OK for $videoId via ANDROID_KIDS (mode=${resultMode(result)})")
-                    PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via ANDROID_KIDS mode=${resultMode(result)}")
-                    return result
-                }
-            }
-            // 2) Durable path: web client + BotGuard PoToken + SABR. Ranked above every remaining
-            // direct client because it is the only other path whose token YouGlideTube can actually mint —
-            // the clients below it are all served unattested and can be cut off mid-playback.
-            trySabrClients(videoId, failureReasons)?.let {
-                Log.w(TAG, "Extraction OK for $videoId via ${it.usedClient.clientName} (mode=SABR)")
-                PlayerDiagnostics.logWarning(TAG, "extract OK $videoId mode=SABR (durable) via ${it.usedClient.clientName}")
-                return if (liveDetected[0] && !it.isLive) it.copy(isLive = true) else it
-            }
-
-            // 2b) Label and kids videos are UNPLAYABLE on the app clients, so once the web clients
-            // fail this is their only source (#1292). The gated clients below stop at a minute and
-            // swap to it mid-playback anyway. Skipped when step 1 already asked it.
-            if (fastClients.isNotEmpty() && !liveDetected[0]) {
-                TizenStreamResolver.resolve(videoId, failureReasons)?.let {
-                    Log.w(TAG, "Extraction OK for $videoId via TV_TIZEN (mode=DIRECT/web-fallback)")
-                    PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via TV_TIZEN mode=DIRECT/web-fallback")
-                    return it
-                }
+        // 2) KIDS → SABR → TV, in that order. ANDROID_KIDS is a separate app client: when the
+        // fast race was bot-walled it can still serve the video, and it is the only app client
+        // that serves kids videos the fast race refused as UNPLAYABLE — so it leads the
+        // fallback instead of waiting behind the web paths. SABR follows with the genuine
+        // content token, the durable attested path; TV_TIZEN closes it as the client measured
+        // to keep serving past the one-minute wall (#921).
+        tryDirectClients(
+            videoId,
+            listOf(YouTubeClient.ANDROID_KIDS),
+            failureReasons,
+            liveDetected = liveDetected,
+            retryTimeoutOnce = true,
+        )?.let {
+            val result = if (audioOnly || skipSabrUpgrade) it else maybeUpgradeToSabr(videoId, it, failureReasons)
+            Log.w(TAG, "Extraction OK for $videoId via ANDROID_KIDS (mode=${resultMode(result)})")
+            PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via ANDROID_KIDS mode=${resultMode(result)}")
+            return result
+        }
+        // Durable path: web client + genuine content PoToken + SABR. Ranked above every
+        // remaining direct client because it is the only other path whose token can actually
+        // be minted — the clients below it are all served unattested and can be cut off
+        // mid-playback.
+        trySabrClients(videoId, failureReasons)?.let {
+            Log.w(TAG, "Extraction OK for $videoId via ${it.usedClient.clientName} (mode=SABR)")
+            PlayerDiagnostics.logWarning(TAG, "extract OK $videoId mode=SABR (durable) via ${it.usedClient.clientName}")
+            return if (liveDetected[0] && !it.isLive) it.copy(isLive = true) else it
+        }
+        // Label and kids videos are UNPLAYABLE on the app clients, so once the web clients
+        // fail this is their only source (#1292). The gated clients below stop at a minute and
+        // swap to it mid-playback anyway.
+        if (!liveDetected[0]) {
+            TizenStreamResolver.resolve(videoId, failureReasons)?.let {
+                Log.w(TAG, "Extraction OK for $videoId via TV_TIZEN (mode=DIRECT/web-fallback)")
+                PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via TV_TIZEN mode=DIRECT/web-fallback")
+                return it
             }
         }
 
@@ -611,6 +572,48 @@ object InnerTubeVideoStreamExtractor {
         }
 
         return null
+    }
+
+    /**
+     * Step 1 of the ladder: the token-free fast clients, racing the first ungated gated
+     * client alongside them. Returns the (possibly SABR-upgraded) result plus the gated
+     * client the race already tried, so step 3 does not fetch it a second time. No visitor
+     * re-roll here: the re-roll is the last resort in [selectStreams], after the whole
+     * ladder has been walked.
+     */
+    private suspend fun tryFastRace(
+        videoId: String,
+        audioOnly: Boolean,
+        fastClients: List<YouTubeClient>,
+        failureReasons: MutableList<String>,
+        allowLowTrust: Boolean,
+        skipSabrUpgrade: Boolean,
+        liveDetected: BooleanArray,
+    ): Pair<VideoExtractionResult?, YouTubeClient?> {
+        // A cold start pays DNS and TLS inside the first request, which can outlast the
+        // per-client timeout; one retry on the warm connection beats falling to the web path.
+        // The first gated client races the fast path instead of waiting behind the SABR
+        // and Tizen steps: whichever answers playable first wins, the loser is cancelled,
+        // and step 3 below retries only the gated clients this race did not already try.
+        val raceGatedFirst = GATED_FALLBACK_CLIENTS.ungated().firstOrNull()
+        val direct =
+            if (raceGatedFirst != null) {
+                raceFirstTwoDirectClients(videoId, fastClients, raceGatedFirst, failureReasons, liveDetected, allowLowTrust)
+            } else {
+                tryDirectClients(
+                    videoId,
+                    fastClients,
+                    failureReasons,
+                    liveDetected = liveDetected,
+                    retryTimeoutOnce = true,
+                    allowLowTrust = allowLowTrust,
+                )
+            }
+        if (direct == null) return null to raceGatedFirst
+        val result = if (audioOnly || skipSabrUpgrade) direct else maybeUpgradeToSabr(videoId, direct, failureReasons)
+        Log.w(TAG, "Extraction OK for $videoId via ${result.usedClient.clientName} (mode=${resultMode(result)})")
+        PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via ${result.usedClient.clientName} mode=${resultMode(result)}")
+        return result to raceGatedFirst
     }
 
     /**
@@ -681,43 +684,6 @@ object InnerTubeVideoStreamExtractor {
             }
         failureReasons += fastFailures
         failureReasons += gatedFailures
-        return winner
-    }
-
-    /**
-     * Races SABR against Tizen for a video the fast clients all refused as UNPLAYABLE.
-     * Both run under their existing timeouts, the first playable result wins, and the
-     * loser is cancelled outright — same shape as [raceFirstTwoDirectClients]. A working
-     * SABR still wins in ~1s; a failing one no longer costs its full time before Tizen
-     * starts, which is what made such videos take ~6s to first frame (#69). Per-branch
-     * failure lists for the same reason as the direct race: the caller's list is not
-     * thread-safe.
-     */
-    private suspend fun raceSabrVsTizen(
-        videoId: String,
-        failureReasons: MutableList<String>,
-    ): VideoExtractionResult? {
-        val sabrFailures = mutableListOf<String>()
-        val tizenFailures = mutableListOf<String>()
-        val winner =
-            coroutineScope {
-                val sabr = async { trySabrClients(videoId, sabrFailures) }
-                val tizen = async { TizenStreamResolver.resolve(videoId, tizenFailures) }
-                var winner: VideoExtractionResult? = null
-                select<Unit> {
-                    sabr.onAwait { winner = it }
-                    tizen.onAwait { winner = it }
-                }
-                if (winner != null) {
-                    if (!sabr.isCompleted) sabr.cancel()
-                    if (!tizen.isCompleted) tizen.cancel()
-                } else {
-                    winner = if (sabr.isCompleted) tizen.await() else sabr.await()
-                }
-                winner
-            }
-        failureReasons += sabrFailures
-        failureReasons += tizenFailures
         return winner
     }
 
@@ -1052,10 +1018,10 @@ object InnerTubeVideoStreamExtractor {
                 if (!mintLogged) {
                     mintLogged = true
                     if (result == null) {
-                        Log.w(TAG, "Direct clients for $videoId running without a PoToken (mint unavailable in time)")
+                        Log.w(TAG, "PoToken mint unavailable for $videoId (no token in time)")
                         PlayerDiagnostics.logWarning(
                             TAG,
-                            "fast-path UNATTESTED $videoId (no PoToken in time) — direct URLs typically 403 ~60s in",
+                            "PoToken unavailable $videoId (no token in time) — token-gated clients are skipped",
                         )
                     } else {
                         PlayerDiagnostics.logWarning(
@@ -1078,7 +1044,19 @@ object InnerTubeVideoStreamExtractor {
                     // it is a claim GVS validates and refuses. Those clients are usable only for as
                     // long as YouTube serves them unattested.
                     val webAttested = client.attestation == AttestationPlatform.WEB
-                    val clientPoToken = if (webAttested) awaitMint()?.playerRequestPoToken else null
+                    // A token-gated client is never tried unattested: a /player without its token
+                    // can still answer OK and hand back URLs GVS then refuses, which reads as a
+                    // wall on a client that was never actually attested.
+                    val mintResult = if (webAttested) awaitMint() else null
+                    if (webAttested && mintResult == null) {
+                        failureReasons.add("${client.clientName}: PoToken unavailable — token-gated client skipped unattested")
+                        PlayerDiagnostics.logWarning(
+                            TAG,
+                            "skip ${client.clientName} v${client.clientVersion}: no PoToken, token-gated client not tried unattested",
+                        )
+                        continue
+                    }
+                    val clientPoToken = mintResult?.playerRequestPoToken
 
                     suspend fun requestPlayer(): Result<PlayerResponse>? =
                         withTimeoutOrNull(PER_CLIENT_TIMEOUT_MS) {
@@ -1093,6 +1071,10 @@ object InnerTubeVideoStreamExtractor {
                                 poToken = clientPoToken,
                                 localeOverride = YouTubeLocale.EXTRACTION,
                                 apiUrl = YouTubeClient.API_URL_YOUTUBE,
+                                // A fresh visitor per call only where no token binds the request
+                                // to the session visitor: a WEB token minted for the session
+                                // visitor plus a fresh visitor is a mismatched pair GVS refuses.
+                                freshVisitor = !webAttested,
                             )
                         }
 
@@ -1123,6 +1105,21 @@ object InnerTubeVideoStreamExtractor {
                         PlayerDiagnostics.logWarning(
                             TAG,
                             "skip ${client.clientName} v${client.clientVersion}: $tag reason=$reason pot=${clientPoToken != null}",
+                        )
+                        continue
+                    }
+
+                    // A /player that answers for another video is a gating symptom, not a playable
+                    // response: its formats belong to a video the user did not ask for.
+                    val returnedVideoId = playerResponse.videoDetails?.videoId
+                    if (returnedVideoId != null && returnedVideoId != videoId) {
+                        failureReasons.add(
+                            "${client.clientName}: swapped videoId — gating suspected (asked $videoId, got $returnedVideoId)",
+                        )
+                        PlayerDiagnostics.logWarning(
+                            TAG,
+                            "skip ${client.clientName} v${client.clientVersion}: swapped videoId — gating suspected " +
+                                "(asked $videoId, got $returnedVideoId)",
                         )
                         continue
                     }
@@ -1203,7 +1200,7 @@ object InnerTubeVideoStreamExtractor {
 
                     val urlPot =
                         if (webAttested) {
-                            withTimeoutOrNull(STREAM_POT_ATTACH_GRACE_MS) { awaitMint() }?.streamingDataPoToken
+                            withTimeoutOrNull(STREAM_POT_ATTACH_GRACE_MS) { awaitMint() }?.streamingDataPoToken?.takeIf { it.isNotBlank() }
                         } else {
                             null
                         }
@@ -1218,13 +1215,21 @@ object InnerTubeVideoStreamExtractor {
                     val webFail = deferWebTracking(videoId, client, mint.readyPlayerToken())
                     mint?.cancel()
 
+                    // The DASH manifest carries the same attestation as the formats: a token-gated
+                    // client's manifest without its streaming token is refused the same way its
+                    // format URLs are. The manifest URL the response carries is a plain query-param
+                    // URL, so the token rides as `?pot=` like on format URLs.
+                    val manifestUrl = playerResponse.streamingData?.dashManifestUrl?.takeIf { it.isNotBlank() }
+                    val attestedManifestUrl =
+                        if (webAttested && urlPot != null) manifestUrl?.withManifestPoToken(urlPot) else manifestUrl
+
                     return@coroutineScope VideoExtractionResult(
                         videoFormats = if (urlPot != null) videoFormats.map { it.withUrlPoToken(urlPot) } else videoFormats,
                         audioFormats = if (urlPot != null) audioFormats.map { it.withUrlPoToken(urlPot) } else audioFormats,
                         playerResponse = playerResponse,
                         usedClient = client,
                         sabrInfo = null,
-                        dashManifestUrl = playerResponse.streamingData?.dashManifestUrl?.takeIf { it.isNotBlank() },
+                        dashManifestUrl = attestedManifestUrl,
                         webTracking = null,
                         webTrackFail = webFail,
                     )
@@ -1299,11 +1304,21 @@ object InnerTubeVideoStreamExtractor {
                 Log.w(TAG, "$label+SABR: no visitorData available")
                 return null
             }
-            val poToken = WebPoTokenSession.mintForVisitorData(videoId, visitorData)
+            // The genuine content token first: minted against a real page session for this
+            // video, it is the token GVS accepts here in practice. The session mint is the
+            // fallback when no genuine token could be produced.
+            val genuineToken = GenuineWebTokenMinter.mintContentPoToken(videoId, visitorData)
+            val poToken =
+                genuineToken ?: WebPoTokenSession.mintForVisitorData(videoId, visitorData)
             if (poToken == null) {
                 failureReasons.add("$label: PoToken unavailable (WebView missing/broken?)")
                 Log.w(TAG, "$label+SABR: PoToken mint returned null (WebView missing/broken?)")
                 return null
+            }
+            if (genuineToken != null) {
+                PlayerDiagnostics.logWarning(TAG, "$label+SABR $videoId: genuine content PoToken minted")
+            } else {
+                PlayerDiagnostics.logWarning(TAG, "$label+SABR $videoId: genuine mint unavailable, session PoToken fallback")
             }
             val sts = withTimeoutOrNull(SIGNATURE_TIMESTAMP_WAIT_MS) { CipherDeobfuscator.ensureSignatureTimestamp() }
 
@@ -1400,6 +1415,7 @@ object InnerTubeVideoStreamExtractor {
                         preferredCodec = preferredCodec,
                         injectedPoToken = poToken.playerRequestPoToken,
                         injectedVisitorData = visitorData,
+                        genuinePoToken = genuineToken?.playerRequestPoToken,
                     )
                 } else {
                     SabrUrlResolver.resolve(
@@ -1407,6 +1423,7 @@ object InnerTubeVideoStreamExtractor {
                         preferredCodec = preferredCodec,
                         injectedPoToken = poToken.playerRequestPoToken,
                         injectedVisitorData = visitorData,
+                        genuinePoToken = genuineToken?.playerRequestPoToken,
                     )
                 }
             if (resolved == null) {
@@ -1503,7 +1520,10 @@ object InnerTubeVideoStreamExtractor {
                 playerResponse = playerResponse,
                 usedClient = client,
                 sabrInfo = sabrInfo,
-                dashManifestUrl = playerResponse.streamingData?.dashManifestUrl?.takeIf { it.isNotBlank() },
+                dashManifestUrl =
+                    playerResponse.streamingData?.dashManifestUrl?.takeIf { it.isNotBlank() }?.let { manifest ->
+                        if (streamingPot != null) manifest.withManifestPoToken(streamingPot) else manifest
+                    },
             )
         } catch (e: CancellationException) {
             throw e
@@ -1536,6 +1556,7 @@ object InnerTubeVideoStreamExtractor {
                                 signatureTimestamp = if (client.useSignatureTimestamp) sts else null,
                                 localeOverride = YouTubeLocale.EXTRACTION,
                                 apiUrl = YouTubeClient.API_URL_YOUTUBE,
+                                freshVisitor = true,
                             ).getOrNull()
                     }
                 if (playerResponse == null) {
@@ -1610,10 +1631,29 @@ object InnerTubeVideoStreamExtractor {
     private suspend fun List<PlayerResponse.StreamingData.Format>.decipherWhilePossible(
         videoId: String,
     ): List<PlayerResponse.StreamingData.Format> {
+        val ciphered = filter { it.url.isNullOrEmpty() }
         val ciphers =
-            filter { it.url.isNullOrEmpty() }
+            ciphered
                 .mapNotNull { format -> SignatureCipher.parse(format.signatureCipher ?: format.cipher)?.let { format to it } }
                 .toMap()
+        // A cipher that is present but unparseable is a parser problem, not an absent one:
+        // name what its fields carried, so the next diagnostics report can tell the two
+        // apart instead of both reading as "0/N formats playable".
+        val unparseable = ciphered.filterNot { it in ciphers }
+        if (unparseable.isNotEmpty()) {
+            val sample = unparseable.first()
+            val fields = SignatureCipher.describe(sample.signatureCipher ?: sample.cipher)
+            Log.w(
+                TAG,
+                "decipher unparseable ${unparseable.size}/${ciphered.size} ciphers for $videoId " +
+                    "(sample itag=${sample.itag} fields=$fields)",
+            )
+            PlayerDiagnostics.logWarning(
+                TAG,
+                "decipher UNPARSEABLE ${unparseable.size}/${ciphered.size} ciphers for $videoId " +
+                    "(sample itag=${sample.itag} fields=$fields)",
+            )
+        }
         val solved = if (ciphers.isEmpty()) emptyMap() else solveSignatures(videoId, ciphers.values.map { it.signature })
         val result =
             mapNotNull { format ->
@@ -1688,10 +1728,22 @@ object InnerTubeVideoStreamExtractor {
      */
     private fun PlayerResponse.StreamingData.Format.withUrlPoToken(pot: String): PlayerResponse.StreamingData.Format {
         val rawUrl = url ?: return this
-        if (POT_PARAM_REGEX.containsMatchIn(rawUrl)) return this
-        val separator = if ("?" in rawUrl) "&" else "?"
-        return copy(url = "$rawUrl${separator}pot=${Uri.encode(pot)}")
+        return copy(url = rawUrl.withPotParam(pot))
     }
+
+    /**
+     * The `pot` query param on a URL that does not already carry one. Shared by format URLs
+     * and DASH manifest URLs: the manifest URL the player response carries is a plain
+     * query-param URL, with no `/pot/` path segment in its shape.
+     */
+    private fun String.withPotParam(pot: String): String {
+        if (POT_PARAM_REGEX.containsMatchIn(this)) return this
+        val separator = if ("?" in this) "&" else "?"
+        return "$this${separator}pot=${Uri.encode(pot)}"
+    }
+
+    /** The DASH manifest's streaming token, riding as `?pot=` like on format URLs. */
+    private fun String.withManifestPoToken(pot: String): String = withPotParam(pot)
 
     private suspend fun PlayerResponse.StreamingData.Format.withPlayableUrl(
         videoId: String,

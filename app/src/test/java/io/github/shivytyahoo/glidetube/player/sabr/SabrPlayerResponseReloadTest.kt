@@ -122,4 +122,50 @@ class SabrPlayerResponseReloadTest {
         assertThat(original.selectedAudioFormatId.xtags).isEqualTo("acont=original:lang=en-US")
         assertThat(original.selectedAudioFormatId.encode()).isNotEqualTo(dubbed.selectedAudioFormatId.encode())
     }
+
+    @Test
+    fun `player response reload carries the genuine token and clears it when the fresh one is not genuine`() {
+        val state =
+            SabrSessionState().apply {
+                poToken = "old-token"
+                genuinePoToken = "old-genuine"
+            }
+
+        state.applyPlayerResponseReload(
+            streamingUrl = "https://fresh.example/videoplayback",
+            ustreamerConfig = ByteArray(0),
+            poToken = "fresh-token",
+            visitorId = "fresh-visitor",
+            cpn = "",
+            audioItag = 140,
+            audioLmt = 1L,
+            videoItag = 137,
+            videoLmt = 2L,
+            audioTrackId = "",
+            audioXtags = "",
+            videoXtags = "",
+            genuinePoToken = "fresh-genuine",
+        )
+
+        assertThat(state.poToken).isEqualTo("fresh-token")
+        assertThat(state.genuinePoToken).isEqualTo("fresh-genuine")
+
+        state.applyPlayerResponseReload(
+            streamingUrl = "https://fresh2.example/videoplayback",
+            ustreamerConfig = ByteArray(0),
+            poToken = "fresh-token-2",
+            visitorId = "fresh-visitor",
+            cpn = "",
+            audioItag = 140,
+            audioLmt = 1L,
+            videoItag = 137,
+            videoLmt = 2L,
+            audioTrackId = "",
+            audioXtags = "",
+            videoXtags = "",
+        )
+
+        assertThat(state.poToken).isEqualTo("fresh-token-2")
+        assertThat(state.genuinePoToken).isEmpty()
+    }
 }

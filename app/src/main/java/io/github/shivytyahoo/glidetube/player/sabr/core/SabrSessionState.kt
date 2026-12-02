@@ -66,6 +66,14 @@ class SabrSessionState {
     var poToken: String = ""
     var visitorId: String = ""
 
+    /**
+     * The video-bound content token minted from a genuine page session, when the session has
+     * one. It is the same token as [poToken] by value; the separate field marks provenance so
+     * the request builder can prefer it and a reload can tell whether the fresh token is still
+     * genuine. Empty on sessions minted by the pre-existing generator path.
+     */
+    var genuinePoToken: String = ""
+
     // Content-playback nonce sent as the GVS `cpn` query param (constant for the session)
     var cpn: String = ""
 
@@ -82,6 +90,12 @@ class SabrSessionState {
     fun poTokenBytes(): ByteArray {
         if (poToken.isEmpty()) return ByteArray(0)
         return SabrBase64.decode(poToken) ?: ByteArray(0)
+    }
+
+    /** The genuine token as raw bytes for StreamerContext.po_token; empty when there is none. */
+    fun genuinePoTokenBytes(): ByteArray {
+        if (genuinePoToken.isEmpty()) return ByteArray(0)
+        return SabrBase64.decode(genuinePoToken) ?: ByteArray(0)
     }
 
     val initSegments = mutableMapOf<Int, ByteArray>()
@@ -185,12 +199,14 @@ class SabrSessionState {
         audioTrackId: String,
         audioXtags: String,
         videoXtags: String,
+        genuinePoToken: String = "",
     ) {
         this.streamingUrl = streamingUrl
         this.ustreamerConfig = ustreamerConfig
         this.poToken = poToken
         this.visitorId = visitorId
         this.cpn = cpn
+        this.genuinePoToken = genuinePoToken
         this.selectedAudioItag = audioItag
         this.selectedAudioLmt = audioLmt
         this.selectedVideoItag = videoItag

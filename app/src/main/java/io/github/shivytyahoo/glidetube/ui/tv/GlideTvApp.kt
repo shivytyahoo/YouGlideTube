@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.tv
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,6 +20,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.rememberNavController
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
@@ -70,6 +74,11 @@ fun GlideTvApp(
     val preferences = remember { PlayerPreferences(context) }
     val animatedBackground by preferences.animatedBackground.collectAsStateWithLifecycle(initialValue = "none")
     val batterySaver by preferences.batterySaverEnabled.collectAsStateWithLifecycle(initialValue = false)
+    // The glass blur's source: the frozen background layers only, never the scrolling
+    // feed — the blur then renders once over static content instead of re-blurring
+    // every scroll frame on weak TV chips. Battery saver: no blur at all, as on mobile.
+    val backgroundHaze = rememberHazeState()
+    val hazeState: HazeState? = if (batterySaver) null else backgroundHaze
     var needsOnboarding by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
         needsOnboarding = !preferences.onboardingDone.first()
@@ -194,16 +203,25 @@ fun GlideTvApp(
                     // show through on every tab. On TV they stay frozen: the circles and
                     // festival layers redraw a full screen every frame while they drift,
                     // which starves the feed of frame budget on weak TV chips. Frozen keeps
-                    // the look — a static mid-drift pose — and costs zero frames.
-                    MorpheCirclesBackground(
-                        modifier = Modifier.fillMaxSize(),
-                        animated = false,
-                    )
-                    FestivalBackgroundLayer(
-                        background = FestivalBackground.byId(animatedBackground),
-                        modifier = Modifier.fillMaxSize(),
-                        animated = false,
-                    )
+                    // the look — a static mid-drift pose — and costs zero frames. They are
+                    // also the glass blur's source, marked here with the rail as a sibling
+                    // — never inside the source, where it would blur itself.
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
+                                .then(if (batterySaver) Modifier else Modifier.hazeSource(backgroundHaze)),
+                    ) {
+                        MorpheCirclesBackground(
+                            modifier = Modifier.fillMaxSize(),
+                            animated = false,
+                        )
+                        FestivalBackgroundLayer(
+                            background = FestivalBackground.byId(animatedBackground),
+                            modifier = Modifier.fillMaxSize(),
+                            animated = false,
+                        )
+                    }
                     if (video == null && musicExpanded && visibleMusicTrack != null) {
                         TvMusicNowPlaying(
                             track = visibleMusicTrack,
@@ -231,6 +249,7 @@ fun GlideTvApp(
                                 musicSessionActive = false
                                 EnhancedMusicPlayerManager.clearCurrentTrack()
                             },
+                            hazeState = hazeState,
                         )
                     } else {
                         TvPlayerScreen(

@@ -37,4 +37,53 @@ class SignatureCipherTest {
         assertThat(SignatureCipher.parse(null)).isNull()
         assertThat(SignatureCipher.parse("")).isNull()
     }
+
+    @Test
+    fun `sig is accepted as the signature key`() {
+        val parsed = SignatureCipher.parse("sig=abc&sp=sig&url=https%3A%2F%2Fhost%2Fp")!!
+
+        assertThat(parsed.signature).isEqualTo("abc")
+        assertThat(parsed.url).isEqualTo("https://host/p")
+        assertThat(parsed.parameter).isEqualTo("sig")
+    }
+
+    @Test
+    fun `s wins over sig when both are present`() {
+        val parsed = SignatureCipher.parse("s=aaa&sig=bbb&url=https%3A%2F%2Fhost%2Fp")!!
+
+        assertThat(parsed.signature).isEqualTo("aaa")
+    }
+
+    @Test
+    fun `a doubly encoded url decodes fully`() {
+        val parsed = SignatureCipher.parse("s=abc&url=https%253A%252F%252Fhost%252Fp")!!
+
+        assertThat(parsed.url).isEqualTo("https://host/p")
+    }
+
+    @Test
+    fun `a doubly encoded signature decodes fully`() {
+        val parsed = SignatureCipher.parse("s=AB%252FC&url=https%3A%2F%2Fhost%2Fp")!!
+
+        assertThat(parsed.signature).isEqualTo("AB/C")
+    }
+
+    @Test
+    fun `a singly encoded value is not decoded twice`() {
+        // %2F decodes to a literal slash once; a second pass would have nothing left to do,
+        // and must not mangle the value.
+        val parsed = SignatureCipher.parse("s=AB%2FC&url=https%3A%2F%2Fhost%2Fp")!!
+
+        assertThat(parsed.signature).isEqualTo("AB/C")
+    }
+
+    @Test
+    fun `describe names the fields present with their lengths`() {
+        assertThat(SignatureCipher.describe("s=abc&sp=sig&url=https%3A%2F%2Fhost%2Fp"))
+            .isEqualTo("s=3,sp=3,url=22")
+        // A cipher with a url but no signature key is present-but-unparseable, not absent.
+        assertThat(SignatureCipher.describe("sp=sig&url=https%3A%2F%2Fhost")).isEqualTo("sp=3,url=18")
+        assertThat(SignatureCipher.describe(null)).isNull()
+        assertThat(SignatureCipher.describe("")).isNull()
+    }
 }
