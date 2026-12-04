@@ -10,8 +10,11 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class HdrBadgeVisibilityTest {
-    // advanceTimeBy skips backgroundScope work, so the holder gets a plain scope on
-    // the test scheduler instead (same pattern as EqualizerRepositoryTest).
+    // The holder gets a plain scope on the test scheduler (same pattern as
+    // EqualizerRepositoryTest). Advancing time resumes the hide coroutine, but the resumed
+    // work is only dispatched onto the test dispatcher, so every advanceTimeBy is followed
+    // by runCurrent() to run it (same call order as AutoplayCountdownControllerTest) —
+    // without that the badge never hides under virtual time.
     private fun TestScope.visibility() = HdrBadgeVisibility(CoroutineScope(StandardTestDispatcher(testScheduler)))
 
     @Test
@@ -22,8 +25,10 @@ class HdrBadgeVisibilityTest {
             runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS - 1)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(1)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -35,6 +40,7 @@ class HdrBadgeVisibilityTest {
             runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR_60)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -44,6 +50,7 @@ class HdrBadgeVisibilityTest {
             val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.NONE, playing = true)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -63,10 +70,12 @@ class HdrBadgeVisibilityTest {
             val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.NONE, playing = true)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -79,6 +88,7 @@ class HdrBadgeVisibilityTest {
             visibility.onBadgeStateChanged(HdrBadgeState.NONE, playing = true)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -89,12 +99,15 @@ class HdrBadgeVisibilityTest {
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             runCurrent()
             advanceTimeBy(HDR_BADGE_VISIBLE_MS - 1)
+            runCurrent()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR_60, playing = true)
             runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR_60)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS - 1)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR_60)
             advanceTimeBy(1)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -106,11 +119,13 @@ class HdrBadgeVisibilityTest {
             visibility.onPlayingChanged(false)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             visibility.onPlayingChanged(true)
             runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
@@ -139,6 +154,7 @@ class HdrBadgeVisibilityTest {
             runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
         }
 
