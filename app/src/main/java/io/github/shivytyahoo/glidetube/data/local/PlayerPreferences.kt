@@ -84,6 +84,7 @@ class PlayerPreferences(
         val SHOW_CONTROLS_WHILE_LOADING = booleanPreferencesKey("show_controls_while_loading")
         val VIDEO_LOOP_ENABLED = booleanPreferencesKey("video_loop_enabled")
         val VIDEO_AMBIENT_MODE_ENABLED = booleanPreferencesKey("video_ambient_mode_enabled")
+        val SHOW_HDR_BADGE = booleanPreferencesKey("show_hdr_badge")
         val PREFERRED_SUBTITLE_LANGUAGE = stringPreferencesKey("preferred_subtitle_language")
         val SUBTITLE_FONT_SIZE = floatPreferencesKey("subtitle_font_size")
         val SUBTITLE_TEXT_COLOR = intPreferencesKey("subtitle_text_color")
@@ -1805,6 +1806,19 @@ class PlayerPreferences(
     suspend fun setVideoAmbientModeEnabled(enabled: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
             preferences[Keys.VIDEO_AMBIENT_MODE_ENABLED] = enabled
+        }
+    }
+
+    // HDR badge: shown briefly when an HDR video starts playing, default on
+    val showHdrBadge: Flow<Boolean> =
+        context.playerPreferencesDataStore.data
+            .map { preferences ->
+                preferences[Keys.SHOW_HDR_BADGE] ?: true
+            }
+
+    suspend fun setShowHdrBadge(enabled: Boolean) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.SHOW_HDR_BADGE] = enabled
         }
     }
 

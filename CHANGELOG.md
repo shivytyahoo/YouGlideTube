@@ -17,6 +17,8 @@
 - HDR badge: HDR videos now show a small "HDR" badge in the top-left corner of the video — "HDR • 60fps" when the video is also 60fps — on phone and TV, only when the screen supports HDR
 - TV resize fixed for real: the resize button is fully visible in the controls row, stays focused when you navigate to it, and each press actually changes the picture — Fit, Zoom to fill and 2x zoom
 - 4K on TV stays smooth now: if the TV's decoder can't keep up at 2160p, the player steps down to a smooth quality instead of stuttering at 4K
+- HDR badge shows briefly now: it appears for a few seconds when an HDR video starts, then disappears — and you can turn it off in Settings → Appearance → Player appearance → Show HDR badge
+- Channel pages on TV scroll fully now: the Videos and Playlists tabs can be scrolled all the way down with the remote, so every video and playlist below Latest/Popular is reachable
 
 ## 1.1.5 — 2026-11-28
 

@@ -37,6 +37,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -186,6 +188,10 @@ internal fun ChannelContent(
     // under the header and the header folds away while focus is in the content.
     val dpad = LocalDpadNavigation.current
     var contentHasFocus by remember { mutableStateOf(false) }
+    // The filter bar's Down target: the tab content below it. The bar is laid over the pager,
+    // so Down from its controls is routed here explicitly instead of relying on the geometric
+    // search, which finds nothing below the bar.
+    val contentFocus = remember { FocusRequester() }
     val headerFoldSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     if (dpad) {
         LaunchedEffect(contentHasFocus, collapsingHeaderHeightPx) {
@@ -274,7 +280,10 @@ internal fun ChannelContent(
                     .fillMaxSize()
                     .then(
                         if (dpad) {
-                            Modifier.padding(top = visibleHeaderHeightDp).onFocusChanged { contentHasFocus = it.hasFocus }
+                            Modifier
+                                .padding(top = visibleHeaderHeightDp)
+                                .focusRequester(contentFocus)
+                                .onFocusChanged { contentHasFocus = it.hasFocus }
                         } else {
                             Modifier
                         },
@@ -467,6 +476,7 @@ internal fun ChannelContent(
                         onFilterSelected = { group, option -> onFilterSelected(settledTab.kind, group, option) },
                         onSearchToggle = onSearchToggle,
                         onSearchQueryChange = onSearchQueryChange,
+                        contentFocus = contentFocus,
                     )
                 }
             }

@@ -131,6 +131,13 @@ internal object PlayerAppearanceIndex {
             R.string.player_settings_ambient_mode_subtitle,
             R.string.settings_section_video_player,
         )
+    val showHdrBadge =
+        entry(
+            "show_hdr_badge",
+            R.string.player_appearance_show_hdr_badge,
+            R.string.player_appearance_show_hdr_badge_subtitle,
+            R.string.settings_section_video_player,
+        )
     val groupedQuality =
         entry(
             "grouped_quality",
@@ -298,6 +305,7 @@ internal object PlayerAppearanceIndex {
             queueSwipeRight,
             adaptiveSize,
             ambientMode,
+            showHdrBadge,
             groupedQuality,
             gestureOverlay,
             shortsUi,

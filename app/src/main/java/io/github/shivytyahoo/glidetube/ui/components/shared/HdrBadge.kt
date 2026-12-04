@@ -11,9 +11,11 @@ import io.github.shivytyahoo.glidetube.player.state.displaySupportsHdr
 
 /**
  * The HDR badge for the watch player: a small pill in the video's top-left corner, shown only
- * while an HDR track is playing on a display that can actually show HDR. It is a plain
- * [MediaTextBadge] with no click handling and no focus, so it never blocks the controls above it
- * or steals D-pad focus on TV.
+ * while an HDR track is playing on a display that can actually show HDR — and only briefly, for
+ * a few seconds after the HDR video starts or switches to HDR. The state layer owns that timing
+ * and the Show HDR badge setting, so by the time [state] reaches here it is already the badge
+ * to render. It is a plain [MediaTextBadge] with no click handling and no focus, so it never
+ * blocks the controls above it or steals D-pad focus on TV.
  */
 @Composable
 fun HdrBadge(

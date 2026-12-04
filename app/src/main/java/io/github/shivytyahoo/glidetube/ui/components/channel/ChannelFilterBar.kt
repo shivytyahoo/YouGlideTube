@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -40,6 +41,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelFilterGrou
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDropdownFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadDownTo
 
 /**
  * A tab's filter bar. YouTube ships two controls here and they are not interchangeable: a sort menu
@@ -57,11 +59,17 @@ internal fun ChannelFilterBar(
     onFilterSelected: (groupIndex: Int, optionIndex: Int) -> Unit,
     onSearchToggle: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
+    /** The tab content below the bar, for routing Down from the bar's controls on a D-pad. */
+    contentFocus: FocusRequester,
 ) {
+    // The bar is laid over the pager's scrolling content, so on a D-pad Down from its
+    // controls is routed into that content explicitly — the same overlay geometry
+    // MusicHeroTopBar already bridges with dpadDownTo.
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .dpadDownTo(contentFocus)
                 .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

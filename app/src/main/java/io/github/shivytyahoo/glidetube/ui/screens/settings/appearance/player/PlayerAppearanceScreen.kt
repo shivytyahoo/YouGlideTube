@@ -72,6 +72,7 @@ internal fun PlayerAppearanceScreen(
     val sleepTimerButton by viewModel.sleepTimerButton.collectAsStateWithLifecycle()
     val adaptiveSize by viewModel.adaptivePlayerSize.collectAsStateWithLifecycle()
     val ambientMode by viewModel.ambientMode.collectAsStateWithLifecycle()
+    val showHdrBadge by viewModel.showHdrBadge.collectAsStateWithLifecycle()
     val groupedQuality by viewModel.groupedQualitySelector.collectAsStateWithLifecycle()
     val gestureOverlay by viewModel.gestureOverlay.collectAsStateWithLifecycle()
     val shortsUi by viewModel.shortsUiMode.collectAsStateWithLifecycle()
@@ -200,6 +201,7 @@ internal fun PlayerAppearanceScreen(
         group(key = "player_appearance.video", header = R.string.settings_section_video_player) {
             switch(PlayerAppearanceIndex.adaptiveSize, adaptiveSize, viewModel::setAdaptivePlayerSize)
             switch(PlayerAppearanceIndex.ambientMode, ambientMode, viewModel::setAmbientMode)
+            switch(PlayerAppearanceIndex.showHdrBadge, showHdrBadge, viewModel::setShowHdrBadge)
             switch(PlayerAppearanceIndex.groupedQuality, groupedQuality, viewModel::setGroupedQualitySelector)
             nav(PlayerAppearanceIndex.gestureOverlay, value = gestureLabel, onClick = { sheet = PreviewSheet.GESTURE })
         }

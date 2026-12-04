@@ -57,6 +57,7 @@ import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.player.shorts.ShortsPlayerPool
 import io.github.shivytyahoo.glidetube.player.toDisplayAspectRatioOrNull
+import io.github.shivytyahoo.glidetube.ui.components.shared.HdrBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSeekBar
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.ambient.VideoAmbientBackground
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.ambient.rememberAmbientFrame
@@ -115,6 +116,7 @@ internal fun ShortsReelPage(
     // In Picture-in-Picture the window is a thumbnail: every overlay drawn at its authored size
     // would bury the reel it is meant to annotate, so the page renders the video and nothing else.
     val isInPip by GlobalPlayerState.isInPipMode.collectAsState()
+    val hdrBadgeState by playerPool.hdrBadgeState.collectAsState()
     val controlsVisible = !isInPip && (!style.controlsOnDemand || sessionState.showOnDemandControls)
     val sheetOpen = screenSheetOpen
     val chromeAlpha =
@@ -234,6 +236,21 @@ internal fun ShortsReelPage(
         }
 
         AndroidView(factory = { playerView }, modifier = Modifier.fillMaxSize())
+
+        // The HDR badge in the reel's top-left corner, briefly, for an HDR Short on an
+        // HDR-capable display. Same behaviour as the watch player; the pool owns the timing
+        // and the toggle, so this only renders what it is told to. Hidden in PiP with the
+        // rest of the chrome.
+        if (isActive && !isInPip) {
+            HdrBadge(
+                state = hdrBadgeState,
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 12.dp, top = 12.dp),
+            )
+        }
 
         ShortsReelPoster(
             visible = !pageState.hasStartedPlaying && !pageState.isBuffering,

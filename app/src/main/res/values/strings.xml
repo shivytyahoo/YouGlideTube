@@ -572,6 +572,8 @@
     <!-- HDR badge on the watch player, shown only for an HDR track on an HDR-capable display -->
     <string name="hdr_badge">HDR</string>
     <string name="hdr_badge_60fps">HDR • 60fps</string>
+    <string name="player_appearance_show_hdr_badge">Show HDR badge</string>
+    <string name="player_appearance_show_hdr_badge_subtitle">Briefly show the HDR badge when an HDR video starts playing</string>
     <string name="filter_subtitles">Subtitles</string>
     <string name="date_any">Any time</string>
     <string name="date_last_hour">Last hour</string>

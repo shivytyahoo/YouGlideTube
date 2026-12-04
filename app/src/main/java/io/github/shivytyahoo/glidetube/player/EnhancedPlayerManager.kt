@@ -71,6 +71,7 @@ import io.github.shivytyahoo.glidetube.player.service.BackgroundServiceManager
 import io.github.shivytyahoo.glidetube.player.sponsorblock.SponsorBlockHandler
 import io.github.shivytyahoo.glidetube.player.state.EnhancedPlayerState
 import io.github.shivytyahoo.glidetube.player.state.HdrBadgeState
+import io.github.shivytyahoo.glidetube.player.state.HdrBadgeVisibility
 import io.github.shivytyahoo.glidetube.player.state.PlaybackCompletion
 import io.github.shivytyahoo.glidetube.player.state.QualityOption
 import io.github.shivytyahoo.glidetube.player.state.SubtitleLoadFailure
@@ -262,6 +263,12 @@ class EnhancedPlayerManager private constructor() {
     // Coroutine scope
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val buildScope = PlayerBuildScope(scope)
+
+    /**
+     * Owns the HDR badge's brief on-screen life: it shows for a few seconds when an HDR track
+     * starts playing, then hides on its own. Its shown state is mirrored into [playerState] below.
+     */
+    private val hdrBadgeVisibility = HdrBadgeVisibility(scope)
 
     private val autoplayCountdownController =
         AutoplayCountdownController(
@@ -936,6 +943,16 @@ class EnhancedPlayerManager private constructor() {
                 sponsorBlockHandler?.setEnabled(isEnabled)
             }
         }
+        built.launch {
+            prefs.showHdrBadge.collect { isEnabled ->
+                hdrBadgeVisibility.setEnabled(isEnabled)
+            }
+        }
+        built.launch {
+            hdrBadgeVisibility.shownBadge.collect { shown ->
+                _playerState.value = _playerState.value.copy(hdrBadgeState = shown)
+            }
+        }
         sponsorBlockHandler?.let { handler ->
             built.launch {
                 handler.muteEvent.collect { muted -> if (muted) player?.mute() else player?.unmute() }
@@ -1007,8 +1024,8 @@ class EnhancedPlayerManager private constructor() {
                         _playerState.value =
                             _playerState.value.copy(
                                 effectiveQuality = VideoCodecUtils.qualityClass(videoSize.width, videoSize.height),
-                                hdrBadgeState = HdrBadgeState.fromFormat(player?.videoFormat),
                             )
+                        refreshHdrBadgeState()
                     }
                 }
 
@@ -1138,6 +1155,7 @@ class EnhancedPlayerManager private constructor() {
                             isBuffering = if (isPlaying) false else _playerState.value.isBuffering,
                         )
                     if (isPlaying) abandonedSkips.onPlaybackStarted()
+                    hdrBadgeVisibility.onPlayingChanged(isPlaying)
                     autoNextLog("onIsPlayingChanged isPlaying=$isPlaying")
                 }
 
@@ -1168,11 +1186,14 @@ class EnhancedPlayerManager private constructor() {
      * Re-reads the badge off the selected video track's resolved format. Called on track changes —
      * the quality switch and the next video both re-select tracks — and on the first decoded size,
      * which is when the format is certainly selected. No polling: the player only calls these
-     * listeners when something actually changed.
+     * listeners when something actually changed. The badge itself shows only briefly: an HDR
+     * track re-shows it for a few seconds, an SDR one hides it at once.
      */
     private fun refreshHdrBadgeState() {
-        _playerState.value =
-            _playerState.value.copy(hdrBadgeState = HdrBadgeState.fromFormat(player?.videoFormat))
+        hdrBadgeVisibility.onBadgeStateChanged(
+            HdrBadgeState.fromFormat(player?.videoFormat),
+            player?.isPlaying == true,
+        )
     }
 
     private fun startPlaybackTracker() {
@@ -1481,6 +1502,10 @@ class EnhancedPlayerManager private constructor() {
         pendingInitialLiveEdgeSeek = false
 
         player?.stop()
+
+        // The previous video's badge must not linger into the next one: its hide timer is
+        // cancelled and the badge clears until the new video's own HDR track is known.
+        hdrBadgeVisibility.onVideoChanged()
 
         _playerState.value =
             _playerState.value.copy(

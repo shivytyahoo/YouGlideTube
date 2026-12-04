@@ -9,7 +9,7 @@ data class EnhancedPlayerState(
     val hasEnded: Boolean = false,
     val currentQuality: Int = 0,
     val effectiveQuality: Int = 0,
-    /** The HDR badge for the video track the player is actually decoding, if it is an HDR track. */
+    /** The HDR badge for the video track the player is actually decoding, while it is showing. */
     val hdrBadgeState: HdrBadgeState = HdrBadgeState.NONE,
     val currentQualityKey: String? = null,
     val currentAudioTrack: Int = 0,

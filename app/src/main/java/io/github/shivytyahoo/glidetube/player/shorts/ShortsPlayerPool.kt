@@ -9,6 +9,8 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
@@ -41,6 +43,8 @@ import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
 import io.github.shivytyahoo.glidetube.player.factory.LoadControlFactory
 import io.github.shivytyahoo.glidetube.player.resolver.MediaSourceBuilder
+import io.github.shivytyahoo.glidetube.player.state.HdrBadgeState
+import io.github.shivytyahoo.glidetube.player.state.HdrBadgeVisibility
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -159,6 +163,22 @@ class ShortsPlayerPool private constructor() {
     private val _currentVideo = MutableStateFlow<ShortVideo?>(null)
     val currentVideo: StateFlow<ShortVideo?> = _currentVideo.asStateFlow()
 
+    // Lives with the pool singleton, like the manager's scope: release() only clears the badge,
+    // so a later Shorts session can show one again without rebuilding the holder.
+    private val hdrBadgeScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /**
+     * The HDR badge for the active Short: it shows briefly when an HDR Short starts playing,
+     * then hides on its own. The pool never had a badge signal of its own, so this reads the
+     * active player's selected video track the same way the watch player does.
+     */
+    private val hdrBadgeVisibility = HdrBadgeVisibility(hdrBadgeScope)
+
+    /** The badge to render for the active Short, or [HdrBadgeState.NONE] while hidden. */
+    val hdrBadgeState: StateFlow<HdrBadgeState> get() = hdrBadgeVisibility.shownBadge
+
+    private var hdrBadgeVideoId: String? = null
+
     fun setCurrentVideo(video: ShortVideo?) {
         _currentVideo.value = video
     }
@@ -206,6 +226,9 @@ class ShortsPlayerPool private constructor() {
                 setBasePlaybackSpeed(speed)
             },
         )
+        poolScope?.launch {
+            preferences.showHdrBadge.collect { hdrBadgeVisibility.setEnabled(it) }
+        }
 
         val effects = EntryPointAccessors.fromApplication(appContext, AudioEffectsEntryPoint::class.java)
         val equalizerSpec = effects.equalizerRepository().processingSpec
@@ -342,20 +365,22 @@ class ShortsPlayerPool private constructor() {
                 .setEnableDecoderFallback(true)
                 .experimentalSetEnableMediaCodecVideoRendererPrewarming(true)
 
-        return ExoPlayer
-            .Builder(context, renderersFactory)
-            .setTrackSelector(trackSelector)
-            .setAudioAttributes(
-                AudioAttributes
-                    .Builder()
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                    .setUsage(C.USAGE_MEDIA)
-                    .build(),
-                false,
-            ).setHandleAudioBecomingNoisy(true)
-            .setLoadControl(loadControl)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory!!))
-            .build()
+        val player =
+            ExoPlayer
+                .Builder(context, renderersFactory)
+                .setTrackSelector(trackSelector)
+                .setAudioAttributes(
+                    AudioAttributes
+                        .Builder()
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                        .setUsage(C.USAGE_MEDIA)
+                        .build(),
+                    false,
+                ).setHandleAudioBecomingNoisy(true)
+                .setLoadControl(loadControl)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory!!))
+                .build()
+        return player
             .apply {
                 repeatMode = Player.REPEAT_MODE_ONE
                 playWhenReady = false
@@ -382,9 +407,34 @@ class ShortsPlayerPool private constructor() {
                         override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                             ShortsStartupTrace.onState(_currentVideoId.value, "ERROR ${error.errorCodeName}: ${error.message}")
                         }
+
+                        override fun onTracksChanged(tracks: Tracks) {
+                            refreshShortsHdrBadge(player)
+                        }
+
+                        override fun onVideoSizeChanged(videoSize: VideoSize) {
+                            refreshShortsHdrBadge(player)
+                        }
+
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            if (player === findActivePlayer()) hdrBadgeVisibility.onPlayingChanged(isPlaying)
+                        }
                     },
                 )
             }
+    }
+
+    /**
+     * Re-reads the badge off the active Short's selected video track, the same way the watch
+     * player does. A preloaded neighbour reporting its own tracks is ignored: only the player
+     * on screen may show a badge.
+     */
+    private fun refreshShortsHdrBadge(changedPlayer: ExoPlayer) {
+        if (changedPlayer !== findActivePlayer()) return
+        hdrBadgeVisibility.onBadgeStateChanged(
+            HdrBadgeState.fromFormat(changedPlayer.videoFormat),
+            changedPlayer.isPlaying,
+        )
     }
 
     // PLAYER ACCESS
@@ -555,6 +605,13 @@ class ShortsPlayerPool private constructor() {
         players[activeSlot]?.let { active ->
             mediaSession?.takeIf { it.player !== active }?.setPlayer(active)
         }
+        // A new Short starts with no badge; the settled player's own track reports decide
+        // whether one shows, briefly, once it is playing.
+        if (hdrBadgeVideoId != videoId) {
+            hdrBadgeVideoId = videoId
+            hdrBadgeVisibility.onVideoChanged()
+        }
+        findActivePlayer()?.let { refreshShortsHdrBadge(it) }
     }
 
     fun releaseUnusedPlayers(currentIndex: Int) {
@@ -762,6 +819,7 @@ class ShortsPlayerPool private constructor() {
     fun release() {
         Log.d(TAG, "Releasing player pool")
         preferenceObservers.stop()
+        hdrBadgeVisibility.onVideoChanged()
         poolScope?.cancel()
         poolScope = null
         cachedDataSourceFactory = null
@@ -787,6 +845,7 @@ class ShortsPlayerPool private constructor() {
         isInitialized = false
         activeIndex = -1
         activeVideoId = null
+        hdrBadgeVideoId = null
         _currentVideoId.value = null
         _currentVideo.value = null
         bumpOwnership()
