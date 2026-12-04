@@ -83,6 +83,10 @@ internal fun VideoInfoContent(
 
     val downloadedVideoIds by viewModel.downloadedVideoIds.collectAsStateWithLifecycle()
     val isVideoDownloaded = remember(downloadedVideoIds, video.id) { downloadedVideoIds.contains(video.id) }
+    // The AI chip under the title reads the same page the description sheet shows: the load is
+    // deduped by video id, so the sheet host asking again costs nothing.
+    val descriptionPage by viewModel.descriptionState.collectAsStateWithLifecycle()
+    LaunchedEffect(video.id) { viewModel.loadDescription(video.id) }
     // The Save button reads the save sheet's own live membership: the sheet's
     // toggles update it at once, so the button flips the moment a save lands
     // instead of waiting for a reload. The old one-shot flow ran once per
@@ -225,6 +229,7 @@ internal fun VideoInfoContent(
             Toast.makeText(context, context.getString(R.string.link_with_timestamp_copied), Toast.LENGTH_SHORT).show()
         },
         onDescriptionClick = { screenState.open(PlayerSheet.Description) },
+        hasAiDisclosure = descriptionPage?.aiDisclosure != null,
     )
 
     if (uiState.isLiveChatAvailable) {

@@ -55,6 +55,8 @@ fun GlideReplyItem(
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit = { _, _ -> },
     tint: MediaArtworkTint? = null,
+    onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onVoteUnavailable: (() -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
     val navigator = LocalMediaNavigator.current
@@ -148,10 +150,17 @@ fun GlideReplyItem(
                 onToggleDislike = { onToggleDislike(reply) },
                 onReplyClick =
                     if (reply.replyParams != null) {
-                        { showReplyComposer = true }
+                        {
+                            if (onReplyWithKeyboard != null) {
+                                onReplyWithKeyboard(reply)
+                            } else {
+                                showReplyComposer = true
+                            }
+                        }
                     } else {
                         null
                     },
+                onVoteUnavailable = onVoteUnavailable,
                 onEditClick =
                     if (reply.isOwn && reply.editParams != null) {
                         { showEditComposer = true }

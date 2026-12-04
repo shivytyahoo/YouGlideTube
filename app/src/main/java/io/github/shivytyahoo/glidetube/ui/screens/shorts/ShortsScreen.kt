@@ -1,17 +1,9 @@
 package io.github.shivytyahoo.glidetube.ui.screens.shorts
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.pager.VerticalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -31,13 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -54,7 +39,6 @@ import io.github.shivytyahoo.glidetube.ui.OnTabReselected
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.LocalMediaNavigator
 import io.github.shivytyahoo.glidetube.ui.components.shared.CommentSortFilter
-import io.github.shivytyahoo.glidetube.ui.components.shared.GlideCommentsBottomSheet
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDescriptionBottomSheet
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
@@ -63,21 +47,19 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.rememberVideoShareAc
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoCommentSortFor
 import io.github.shivytyahoo.glidetube.ui.components.shorts.SHORTS_SHEET_HEIGHT_FRACTION
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsDownloadDialog
-import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsReelActions
-import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsReelPage
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsSettingsSheet
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsSettingsSheetState
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsTopBar
 import io.github.shivytyahoo.glidetube.ui.components.shorts.rememberShortsReelSettings
 import io.github.shivytyahoo.glidetube.ui.components.shorts.rememberShortsSheetInsetState
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrim
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSheetFocusTrap
 import io.github.shivytyahoo.glidetube.ui.utils.rememberIsOnWifi
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 private val SnackbarBottomPadding = 80.dp
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShortsScreen(
     source: ShortsQueueSource,
@@ -107,6 +89,16 @@ fun ShortsScreen(
         snackbarMessage?.let { message ->
             snackbarHostState.showSnackbar(message = message, duration = SnackbarDuration.Short)
             viewModel.clearSnackbar()
+        }
+    }
+    val voteUnavailable by viewModel.voteUnavailable.collectAsState()
+    LaunchedEffect(voteUnavailable) {
+        voteUnavailable?.let {
+            snackbarHostState.showSnackbar(
+                message = context.getString(R.string.shorts_sign_in_to_vote),
+                duration = SnackbarDuration.Short,
+            )
+            viewModel.clearVoteUnavailable()
         }
     }
 
@@ -140,13 +132,14 @@ fun ShortsScreen(
 
     LaunchedEffect(source) { viewModel.load(source) }
 
-    // TV focus: the pager and the comments sheet each own a requester, so opening the
-    // sheet moves focus into it and closing hands it back to the pager.
+    // TV focus: the pager owns a requester, and closing any sheet hands focus back
+    // to it; the sheets themselves trap focus while open (side panel or trap below).
     val pagerFocusRequester = remember { FocusRequester() }
-    val commentsSheetFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(showCommentsSheet, enableDpadPaging) {
+    val railFocusRequester = remember { FocusRequester() }
+    var railHasFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(showCommentsSheet, showDescriptionSheet, settingsSheet.isOpen, enableDpadPaging) {
         if (!enableDpadPaging) return@LaunchedEffect
-        if (showCommentsSheet) commentsSheetFocusRequester.requestFocus() else pagerFocusRequester.requestFocus()
+        if (!showCommentsSheet && !showDescriptionSheet && !settingsSheet.isOpen) pagerFocusRequester.requestFocus()
     }
 
     // Release the pool on the way out — unless a later Shorts screen has claimed it in the meantime.
@@ -172,7 +165,10 @@ fun ShortsScreen(
                 .background(PlayerScrim),
     ) {
         val canShrinkReel = maxHeight > maxWidth
-        val sheetExpandedHeight = (maxHeight * SHORTS_SHEET_HEIGHT_FRACTION).takeIf { canShrinkReel }
+        // A TV is always landscape, so gating on orientation left the sheet with no
+        // bounded height and its weighted list collapsed; on TV the height is fixed
+        // regardless of orientation.
+        val sheetExpandedHeight = (maxHeight * SHORTS_SHEET_HEIGHT_FRACTION).takeIf { canShrinkReel || enableDpadPaging }
         val sheetExpandedHeightPx = with(density) { (sheetExpandedHeight ?: 0.dp).toPx() }
         SideEffect {
             sheetInsets.containerHeightPx = constraints.maxHeight.toFloat()
@@ -194,191 +190,116 @@ fun ShortsScreen(
             }
 
             uiState.shorts.isNotEmpty() -> {
-                val pagerState = rememberPagerState(initialPage = uiState.currentIndex, pageCount = { uiState.shorts.size })
-                ShortsPipActionEffect(pagerState = pagerState, isInPip = isInPip)
-
-                LaunchedEffect(pagerState.currentPage) { viewModel.updateCurrentIndex(pagerState.currentPage) }
-                LaunchedEffect(pagerState.settledPage) {
-                    if (settingsSheet.isOpen && settingsSheet.targetIndex != pagerState.settledPage) settingsSheet.close()
-                }
-
-                ShortsPagerPlaybackEffects(
-                    pagerState = pagerState,
+                ShortsPager(
                     shorts = uiState.shorts,
-                    targetHeight = shortsTargetHeight,
+                    currentIndex = uiState.currentIndex,
+                    isLoadingMore = uiState.isLoadingMore,
+                    isInPip = isInPip,
+                    shortsTargetHeight = shortsTargetHeight,
                     playerPreferences = playerPreferences,
                     viewModel = viewModel,
-                )
-
-                // TV has no swipe: with D-pad paging, up/down move between
-                // shorts and consume the key before focus search can steal it
-                // for the reel's own buttons. Left/right still reach the actions.
-                // While a sheet is open the keys are not the pager's to take: the
-                // sheet owns up/down, so the video cannot scroll away from it.
-                LaunchedEffect(enableDpadPaging) {
-                    if (enableDpadPaging) pagerFocusRequester.requestFocus()
-                }
-                VerticalPager(
-                    state = pagerState,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .then(
-                                if (enableDpadPaging) {
-                                    Modifier
-                                        .focusRequester(pagerFocusRequester)
-                                        .focusable()
-                                        .onKeyEvent { event ->
-                                            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                                            if (screenSheetOpen) return@onKeyEvent false
-                                            val target =
-                                                when (event.key) {
-                                                    Key.DirectionUp -> pagerState.currentPage - 1
-                                                    Key.DirectionDown -> pagerState.currentPage + 1
-                                                    else -> return@onKeyEvent false
-                                                }
-                                            if (target !in 0 until pagerState.pageCount) return@onKeyEvent false
-                                            scope.launch { pagerState.animateScrollToPage(target) }
-                                            true
-                                        }
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    beyondViewportPageCount = 1,
-                    key = { uiState.shorts[it].id },
-                ) { page ->
-                    val short = uiState.shorts[page]
-                    ShortsReelPage(
-                        short = short,
-                        isActive = page == pagerState.currentPage,
-                        pageIndex = page,
-                        viewModel = viewModel,
-                        settings = reelSettings,
-                        sheetInsets = sheetInsets,
-                        screenSheetOpen = screenSheetOpen,
-                        bottomNavOverlayPadding = bottomNavOverlayPadding,
-                        actions =
-                            ShortsReelActions(
-                                onChannelClick = { onChannelClick(short.channelId) },
-                                onCommentsClick = {
-                                    viewModel.loadComments(short.id)
-                                    showCommentsSheet = true
-                                },
-                                onDescriptionClick = {
-                                    viewModel.loadShortDescription(short.id)
-                                    showDescriptionSheet = true
-                                },
-                                onShareClick = { shareVideo(short.id, short.title, true) },
-                                onMoreClick = { settingsSheet.open(page, short.id) },
-                                onVideoEnded = {
-                                    scope.launch {
-                                        if (page < pagerState.pageCount - 1) pagerState.animateScrollToPage(page + 1)
-                                    }
-                                },
-                            ),
-                    )
-                }
-
-                if (uiState.isLoadingMore && !isInPip) {
-                    LinearProgressIndicator(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
-
-        if (showCommentsSheet) {
-            DisposableEffect(Unit) { onDispose { sheetInsets.release() } }
-            // TV: the sheet is a non-modal overlay, so without a trap focus stays on
-            // the pager and up/down pages the video instead of reaching the comments.
-            // The trap mirrors TvSidePanelSurface: focus enters the sheet's first row
-            // and no D-pad direction leaves it while it is open.
-            Box(
-                modifier =
-                    Modifier.fillMaxSize().then(
-                        if (enableDpadPaging) {
-                            Modifier
-                                .focusRequester(commentsSheetFocusRequester)
-                                .focusGroup()
-                                .focusProperties { onExit = { cancelFocusChange() } }
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                GlideCommentsBottomSheet(
-                    comments = visibleComments,
-                    isLoading = isLoadingComments,
-                    selectedFilter = commentSortFilter,
-                    totalText = commentTotalText,
-                    timedOnly = commentsTimedOnly,
-                    onTimedChange = { commentsTimedOnly = it },
-                    onFilterChanged = { filter ->
-                        commentSortFilter = filter
-                        videoCommentSortFor(commentSortOptions, filter)?.let { sort ->
-                            uiState.shorts
-                                .getOrNull(uiState.currentIndex)
-                                ?.id
-                                ?.let { videoId -> viewModel.selectCommentSort(videoId, sort) }
-                        }
+                    reelSettings = reelSettings,
+                    settingsSheet = settingsSheet,
+                    sheetInsets = sheetInsets,
+                    screenSheetOpen = screenSheetOpen,
+                    bottomNavOverlayPadding = bottomNavOverlayPadding,
+                    enableDpadPaging = enableDpadPaging,
+                    pagerFocusRequester = pagerFocusRequester,
+                    railFocusRequester = railFocusRequester,
+                    railHasFocus = railHasFocus,
+                    onRailFocusChanged = { railHasFocus = it },
+                    onChannelClick = onChannelClick,
+                    onCommentsClick = { short ->
+                        viewModel.loadComments(short.id)
+                        showCommentsSheet = true
                     },
-                    onLoadReplies = { viewModel.loadCommentReplies(it) },
-                    canPostComment = canPostComment,
-                    onPostComment = viewModel::postComment,
-                    onToggleLike = viewModel::toggleCommentLike,
-                    onToggleDislike = viewModel::toggleCommentDislike,
-                    onPostReply = { comment, text, onResult -> viewModel.postCommentReply(comment, text, onResult) },
-                    onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
-                    onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
-                    onAuthorClick = { authorChannelRef ->
-                        showCommentsSheet = false
-                        onChannelClick(authorChannelRef)
+                    onDescriptionClick = { short ->
+                        viewModel.loadShortDescription(short.id)
+                        showDescriptionSheet = true
                     },
-                    expandedHeight = sheetExpandedHeight,
-                    onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
-                    dismissOnOutsideTap = true,
-                    onDismiss = { showCommentsSheet = false },
+                    onShareClick = { short -> shareVideo(short.id, short.title, true) },
+                    // The pivot panel carries only a continuation token, never the
+                    // reels themselves, so the sound's search page is the destination
+                    // that actually lists videos using it.
+                    onSoundClick = { short -> navigator.openSearch(short.soundTitle) },
                 )
             }
         }
+
+        ShortsCommentsSheets(
+            showCommentsSheet = showCommentsSheet,
+            enableDpadPaging = enableDpadPaging,
+            comments = visibleComments,
+            isLoading = isLoadingComments,
+            selectedFilter = commentSortFilter,
+            totalText = commentTotalText,
+            timedOnly = commentsTimedOnly,
+            onTimedChange = { commentsTimedOnly = it },
+            onFilterChanged = { filter ->
+                commentSortFilter = filter
+                videoCommentSortFor(commentSortOptions, filter)?.let { sort ->
+                    uiState.shorts
+                        .getOrNull(uiState.currentIndex)
+                        ?.id
+                        ?.let { videoId -> viewModel.selectCommentSort(videoId, sort) }
+                }
+            },
+            onLoadReplies = { viewModel.loadCommentReplies(it) },
+            canPostComment = canPostComment,
+            onPostComment = viewModel::postComment,
+            onToggleLike = viewModel::toggleCommentLike,
+            onToggleDislike = viewModel::toggleCommentDislike,
+            onPostReply = { comment, text, onResult -> viewModel.postCommentReply(comment, text, onResult) },
+            onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
+            onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
+            onAuthorClick = { authorChannelRef ->
+                showCommentsSheet = false
+                onChannelClick(authorChannelRef)
+            },
+            onDismiss = { showCommentsSheet = false },
+            sheetInsets = sheetInsets,
+            sheetExpandedHeight = sheetExpandedHeight,
+            sheetExpandedHeightPx = sheetExpandedHeightPx,
+        )
 
         if (showDescriptionSheet && uiState.shorts.isNotEmpty()) {
             DisposableEffect(Unit) { onDispose { sheetInsets.release() } }
             val safeIndex = uiState.currentIndex.coerceIn(0, uiState.shorts.size - 1)
-            GlideDescriptionBottomSheet(
-                video = uiState.shorts[safeIndex].toVideo(),
-                expandedHeight = sheetExpandedHeight,
-                onHashtagClick = navigator::openSearch,
-                onTagClick = navigator::openSearch,
-                onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
-                dismissOnOutsideTap = true,
-                onDismiss = { showDescriptionSheet = false },
-            )
+            TvSheetFocusTrap(enabled = enableDpadPaging, isOpen = true) {
+                GlideDescriptionBottomSheet(
+                    video = uiState.shorts[safeIndex].toVideo(),
+                    descriptionPage = uiState.shorts[safeIndex].descriptionPage,
+                    expandedHeight = sheetExpandedHeight,
+                    onHashtagClick = navigator::openSearch,
+                    onTagClick = navigator::openSearch,
+                    onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
+                    dismissOnOutsideTap = true,
+                    onDismiss = { showDescriptionSheet = false },
+                )
+            }
         }
 
         val settingsShort = settingsSheet.targetId?.let { id -> uiState.shorts.firstOrNull { it.id == id } }
         if (settingsShort != null) {
             DisposableEffect(Unit) { onDispose { sheetInsets.release() } }
-            ShortsSettingsSheet(
-                short = settingsShort,
-                settings = reelSettings,
-                state = settingsSheet,
-                playerPool = ShortsPlayerPool.getInstance(),
-                viewModel = viewModel,
-                playerPreferences = playerPreferences,
-                onWantMore = { viewModel.wantMoreLikeThis(settingsShort) },
-                onNotInterested = { viewModel.notInterested(settingsShort) },
-                onBlockChannel = { viewModel.blockChannel(settingsShort) },
-                onDownload = { scope.launch { settingsSheet.prepareDownload(settingsShort, viewModel) } },
-                onDismiss = settingsSheet::close,
-                expandedHeight = sheetExpandedHeight,
-                onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
-                bottomContentPadding = bottomNavOverlayPadding,
-            )
+            TvSheetFocusTrap(enabled = enableDpadPaging, isOpen = true) {
+                ShortsSettingsSheet(
+                    short = settingsShort,
+                    settings = reelSettings,
+                    state = settingsSheet,
+                    playerPool = ShortsPlayerPool.getInstance(),
+                    viewModel = viewModel,
+                    playerPreferences = playerPreferences,
+                    onWantMore = { viewModel.wantMoreLikeThis(settingsShort) },
+                    onNotInterested = { viewModel.notInterested(settingsShort) },
+                    onBlockChannel = { viewModel.blockChannel(settingsShort) },
+                    onDownload = { scope.launch { settingsSheet.prepareDownload(settingsShort, viewModel) } },
+                    onDismiss = settingsSheet::close,
+                    expandedHeight = sheetExpandedHeight,
+                    onSheetProgressChange = { progress -> sheetInsets.follow(sheetExpandedHeightPx * progress) },
+                    bottomContentPadding = bottomNavOverlayPadding,
+                )
+            }
         }
         ShortsDownloadDialog(state = settingsSheet, style = reelSettings.downloadDialogStyle)
 

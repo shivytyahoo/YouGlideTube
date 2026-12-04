@@ -9,6 +9,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPager
 import io.github.shivytyahoo.glidetube.data.engagement.FeedInvalidationBus
+import io.github.shivytyahoo.glidetube.data.engagement.InteractionType
+import io.github.shivytyahoo.glidetube.data.engagement.SessionExclusions
 import io.github.shivytyahoo.glidetube.data.engagement.VideoEngagementUseCase
 import io.github.shivytyahoo.glidetube.data.feed.FeedPrefetchQueue
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
@@ -17,8 +19,6 @@ import io.github.shivytyahoo.glidetube.data.model.ShortLinkedVideo
 import io.github.shivytyahoo.glidetube.data.model.ShortVideo
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.model.toVideo
-import io.github.shivytyahoo.glidetube.data.engagement.SessionExclusions
-import io.github.shivytyahoo.glidetube.data.engagement.InteractionType
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.data.shorts.ShortAudioTrack
 import io.github.shivytyahoo.glidetube.data.shorts.ShortDetails
@@ -75,6 +75,9 @@ class ShortsViewModel
         private var loadedSource: ShortsQueueSource? = null
         private var loadJob: Job? = null
 
+        /** Watch pages already asked for: a reel with no description page must not refetch on every settle. */
+        private val descriptionLoadAttempted = mutableSetOf<String>()
+
         private val prefetch =
             FeedPrefetchQueue(
                 prefetchAheadItemCount = PREFETCH_AHEAD_REELS,
@@ -122,6 +125,11 @@ class ShortsViewModel
 
         fun toggleCommentDislike(comment: Comment) = comments.toggleDislike(comment)
 
+        /** The last comment whose vote found no endpoint; the screen turns it into a prompt. */
+        val voteUnavailable: StateFlow<Comment?> = comments.voteUnavailable
+
+        fun clearVoteUnavailable() = comments.clearVoteUnavailable()
+
         private val _snackbarMessage = MutableStateFlow<String?>(null)
         val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
@@ -160,7 +168,9 @@ class ShortsViewModel
 
         init {
             viewModelScope.launch {
-                if (io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) {
+                if (io.github.shivytyahoo.glidetube.innertube.YouTube
+                        .isSignedIn()
+                ) {
                     savedShortIds.value =
                         youTubePlaylists
                             .complete(io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds.WATCH_LATER)
@@ -364,17 +374,21 @@ class ShortsViewModel
 
         /** The description sheet needs the watch page: description, absolute date, exact counts. */
         fun loadShortDescription(videoId: String) {
+            if (!descriptionLoadAttempted.add(videoId)) return
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
                 val existing = _uiState.value.shorts.firstOrNull { it.id == videoId } ?: return@launch
-                if (existing.description.isNotBlank()) return@launch
-                val enriched = runCatching { repository.enrichFromWatchMetadata(existing.toVideo()) }.getOrNull() ?: return@launch
+                if (existing.description.isNotBlank() && existing.descriptionPage != null) return@launch
+                val enriched = runCatching { repository.enrichFromWatchMetadata(existing.toVideo()) }.getOrNull()
+                val page = runCatching { repository.getVideoDescription(videoId) }.getOrNull()
+                if (enriched == null && page == null) return@launch
                 enrich(videoId) { short ->
                     short.copy(
-                        description = enriched.description.ifBlank { short.description },
-                        uploadDate = enriched.uploadDate.ifBlank { short.uploadDate },
-                        likeCount = if (enriched.likeCount > 0) enriched.likeCount else short.likeCount,
-                        viewCount = if (enriched.viewCount > 0) enriched.viewCount else short.viewCount,
-                        channelThumbnailUrl = enriched.channelThumbnailUrl.ifBlank { short.channelThumbnailUrl },
+                        description = enriched?.description?.takeIf { it.isNotBlank() } ?: short.description,
+                        uploadDate = enriched?.uploadDate?.takeIf { it.isNotBlank() } ?: short.uploadDate,
+                        likeCount = enriched?.likeCount?.takeIf { it > 0 } ?: short.likeCount,
+                        viewCount = enriched?.viewCount?.takeIf { it > 0 } ?: short.viewCount,
+                        channelThumbnailUrl = enriched?.channelThumbnailUrl?.takeIf { it.isNotBlank() } ?: short.channelThumbnailUrl,
+                        descriptionPage = page ?: short.descriptionPage,
                     )
                 }
             }
@@ -422,6 +436,8 @@ class ShortsViewModel
                 uploadDate = uploadDate.ifBlank { overlay.relativeTimestamp.orEmpty() },
                 soundTitle = overlay.soundTitle ?: soundTitle,
                 soundThumbnailUrl = overlay.soundThumbnailUrl ?: soundThumbnailUrl,
+                soundTarget = overlay.soundTarget ?: soundTarget,
+                soundVideoIds = overlay.soundVideoIds.ifEmpty { soundVideoIds },
                 linkedVideo =
                     overlay.companionVideoId?.let { ShortLinkedVideo(it, overlay.companionVideoTitle) } ?: linkedVideo,
             )
@@ -508,7 +524,6 @@ class ShortsViewModel
                 val signal = ShortWatchClassifier.classify(positionMs, durationMs, video.duration)
                 recordShortView(video, signal.position, counted = signal.interaction == InteractionType.WATCHED)
                 watchHistory.save(short, signal.position, signal.safeDuration)
-
             }
         }
 

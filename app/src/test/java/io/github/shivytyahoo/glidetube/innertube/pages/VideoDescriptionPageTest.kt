@@ -66,6 +66,42 @@ class VideoDescriptionPageTest {
     }
 
     @Test
+    fun `reads the AI disclosure from the structured panel`() {
+        val page = Json.parseToJsonElement(WATCH_RESPONSE).toVideoDescriptionPage(ownVideoId = "fJ9rUzIMcZQ")
+        val disclosure = requireNotNull(page.aiDisclosure)
+
+        assertEquals("How this was made", disclosure.sectionTitle)
+        assertEquals("Made with AI", disclosure.label)
+        assertEquals("Sounds or visuals were altered or fully generated. Learn more", disclosure.bodyText)
+        assertEquals("https://support.google.com/youtube/answer/15447836?hl=en", disclosure.learnMoreUrl)
+    }
+
+    @Test
+    fun `reads the music section and ignores other card lists`() {
+        val page = Json.parseToJsonElement(WATCH_RESPONSE).toVideoDescriptionPage(ownVideoId = "fJ9rUzIMcZQ")
+
+        assertEquals(1, page.musicTracks.size)
+        val track = page.musicTracks.first()
+        assertEquals("Never Gonna Give You Up (7\" Mix)", track.title)
+        assertEquals("Rick Astley", track.artist)
+        assertEquals("Whenever You Need Somebody", track.album)
+        assertEquals("UC-9-kyTW8ZkZNDHQJ6FgpwQ", track.artistBrowseId)
+    }
+
+    @Test
+    fun `falls back to the primary-info AI badge when the panel carries none`() {
+        val page = Json.parseToJsonElement(BADGE_ONLY_RESPONSE).toVideoDescriptionPage(ownVideoId = "vid")
+        val disclosure = requireNotNull(page.aiDisclosure)
+
+        assertNull(disclosure.sectionTitle)
+        assertEquals("AI: Content was made with AI", disclosure.label)
+        assertNull(disclosure.bodyText)
+        assertNull(disclosure.learnMoreUrl)
+        assertTrue(page.musicTracks.isEmpty())
+        assertTrue(!page.isEmpty)
+    }
+
+    @Test
     fun `an empty response reports itself empty`() {
         val page = Json.parseToJsonElement("""{"contents":{}}""").toVideoDescriptionPage(ownVideoId = "vid")
 
@@ -84,6 +120,11 @@ class VideoDescriptionPageTest {
                     "viewCount": {"simpleText": "2,096,008,503 views"},
                     "originalViewCount": "2096008503"
                   }},
+                  "badges": [{"metadataBadgeRenderer": {
+                    "icon": {"iconType": "INFO"},
+                    "label": "AI",
+                    "accessibilityData": {"label": "AI: Content was made with AI"}
+                  }}],
                   "dateText": {"simpleText": "Aug 1, 2008"},
                   "relativeDateText": {"simpleText": "18 years ago"}
                 }},
@@ -128,6 +169,32 @@ class VideoDescriptionPageTest {
                     {"expandableVideoDescriptionBodyRenderer": {
                       "attributedDescriptionBodyText": {"content": "Panel body"}
                     }},
+                    {"howThisWasMadeSectionViewModel": {
+                      "sectionTitle": {"content": "How this was made"},
+                      "bodyHeader": {"content": "Made with AI"},
+                      "bodyText": {"content": "Sounds or visuals were altered or fully generated. Learn more",
+                        "commandRuns": [{"startIndex": 51, "length": 10, "onTap": {"innertubeCommand": {
+                          "urlEndpoint": {"url": "//support.google.com/youtube/answer/15447836?hl=en"}
+                        }}}]}
+                    }},
+                    {"horizontalCardListRenderer": {
+                      "header": {"richListHeaderRenderer": {"title": {"simpleText": "Music"}, "subtitle": {"simpleText": "1 song"}}},
+                      "cards": [{"videoAttributeViewModel": {
+                        "title": "Never Gonna Give You Up (7\" Mix)",
+                        "subtitle": "Rick Astley",
+                        "secondarySubtitle": {"content": "Whenever You Need Somebody"}
+                      }}],
+                      "footerButton": {"buttonViewModel": {"onTap": {"innertubeCommand": {
+                        "browseEndpoint": {"browseId": "UC-9-kyTW8ZkZNDHQJ6FgpwQ"}
+                      }}}}
+                    }},
+                    {"horizontalCardListRenderer": {
+                      "header": {"richListHeaderRenderer": {"title": {"simpleText": "Related"}}},
+                      "cards": [{"videoAttributeViewModel": {
+                        "title": "Not a song",
+                        "subtitle": "Not an artist"
+                      }}]
+                    }},
                     {"videoDescriptionInfocardsSectionRenderer": {
                       "sectionTitle": {"simpleText": "Lex Fridman"},
                       "sectionSubtitle": {"simpleText": "5.05M subscribers"},
@@ -150,6 +217,21 @@ class VideoDescriptionPageTest {
                   ]}}
                 }}
               ]
+            }
+            """.trimIndent()
+
+        val BADGE_ONLY_RESPONSE =
+            """
+            {
+              "contents": {"twoColumnWatchNextResults": {"results": {"results": {"contents": [
+                {"videoPrimaryInfoRenderer": {
+                  "badges": [{"metadataBadgeRenderer": {
+                    "icon": {"iconType": "INFO"},
+                    "label": "AI",
+                    "accessibilityData": {"label": "AI: Content was made with AI"}
+                  }}]
+                }}
+              ]}}}}
             }
             """.trimIndent()
     }

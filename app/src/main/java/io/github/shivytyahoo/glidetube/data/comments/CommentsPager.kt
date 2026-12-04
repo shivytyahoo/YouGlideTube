@@ -1,8 +1,5 @@
 package io.github.shivytyahoo.glidetube.data.comments
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-import io.github.shivytyahoo.glidetube.utils.formatLikeCount
-
 import android.util.Log
 import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.distinctByNonBlankKey
@@ -11,16 +8,18 @@ import io.github.shivytyahoo.glidetube.data.repository.PostReplyResult
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoCommentSort
 import io.github.shivytyahoo.glidetube.player.PlaybackStartupPolicy
+import io.github.shivytyahoo.glidetube.utils.ShivLog
+import io.github.shivytyahoo.glidetube.utils.formatLikeCount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -95,8 +94,21 @@ internal class CommentsPager(
     /** The create box token of the loaded section; non-null only when posting is possible. */
     val createCommentParams: StateFlow<String?> = _createCommentParams.asStateFlow()
 
+    private val _voteUnavailable = MutableStateFlow<Comment?>(null)
+
+    /**
+     * The last comment whose vote was refused for want of an endpoint (signed out, or a
+     * section that carried none): voting silently did nothing before, so the refusal is
+     * published instead and the surface can say why.
+     */
+    val voteUnavailable: StateFlow<Comment?> = _voteUnavailable.asStateFlow()
+
+    fun clearVoteUnavailable() {
+        _voteUnavailable.value = null
+    }
+
     /** Every create token the section carried; posting tries them in order. */
-    private val _createCommentParamsCandidates = MutableStateFlow<List<String>>(emptyList())
+    private val createCommentParamsCandidates = MutableStateFlow<List<String>>(emptyList())
 
     private var next: CommentsPageResult = CommentsPageResult.EMPTY
     private var loadJob: Job? = null
@@ -122,7 +134,7 @@ internal class CommentsPager(
         _totalText.value = null
         _totalCount.value = null
         _createCommentParams.value = null
-        _createCommentParamsCandidates.value = emptyList()
+        createCommentParamsCandidates.value = emptyList()
     }
 
     fun load(videoId: String) {
@@ -154,7 +166,7 @@ internal class CommentsPager(
             val posted =
                 try {
                     val candidates =
-                        _createCommentParamsCandidates.value
+                        createCommentParamsCandidates.value
                             .ifEmpty { listOf(params) }
                     repository.postVideoComment(candidates, text.trim(), videoId)
                 } catch (e: CancellationException) {
@@ -460,13 +472,18 @@ internal class CommentsPager(
      * top-level comments (their stored tokens are proven) and when no fresh row is found,
      * in which case the caller falls back to the stored tokens.
      */
-    private suspend fun freshReplyRow(videoId: String, comment: Comment): Comment? {
+    private suspend fun freshReplyRow(
+        videoId: String,
+        comment: Comment,
+    ): Comment? {
         val ancestor = topLevelAncestorOf(comment.id) ?: return null
         if (ancestor.id == comment.id) return null
         val direct = ancestor.continuationToken
         if (direct != null) {
             try {
-                repository.getVideoCommentReplies(videoId, direct).comments
+                repository
+                    .getVideoCommentReplies(videoId, direct)
+                    .comments
                     .firstOrNull { it.id == comment.id }
                     ?.let { return it }
             } catch (e: Exception) {
@@ -482,7 +499,9 @@ internal class CommentsPager(
             val page = repository.getVideoComments(videoId, activeSortToken)
             val freshAncestor = page.comments.firstOrNull { it.id == ancestor.id } ?: return null
             val continuation = freshAncestor.continuationToken ?: return null
-            repository.getVideoCommentReplies(videoId, continuation).comments
+            repository
+                .getVideoCommentReplies(videoId, continuation)
+                .comments
                 .firstOrNull { it.id == comment.id }
         } catch (e: Exception) {
             null
@@ -497,14 +516,18 @@ internal class CommentsPager(
      * Returns null when the row is not on the freshly fetched page (ranking), in
      * which case the caller falls back to the stored tokens.
      */
-    private suspend fun freshTopLevelRow(videoId: String, commentId: String): Comment? {
-        return try {
-            repository.getVideoComments(videoId, activeSortToken).comments
+    private suspend fun freshTopLevelRow(
+        videoId: String,
+        commentId: String,
+    ): Comment? =
+        try {
+            repository
+                .getVideoComments(videoId, activeSortToken)
+                .comments
                 .firstOrNull { it.id == commentId }
         } catch (e: Exception) {
             null
         }
-    }
 
     /** Edits one of the viewer's own comments; the new text replaces the old on success. */
     fun editComment(
@@ -621,6 +644,7 @@ internal class CommentsPager(
             }
         if (endpoint.isNullOrBlank()) {
             votesInFlight.remove(comment.id)
+            _voteUnavailable.value = comment
             return
         }
         // The count must move with the icon: the display prefers the server's liked
@@ -628,29 +652,41 @@ internal class CommentsPager(
         // text, so flipping only the vote state left the number visibly frozen.
         val optimistic =
             when {
-                like && comment.isLiked -> comment.copy(
-                    isLiked = false,
-                    likeCount = (comment.likeCount - 1).coerceAtLeast(0),
-                )
-                like -> comment.copy(
-                    isLiked = true,
-                    isDisliked = false,
-                    likeCount = comment.likeCount + 1,
-                    likeCountLikedText = comment.likeCountLikedText.ifBlank {
-                        formatLikeCount(comment.likeCount + 1)
-                    },
-                )
-                comment.isDisliked -> comment.copy(isDisliked = false)
-                else -> comment.copy(
-                    isDisliked = true,
-                    isLiked = false,
-                    likeCount =
-                        if (comment.isLiked) {
-                            (comment.likeCount - 1).coerceAtLeast(0)
-                        } else {
-                            comment.likeCount
-                        },
-                )
+                like && comment.isLiked -> {
+                    comment.copy(
+                        isLiked = false,
+                        likeCount = (comment.likeCount - 1).coerceAtLeast(0),
+                    )
+                }
+
+                like -> {
+                    comment.copy(
+                        isLiked = true,
+                        isDisliked = false,
+                        likeCount = comment.likeCount + 1,
+                        likeCountLikedText =
+                            comment.likeCountLikedText.ifBlank {
+                                formatLikeCount(comment.likeCount + 1)
+                            },
+                    )
+                }
+
+                comment.isDisliked -> {
+                    comment.copy(isDisliked = false)
+                }
+
+                else -> {
+                    comment.copy(
+                        isDisliked = true,
+                        isLiked = false,
+                        likeCount =
+                            if (comment.isLiked) {
+                                (comment.likeCount - 1).coerceAtLeast(0)
+                            } else {
+                                comment.likeCount
+                            },
+                    )
+                }
             }
         replaceComment(optimistic)
         scope.launch {
@@ -685,7 +721,7 @@ internal class CommentsPager(
             _totalText.value = null
             _totalCount.value = null
             _createCommentParams.value = null
-            _createCommentParamsCandidates.value = emptyList()
+            createCommentParamsCandidates.value = emptyList()
         }
         loadingVideoId = videoId
         activeSortToken = sortToken
@@ -712,13 +748,14 @@ internal class CommentsPager(
                     _comments.value = page.comments.distinctByNonBlankKey(Comment::id)
                     // The restart question (an own comment present in-session, absent after a
                     // cold start) is decided by these two numbers on the post-restart load.
-                    ShivLog.i("commentsLoaded video=$videoId count=${_comments.value.size} " +
+                    ShivLog.i(
+                        "commentsLoaded video=$videoId count=${_comments.value.size} " +
                             "own=${_comments.value.count { it.isOwn }}",
                     )
                     next = page
                     _hasMore.value = page.hasMore
                     page.createCommentParams?.let { _createCommentParams.value = it }
-                    _createCommentParamsCandidates.value = page.createCommentParamsCandidates
+                    createCommentParamsCandidates.value = page.createCommentParamsCandidates
                     if (page.sortOptions.isNotEmpty()) _sortOptions.value = page.sortOptions
                     page.totalText?.let { _totalText.value = it }
                     page.totalCount?.let { _totalCount.value = it }

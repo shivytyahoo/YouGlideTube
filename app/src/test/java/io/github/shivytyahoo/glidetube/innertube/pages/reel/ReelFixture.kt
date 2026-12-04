@@ -25,6 +25,7 @@ internal object ReelFixture {
     const val ITEM_WATCH_VISIONOS = "item_watch_visionos"
     const val ITEM_WATCH_ANDROID_VR = "item_watch_android_vr"
     const val ITEM_WATCH_ANDROID_ELEMENTS = "item_watch_android_elements"
+    const val ITEM_WATCH_WEB_AUDIO_PIVOT = "item_watch_web_audio_pivot"
     const val CHANNEL_SHORTS = "channel_shorts"
     const val SEARCH_SHORTS_FILTER = "search_shorts_filter"
 

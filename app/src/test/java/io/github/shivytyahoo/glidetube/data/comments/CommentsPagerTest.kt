@@ -496,4 +496,33 @@ class CommentsPagerTest {
             assertThat(pager.comments.value).isEmpty()
             scope.cancel()
         }
+
+    @Test
+    fun `a vote with no endpoint is published instead of silently dropped`() =
+        runTest(testDispatcher) {
+            val scope = CoroutineScope(testDispatcher)
+            val pager = pager(scope)
+
+            pager.toggleLike(comment("c1"))
+            runCurrent()
+
+            assertThat(pager.voteUnavailable.value?.id).isEqualTo("c1")
+            coVerify(exactly = 0) { repository.performCommentAction(any()) }
+            scope.cancel()
+        }
+
+    @Test
+    fun `a vote with an endpoint performs the action`() =
+        runTest(testDispatcher) {
+            val scope = CoroutineScope(testDispatcher)
+            coEvery { repository.performCommentAction("like_endpoint") } returns true
+            val pager = pager(scope)
+
+            pager.toggleLike(comment("c1").copy(likeAction = "like_endpoint"))
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { repository.performCommentAction("like_endpoint") }
+            assertThat(pager.voteUnavailable.value).isNull()
+            scope.cancel()
+        }
 }

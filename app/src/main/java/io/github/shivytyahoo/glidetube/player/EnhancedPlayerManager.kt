@@ -70,6 +70,7 @@ import io.github.shivytyahoo.glidetube.player.sabr.integration.SabrUrlResolver
 import io.github.shivytyahoo.glidetube.player.service.BackgroundServiceManager
 import io.github.shivytyahoo.glidetube.player.sponsorblock.SponsorBlockHandler
 import io.github.shivytyahoo.glidetube.player.state.EnhancedPlayerState
+import io.github.shivytyahoo.glidetube.player.state.HdrBadgeState
 import io.github.shivytyahoo.glidetube.player.state.PlaybackCompletion
 import io.github.shivytyahoo.glidetube.player.state.QualityOption
 import io.github.shivytyahoo.glidetube.player.state.SubtitleLoadFailure
@@ -863,7 +864,27 @@ class EnhancedPlayerManager private constructor() {
                 bandwidthMeter = bandwidthMeter!!,
                 dataSourceFactory = cacheManager?.getDataSourceFactory(),
             )
-        player?.addAnalyticsListener(PlaybackAnalyticsLogger(TAG) { currentVideoId })
+        // A TV decoder that cannot sustain 4K drops frames while the buffer stays full, so
+        // the rebuffer stall net never fires: the drop reports step the rung down instead.
+        // TV-only — a phone that plays smoothly today must not gain a new step-down path.
+        player?.addAnalyticsListener(
+            PlaybackAnalyticsLogger(
+                tag = TAG,
+                videoIdProvider = { currentVideoId },
+                onDecoderOverload =
+                    if (isTelevision()) {
+                        {
+                            qualityManager?.let { qm ->
+                                val position = player?.currentPosition ?: 0L
+                                val bufferedAhead = (player?.bufferedPosition ?: 0L) - position
+                                qm.onDecoderOverload(position, currentVideoId, bufferedAhead)
+                            }
+                        }
+                    } else {
+                        null
+                    },
+            ),
+        )
         diskReadAhead =
             player?.let { built ->
                 cacheManager?.let { cache ->
@@ -986,6 +1007,7 @@ class EnhancedPlayerManager private constructor() {
                         _playerState.value =
                             _playerState.value.copy(
                                 effectiveQuality = VideoCodecUtils.qualityClass(videoSize.width, videoSize.height),
+                                hdrBadgeState = HdrBadgeState.fromFormat(player?.videoFormat),
                             )
                     }
                 }
@@ -1134,11 +1156,23 @@ class EnhancedPlayerManager private constructor() {
                 override fun onTracksChanged(tracks: Tracks) {
                     if (subtitleTracks.onTracksChanged(tracks)) publishSubtitles()
                     applySubtitleTrackSelection()
+                    refreshHdrBadgeState()
                     if (currentIsLiveStream) updateLiveQualityOptions(tracks)
                     if (currentLocalFilePath != null) updateLocalAudioTracks(tracks)
                 }
             },
         )
+    }
+
+    /**
+     * Re-reads the badge off the selected video track's resolved format. Called on track changes —
+     * the quality switch and the next video both re-select tracks — and on the first decoded size,
+     * which is when the format is certainly selected. No polling: the player only calls these
+     * listeners when something actually changed.
+     */
+    private fun refreshHdrBadgeState() {
+        _playerState.value =
+            _playerState.value.copy(hdrBadgeState = HdrBadgeState.fromFormat(player?.videoFormat))
     }
 
     private fun startPlaybackTracker() {
@@ -1458,6 +1492,7 @@ class EnhancedPlayerManager private constructor() {
                 recoveryAttempted = false,
                 currentQuality = 0,
                 currentQualityKey = null,
+                hdrBadgeState = HdrBadgeState.NONE,
                 sourceVideoAspectRatio = null,
                 playWhenReady = player?.playWhenReady ?: true,
                 isAtLiveEdge = false,

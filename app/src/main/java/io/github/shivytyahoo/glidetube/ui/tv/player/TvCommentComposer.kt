@@ -43,6 +43,7 @@ internal fun TvCommentComposer(
     onCancel: () -> Unit,
     onPosted: () -> Unit,
     modifier: Modifier = Modifier,
+    submitLabel: String = stringResource(R.string.post_comment),
 ) {
     var text by rememberSaveable { mutableStateOf("") }
     var posting by remember { mutableStateOf(false) }
@@ -119,7 +120,7 @@ internal fun TvCommentComposer(
                     }
                 }
             },
-            submitLabel = stringResource(R.string.post_comment),
+            submitLabel = submitLabel,
             allowCaseToggle = true,
             punctuation = ".,!?'-",
             keyWidth = 54.dp,

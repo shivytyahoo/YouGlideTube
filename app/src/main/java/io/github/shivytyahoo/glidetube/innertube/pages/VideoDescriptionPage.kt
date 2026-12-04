@@ -29,6 +29,22 @@ data class VideoDescriptionChannel(
     val links: List<VideoDescriptionLink> = emptyList(),
 )
 
+/** The "How this was made" disclosure: the server's own wording, and its Learn more link. */
+data class VideoAiDisclosure(
+    val sectionTitle: String? = null,
+    val label: String? = null,
+    val bodyText: String? = null,
+    val learnMoreUrl: String? = null,
+)
+
+/** One song the description attributes, with the artist channel the footer names. */
+data class VideoMusicTrack(
+    val title: String,
+    val artist: String,
+    val album: String? = null,
+    val artistBrowseId: String? = null,
+)
+
 /**
  * The watch page's own description: the text with its typed spans, and the figures beside it.
  *
@@ -42,9 +58,13 @@ data class VideoDescriptionPage(
     val publishedDateText: String? = null,
     val factoids: List<VideoDescriptionFactoid> = emptyList(),
     val channel: VideoDescriptionChannel? = null,
+    val aiDisclosure: VideoAiDisclosure? = null,
+    val musicTracks: List<VideoMusicTrack> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = description == null && viewCount == null && factoids.isEmpty() && channel == null
+        get() =
+            description == null && viewCount == null && factoids.isEmpty() && channel == null &&
+                aiDisclosure == null && musicTracks.isEmpty()
 }
 
 internal fun JsonElement.toVideoDescriptionPage(ownVideoId: String?): VideoDescriptionPage {
@@ -72,6 +92,8 @@ internal fun JsonElement.toVideoDescriptionPage(ownVideoId: String?): VideoDescr
             ?.get("videoViewCountRenderer")
             .objectOrNull()
 
+    val items = structuredDescriptionItems()
+
     return VideoDescriptionPage(
         description = secondary?.get("attributedDescription").toRichText(ownVideoId) ?: structuredDescription(ownVideoId),
         viewCountText = viewCountRenderer?.get("viewCount").youtubeText(),
@@ -88,9 +110,111 @@ internal fun JsonElement.toVideoDescriptionPage(ownVideoId: String?): VideoDescr
                     ?.let(::parseYouTubeViewCount)
                     ?.takeIf { it > 0L },
         publishedDateText = primary?.get("dateText").youtubeText(),
-        factoids = structuredDescriptionItems().flatMap { it.toFactoids() },
-        channel = structuredDescriptionItems().firstNotNullOfOrNull { it.toChannel() },
+        factoids = items.flatMap { it.toFactoids() },
+        channel = items.firstNotNullOfOrNull { it.toChannel() },
+        aiDisclosure = items.firstNotNullOfOrNull { it.toAiDisclosure() } ?: primary.aiBadgeDisclosure(),
+        musicTracks = items.flatMap { it.toMusicTracks() },
     )
+}
+
+/**
+ * The prominent "AI" badge below the title, used only when the structured panel carries no
+ * disclosure: the panel is the authoritative source, the badge its prominent supplement.
+ */
+private fun JsonObject?.aiBadgeDisclosure(): VideoAiDisclosure? {
+    val badge =
+        this
+            ?.get("badges")
+            .arrayOrNull()
+            .orEmpty()
+            .mapNotNull { it.objectOrNull()?.get("metadataBadgeRenderer").objectOrNull() }
+            .firstOrNull { it["label"].stringOrNull() == "AI" }
+            ?: return null
+    return VideoAiDisclosure(
+        label =
+            badge["accessibilityData"]
+                .objectOrNull()
+                ?.get("label")
+                .stringOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?: "AI",
+    )
+}
+
+/** The "How this was made" panel item, matched by its renderer key, never by its position. */
+private fun JsonObject.toAiDisclosure(): VideoAiDisclosure? {
+    val section = this["howThisWasMadeSectionViewModel"].objectOrNull() ?: return null
+    val bodyText = section["bodyText"].objectOrNull()
+    val learnMoreUrl =
+        bodyText
+            ?.get("commandRuns")
+            .arrayOrNull()
+            .orEmpty()
+            .firstNotNullOfOrNull { run ->
+                run
+                    .objectOrNull()
+                    ?.get("onTap")
+                    .objectOrNull()
+                    ?.get("innertubeCommand")
+                    .objectOrNull()
+                    ?.get("urlEndpoint")
+                    .objectOrNull()
+                    ?.get("url")
+                    .stringOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::unwrapRedirectUrl)
+                    ?.let { if (it.startsWith("//")) "https:$it" else it }
+            }
+    return VideoAiDisclosure(
+        sectionTitle = section["sectionTitle"].youtubeText(),
+        label = section["bodyHeader"].youtubeText(),
+        bodyText = bodyText.youtubeText(),
+        learnMoreUrl = learnMoreUrl,
+    )
+}
+
+/**
+ * The "Music" card list, matched by its header title, never by its position: other card lists
+ * share the renderer. The footer names the artist channel; the cards themselves carry no link.
+ */
+private fun JsonObject.toMusicTracks(): List<VideoMusicTrack> {
+    val list = this["horizontalCardListRenderer"].objectOrNull() ?: return emptyList()
+    val headerTitle =
+        list["header"]
+            .objectOrNull()
+            ?.get("richListHeaderRenderer")
+            .objectOrNull()
+            ?.get("title")
+            .youtubeText()
+    if (!headerTitle.equals("Music", ignoreCase = true)) return emptyList()
+    val artistBrowseId =
+        list["footerButton"]
+            .objectOrNull()
+            ?.get("buttonViewModel")
+            .objectOrNull()
+            ?.get("onTap")
+            .objectOrNull()
+            ?.get("innertubeCommand")
+            .objectOrNull()
+            ?.get("browseEndpoint")
+            .objectOrNull()
+            ?.get("browseId")
+            .stringOrNull()
+            ?.takeIf { it.isNotBlank() }
+    return list["cards"]
+        .arrayOrNull()
+        .orEmpty()
+        .mapNotNull { entry ->
+            val card = entry.objectOrNull()?.get("videoAttributeViewModel").objectOrNull() ?: return@mapNotNull null
+            val title = card["title"].youtubeText()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val artist = card["subtitle"].youtubeText()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            VideoMusicTrack(
+                title = title,
+                artist = artist,
+                album = card["secondarySubtitle"].youtubeText()?.takeIf { it.isNotBlank() },
+                artistBrowseId = artistBrowseId,
+            )
+        }
 }
 
 /**

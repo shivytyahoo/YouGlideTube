@@ -24,6 +24,10 @@ data class ReelOverlay(
     val relativeTimestamp: String? = null,
     val soundTitle: String? = null,
     val soundThumbnailUrl: String? = null,
+    /** The engagement panel the sound pill opens, when the pivot button names one. */
+    val soundTarget: String? = null,
+    /** Reels the audio pivot panel already lists; empty when it carries only a continuation. */
+    val soundVideoIds: List<String> = emptyList(),
     val isSubscribed: Boolean? = null,
     val companionVideoId: String? = null,
     val companionVideoTitle: String? = null,
@@ -44,8 +48,39 @@ fun JsonObject.toReelOverlay(): ReelOverlay? {
     return merged.copy(
         relativeTimestamp = header?.get("timestampText").youtubeText() ?: merged.relativeTimestamp,
         isSubscribed = merged.isSubscribed ?: subscriptionState(),
+        soundTarget = merged.soundTarget ?: audioPivotTarget(),
+        soundVideoIds = merged.soundVideoIds.ifEmpty { audioPivotVideoIds() },
     )
 }
+
+/**
+ * The audio pivot panel's reels, read off the same response: its grid holds reel lockups, and
+ * when it holds only a continuation there is nothing to list yet.
+ */
+private fun JsonObject.audioPivotVideoIds(): List<String> =
+    audioPivotPanel()
+        ?.get("content")
+        .objectOrNull()
+        ?.get("richGridRenderer")
+        .objectOrNull()
+        ?.toReelLockups()
+        .orEmpty()
+        .map { it.id }
+        .distinct()
+
+private fun JsonObject.audioPivotTarget(): String? =
+    this["engagementPanels"]
+        .arrayOrNull()
+        .orEmpty()
+        .mapNotNull { it.objectOrNull()?.get("engagementPanelSectionListRenderer").objectOrNull() }
+        .firstNotNullOfOrNull { it["targetId"].stringOrNull()?.takeIf { id -> id.contains("audio-pivot") } }
+
+private fun JsonObject.audioPivotPanel(): JsonObject? =
+    this["engagementPanels"]
+        .arrayOrNull()
+        .orEmpty()
+        .mapNotNull { it.objectOrNull()?.get("engagementPanelSectionListRenderer").objectOrNull() }
+        .firstOrNull { it["targetId"].stringOrNull()?.contains("audio-pivot") == true }
 
 private fun ReelOverlay.filledFrom(other: ReelOverlay): ReelOverlay =
     ReelOverlay(
@@ -60,6 +95,8 @@ private fun ReelOverlay.filledFrom(other: ReelOverlay): ReelOverlay =
         relativeTimestamp = relativeTimestamp ?: other.relativeTimestamp,
         soundTitle = soundTitle ?: other.soundTitle,
         soundThumbnailUrl = soundThumbnailUrl ?: other.soundThumbnailUrl,
+        soundTarget = soundTarget ?: other.soundTarget,
+        soundVideoIds = soundVideoIds.ifEmpty { other.soundVideoIds },
         isSubscribed = isSubscribed ?: other.isSubscribed,
         companionVideoId = companionVideoId ?: other.companionVideoId,
         companionVideoTitle = if (companionVideoId != null) companionVideoTitle else other.companionVideoTitle,
@@ -148,6 +185,11 @@ private fun JsonObject.viewModelOverlay(): ReelOverlay? {
         commentCountText = commentText,
         soundTitle = pivot?.at("soundAttributionTitle", "content").stringOrNull(),
         soundThumbnailUrl = pivot?.get("thumbnail").largestImageUrl(),
+        soundTarget =
+            pivot
+                ?.at("onClickCommand", "innertubeCommand", "showEngagementPanelEndpoint", "identifier", "tag")
+                .stringOrNull()
+                ?.takeIf { it.isNotBlank() },
         companionVideoId = companion?.first,
         companionVideoTitle = companion?.second,
     )

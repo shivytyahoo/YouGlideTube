@@ -54,6 +54,8 @@ internal fun ShortsPagerPlaybackEffects(
         playerPool.activatePlayer(settledPage, current.id)
         prepareReel(playerPool, viewModel, settledPage, current, height, preferredLang, shouldPlay = true)
         viewModel.loadShortDetails(current.id)
+        // The reel's own AI chip reads the watch page, so it loads with the reel, not on sheet open.
+        viewModel.loadShortDescription(current.id)
         launch {
             delay(SHOWN_DWELL_MS)
             viewModel.onReelShown(current.id)

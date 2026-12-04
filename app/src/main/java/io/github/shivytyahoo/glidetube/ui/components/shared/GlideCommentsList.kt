@@ -56,6 +56,8 @@ fun GlideCommentsList(
     onLoadMore: () -> Unit,
     hasMore: Boolean,
     modifier: Modifier = Modifier,
+    onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onVoteUnavailable: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(bottom = 32.dp),
     @StringRes emptyMessageRes: Int = R.string.no_comments_yet,
     tint: MediaArtworkTint? = null,
@@ -122,6 +124,8 @@ fun GlideCommentsList(
                     onPostReply = onPostReply,
                     onEditComment = onEditComment,
                     onDeleteComment = onDeleteComment,
+                    onReplyWithKeyboard = onReplyWithKeyboard,
+                    onVoteUnavailable = onVoteUnavailable,
                 )
             }
             if (hasMore) {

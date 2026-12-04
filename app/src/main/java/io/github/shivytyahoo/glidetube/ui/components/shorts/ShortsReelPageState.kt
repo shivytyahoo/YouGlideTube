@@ -24,6 +24,7 @@ internal data class ShortsReelActions(
     val onDescriptionClick: () -> Unit,
     val onShareClick: () -> Unit,
     val onMoreClick: () -> Unit,
+    val onSoundClick: () -> Unit = {},
     val onVideoEnded: () -> Unit = {},
 )
 

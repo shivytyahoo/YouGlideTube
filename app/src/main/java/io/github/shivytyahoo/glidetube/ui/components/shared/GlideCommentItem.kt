@@ -108,6 +108,18 @@ fun GlideCommentItem(
     tint: MediaArtworkTint? = null,
     /** A notification tap's target: the row draws a tonal background so it stands out once scrolled to. */
     highlighted: Boolean = false,
+    /**
+     * On a D-pad surface the inline reply box can never take text — the system keyboard
+     * never rises for it — so Reply hands the comment to this instead, and the caller
+     * opens its own letter keyboard. Null keeps the inline composer.
+     */
+    onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    /**
+     * Without vote endpoints the row is read-only by design; with this set, tapping the
+     * vote still answers — the caller explains why there is nothing to do, instead of
+     * the tap silently doing nothing.
+     */
+    onVoteUnavailable: (() -> Unit)? = null,
 ) {
     var isExpanded by remember { mutableStateOf(false) }
     var showReplyComposer by remember { mutableStateOf(false) }
@@ -261,10 +273,17 @@ fun GlideCommentItem(
                     onToggleDislike = { onToggleDislike(comment) },
                     onReplyClick =
                         if (comment.replyParams != null) {
-                            { showReplyComposer = true }
+                            {
+                                if (onReplyWithKeyboard != null) {
+                                    onReplyWithKeyboard(comment)
+                                } else {
+                                    showReplyComposer = true
+                                }
+                            }
                         } else {
                             null
                         },
+                    onVoteUnavailable = onVoteUnavailable,
                     onEditClick =
                         if (comment.isOwn && comment.editParams != null) {
                             { showEditComposer = true }
@@ -342,6 +361,8 @@ fun GlideCommentItem(
                 onPostReply = onPostReply,
                 onEditComment = onEditComment,
                 onDeleteComment = onDeleteComment,
+                onReplyWithKeyboard = onReplyWithKeyboard,
+                onVoteUnavailable = onVoteUnavailable,
                 onLoadMore = {
                     isLoadingReplies = true
                     onLoadMoreReplies(comment)
@@ -373,6 +394,8 @@ private fun ReplyThread(
     onPostReply: (Comment, String, (Boolean) -> Unit) -> Unit,
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit,
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit,
+    onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onVoteUnavailable: (() -> Unit)? = null,
     onLoadMore: () -> Unit,
 ) {
     val lineColor = MaterialTheme.colorScheme.outlineVariant
@@ -401,6 +424,8 @@ private fun ReplyThread(
                         onPostReply = onPostReply,
                         onEditComment = onEditComment,
                         onDeleteComment = onDeleteComment,
+                        onReplyWithKeyboard = onReplyWithKeyboard,
+                        onVoteUnavailable = onVoteUnavailable,
                         tint = tint,
                     )
                     if (node.children.isNotEmpty()) {
@@ -417,6 +442,8 @@ private fun ReplyThread(
                             onPostReply = onPostReply,
                             onEditComment = onEditComment,
                             onDeleteComment = onDeleteComment,
+                            onReplyWithKeyboard = onReplyWithKeyboard,
+                            onVoteUnavailable = onVoteUnavailable,
                             onLoadMore = onLoadMore,
                         )
                     }
@@ -633,6 +660,7 @@ internal fun CommentEngagementRow(
     onReplyClick: (() -> Unit)? = null,
     onEditClick: (() -> Unit)? = null,
     onDeleteClick: (() -> Unit)? = null,
+    onVoteUnavailable: (() -> Unit)? = null,
 ) {
     val canVote =
         comment.likeAction != null || comment.unlikeAction != null ||
@@ -693,6 +721,17 @@ internal fun CommentEngagementRow(
                         },
                     modifier = Modifier.size(14.dp),
                 )
+            }
+        } else if (onVoteUnavailable != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onVoteUnavailable)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+                likeContent()
             }
         } else {
             likeContent()

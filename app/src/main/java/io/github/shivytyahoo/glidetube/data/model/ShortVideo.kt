@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.data.model
 
+import io.github.shivytyahoo.glidetube.innertube.pages.VideoDescriptionPage
 import io.github.shivytyahoo.glidetube.innertube.pages.parseYouTubeViewCount
 import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelEntry
 import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelLockup
@@ -27,6 +28,10 @@ data class ShortVideo(
     val timestamp: Long = System.currentTimeMillis(),
     val soundTitle: String = "",
     val soundThumbnailUrl: String = "",
+    val soundTarget: String? = null,
+    val soundVideoIds: List<String> = emptyList(),
+    /** The watch page's description, AI disclosure and music — loaded on demand for the sheet. */
+    val descriptionPage: VideoDescriptionPage? = null,
     val playerParams: String? = null,
     val linkedVideo: ShortLinkedVideo? = null,
 )

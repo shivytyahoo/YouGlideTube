@@ -186,6 +186,95 @@ class ReelOverlayPageTest {
     }
 
     @Test
+    fun `the sound pivot names its panel and its grid carries only a continuation`() {
+        val overlay =
+            parse(
+                """
+                { "overlay": { "reelPlayerOverlayRenderer": {
+                    "playerOverlay": { "reelPlayerOverlayViewModel": {
+                      "metapanel": { "reelMetapanelViewModel": { "metadataItems": [
+                        { "shortsVideoTitleViewModel": { "text": { "content": "Ride it" } } }
+                      ] } },
+                      "actionBar": { "reelActionBarViewModel": { "buttonViewModels": [
+                        { "pivotButtonViewModel": {
+                            "soundAttributionTitle": { "content": "Ride It [Instrumental]" },
+                            "thumbnail": { "sources": [ { "url": "https://yt3.test/sound", "width": 48, "height": 48 } ] },
+                            "onClickCommand": { "innertubeCommand": { "showEngagementPanelEndpoint": { "identifier": {
+                              "surface": "ENGAGEMENT_PANEL_SURFACE_SHORTS", "tag": "engagement-panel-shorts-audio-pivot"
+                            } } } }
+                        } }
+                      ] } }
+                    } }
+                } },
+                  "engagementPanels": [
+                    { "engagementPanelSectionListRenderer": {
+                      "targetId": "engagement-panel-shorts-audio-pivot",
+                      "content": { "richGridRenderer": { "contents": [
+                        { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "abc" } } } }
+                      ] } }
+                    } }
+                  ]
+                }
+                """.trimIndent(),
+            )
+
+        assertNotNull(overlay)
+        assertEquals("Ride It [Instrumental]", overlay!!.soundTitle)
+        assertEquals("https://yt3.test/sound", overlay.soundThumbnailUrl)
+        assertEquals("engagement-panel-shorts-audio-pivot", overlay.soundTarget)
+        assertTrue(overlay.soundVideoIds.isEmpty())
+    }
+
+    @Test
+    fun `the audio pivot grid yields its reels when it lists any`() {
+        val overlay =
+            parse(
+                """
+                { "overlay": { "reelPlayerOverlayRenderer": {
+                    "playerOverlay": { "reelPlayerOverlayViewModel": {
+                      "metapanel": { "reelMetapanelViewModel": { "metadataItems": [
+                        { "shortsVideoTitleViewModel": { "text": { "content": "Ride it" } } }
+                      ] } },
+                      "actionBar": { "reelActionBarViewModel": { "buttonViewModels": [
+                        { "pivotButtonViewModel": {
+                            "soundAttributionTitle": { "content": "Ride It [Instrumental]" },
+                            "onClickCommand": { "innertubeCommand": { "showEngagementPanelEndpoint": { "identifier": {
+                              "tag": "engagement-panel-shorts-audio-pivot"
+                            } } } }
+                        } }
+                      ] } }
+                    } }
+                } },
+                  "engagementPanels": [
+                    { "engagementPanelSectionListRenderer": {
+                      "targetId": "engagement-panel-shorts-audio-pivot",
+                      "content": { "richGridRenderer": { "contents": [
+                        { "reelItemRenderer": { "videoId": "abc123def45", "headline": { "simpleText": "A reel" }, "viewCountText": { "simpleText": "1M views" } } },
+                        { "shortsLockupViewModel": { "onTap": { "innertubeCommand": { "reelWatchEndpoint": { "videoId": "xyz987uvw65" } } } } }
+                      ] } }
+                    } }
+                  ]
+                }
+                """.trimIndent(),
+            )
+
+        assertEquals("engagement-panel-shorts-audio-pivot", overlay?.soundTarget)
+        assertEquals(listOf("abc123def45", "xyz987uvw65"), overlay?.soundVideoIds)
+    }
+
+    @Test
+    fun `web audio pivot capture`() {
+        val overlay = ReelFixture(ReelFixture.ITEM_WATCH_WEB_AUDIO_PIVOT).toReelOverlay()
+
+        assertNotNull(overlay)
+        assertEquals("Ride It [Instrumental]", overlay!!.soundTitle)
+        assertNotNull(overlay.soundThumbnailUrl)
+        assertEquals("engagement-panel-shorts-audio-pivot", overlay.soundTarget)
+        // The live panel lists no reels up front: only a continuation token.
+        assertTrue(overlay.soundVideoIds.isEmpty())
+    }
+
+    @Test
     fun `an elements overlay is unreadable`() {
         val overlay =
             parse(

@@ -68,6 +68,15 @@ class QualityManager(
     /** Media3 is adapting over a ladder source, so Auto's own bandwidth checks stand down. */
     var isAdaptiveLadderActive = false
 
+    /**
+     * The tallest rung this video may climb back to after the decoder failed a taller one:
+     * Auto's upgrade path climbs on bandwidth alone, and bandwidth is fine at a rung the
+     * decoder cannot play, so without the cap it would climb straight back into the stutter.
+     * Null until a decoder step-down sets it; a new video clears it.
+     */
+    var decoderLimitedMaxHeight: Int? = null
+        private set
+
     // Available streams
     private var availableVideoStreams: List<VideoStream> = emptyList()
     private var currentVideoStream: VideoStream? = null
@@ -115,6 +124,7 @@ class QualityManager(
         lastQualitySwitchTime = 0L
         isMultiRungDashSource = false
         isAdaptiveLadderActive = false
+        decoderLimitedMaxHeight = null
         applyAdaptiveTrackSelectorDefaults()
     }
 
@@ -460,6 +470,7 @@ class QualityManager(
                     ?: return
             val nextHeight = qualityHeight(next)
             if (nextHeight == lastAdaptiveQualityHeight) return
+            if (decoderLimitedMaxHeight != null && nextHeight > decoderLimitedMaxHeight) return
             val now = System.currentTimeMillis()
             if (now - lastQualitySwitchTime < MIN_QUALITY_SWITCH_INTERVAL_MS) return
             currentVideoStream = next
@@ -484,6 +495,7 @@ class QualityManager(
         val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: return
         val next =
             AutoQualityPolicy.stepUp(current, getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder) ?: return
+        if (decoderLimitedMaxHeight != null && qualityHeight(next) > decoderLimitedMaxHeight) return
         Log.d(
             TAG,
             "Adaptive UPGRADE: ${qualityHeight(current)}p -> ${qualityHeight(next)}p (bandwidth: ${estimatedBandwidth / 1_000_000}Mbps)",
@@ -536,6 +548,31 @@ class QualityManager(
                 "via=${if (viaSeamless) "seamless" else "reload"} src=${if (isMultiRungDashSource) "ladder" else "single"} " +
                 "origin=${if (manual) "manual" else "auto"}",
         )
+    }
+
+    /**
+     * The decoder cannot sustain the current rung — dropped frames faster than the eye can
+     * miss, while the buffer stays full and the bandwidth estimate stays high. It steps down
+     * through the same stall path a rebuffer takes, pinned or Auto alike, and caps this
+     * video's climb at the rung it landed on so Auto does not climb back into the stutter.
+     * True when the rung actually moved down.
+     */
+    fun onDecoderOverload(
+        currentPosition: Long,
+        videoId: String?,
+        bufferedAheadMs: Long,
+    ): Boolean {
+        val before = currentVideoStream?.let(::qualityHeight) ?: return false
+        checkAdaptiveQualityDowngrade(
+            forceCheck = true,
+            currentPosition = currentPosition,
+            videoId = videoId,
+            bufferedAheadMs = bufferedAheadMs,
+        )
+        val after = currentVideoStream?.let(::qualityHeight) ?: return false
+        if (after >= before) return false
+        decoderLimitedMaxHeight = after
+        return true
     }
 
     /**

@@ -8,41 +8,20 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Comment
-import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.ClosedCaption
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Forum
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.ThumbDown
-import androidx.compose.material.icons.outlined.ThumbUp
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Crop
-import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material3.ButtonGroupDefaults
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalToggleButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -55,7 +34,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,7 +44,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaPlaybackControls
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSeekBar
-import io.github.shivytyahoo.glidetube.ui.components.shared.connectedButtonShapes
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
@@ -82,9 +59,6 @@ import org.schabi.newpipe.extractor.stream.StreamSegment
 private val AvatarSize = 28.dp
 private val ChannelNameMaxWidth = 240.dp
 private val ChannelButtonPadding = PaddingValues(start = 6.dp, end = 16.dp)
-private val UtilityButtonWidth = 64.dp
-private val UtilityButtonHeight = 56.dp
-private val UtilityIconSize = 24.dp
 private val TransportWidth = 320.dp
 private val ScrimLeadIn = 120.dp
 private val UpNextLeadIn = 48.dp
@@ -242,12 +216,12 @@ internal fun BoxScope.TvPlayerControls(
                             playPauseFocusRequester = playPauseFocusRequester,
                             modifier = Modifier.width(TransportWidth),
                         )
-                        Spacer(Modifier.weight(1f))
                         TvPlayerUtilities(
                             isLive = isLive,
                             subtitlesAvailable = subtitlesAvailable,
                             subtitlesOn = subtitlesOn,
                             actions = utilityActions,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                     // The row opens on Down from the controls, so it is composed only once someone asks for it.
@@ -365,108 +339,6 @@ private fun TvPlayerTimes(
             text = formatDuration(durationSeconds.coerceAtLeast(0)),
             style = MaterialTheme.typography.labelLarge,
             color = PlayerScrimContentSecondary,
-        )
-    }
-}
-
-/** The panels as one connected group of tonal M3E toggle buttons; captions stay checked while they show. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun TvPlayerUtilities(
-    isLive: Boolean,
-    subtitlesAvailable: Boolean,
-    subtitlesOn: Boolean,
-    actions: TvPlayerUtilityActions,
-) {
-    // The phone player's mode names, as its top bar reads them out.
-    val resizeModes =
-        listOf(
-            stringResource(R.string.resize_fit),
-            stringResource(R.string.resize_zoom_fill),
-            stringResource(R.string.resize_zoom_2x),
-        )
-    val utilities =
-        buildList {
-            add(TvPlayerUtility(Icons.Outlined.ThumbUp, stringResource(R.string.like), actions.onLike, actions.isLiked))
-            add(TvPlayerUtility(Icons.Outlined.ThumbDown, stringResource(R.string.dislike), actions.onDislike, actions.isDisliked))
-            if (subtitlesAvailable) {
-                add(
-                    TvPlayerUtility(
-                        Icons.Outlined.ClosedCaption,
-                        stringResource(R.string.filter_subtitles),
-                        actions.onCaptions,
-                        subtitlesOn,
-                    ),
-                )
-            }
-            add(TvPlayerUtility(Icons.AutoMirrored.Outlined.PlaylistAdd, stringResource(R.string.save), actions.onSave))
-            if (!isLive) {
-                add(TvPlayerUtility(Icons.Outlined.Download, stringResource(R.string.download), actions.onDownload))
-            }
-            if (isLive) {
-                add(TvPlayerUtility(Icons.Outlined.Forum, stringResource(R.string.live_chat), actions.onLiveChat))
-            } else {
-                add(TvPlayerUtility(Icons.AutoMirrored.Outlined.Comment, stringResource(R.string.comments), actions.onComments))
-            }
-            add(TvPlayerUtility(Icons.Outlined.Info, stringResource(R.string.description), actions.onInfo))
-            add(TvPlayerUtility(Icons.Outlined.Settings, stringResource(R.string.player_settings), actions.onSettings))
-            // The resize control the phone player's top bar carries, with its icon and
-            // label for the mode it is in now; each press cycles Fit -> Zoom to fill -> 2x.
-            add(
-                TvPlayerUtility(
-                    icon =
-                        when (actions.resizeMode) {
-                            0 -> Icons.Rounded.AspectRatio
-                            1 -> Icons.Rounded.Crop
-                            else -> Icons.Rounded.ZoomIn
-                        },
-                    label = stringResource(R.string.resize_to, resizeModes[actions.resizeMode]),
-                    onClick = actions.onResize,
-                ),
-            )
-        }
-    Row(horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        utilities.forEachIndexed { index, utility ->
-            TvPlayerUtilityButton(utility = utility, shapes = connectedButtonShapes(index, utilities.size))
-        }
-    }
-}
-
-private class TvPlayerUtility(
-    val icon: ImageVector,
-    val label: String,
-    val onClick: () -> Unit,
-    val checked: Boolean = false,
-)
-
-/** One button of the group; the focused one names itself beneath, so each stays a single icon. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun TvPlayerUtilityButton(
-    utility: TvPlayerUtility,
-    shapes: ToggleButtonShapes,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val focused by interactionSource.collectIsFocusedAsState()
-    val label = utility.label
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        ToggleButton(
-            checked = utility.checked,
-            onCheckedChange = { utility.onClick() },
-            shapes = shapes,
-            colors = FilledTonalToggleButtonDefaults.filledTonalToggleButtonColors(),
-            contentPadding = PaddingValues(0.dp),
-            interactionSource = interactionSource,
-            modifier = Modifier.size(width = UtilityButtonWidth, height = UtilityButtonHeight),
-        ) {
-            Icon(imageVector = utility.icon, contentDescription = label, modifier = Modifier.size(UtilityIconSize))
-        }
-        Text(
-            text = if (focused) label else "",
-            style = MaterialTheme.typography.labelMedium,
-            color = PlayerScrimContent,
-            maxLines = 1,
-            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }

@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Icon
@@ -31,6 +33,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +79,7 @@ internal fun ShortsMetadataOverlay(
     onChannelClick: () -> Unit,
     onSubscribeToggle: () -> Unit,
     onDescriptionClick: () -> Unit,
+    onSoundClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier) {
@@ -148,7 +155,39 @@ internal fun ShortsMetadataOverlay(
 
         if (short.soundTitle.isNotBlank()) {
             Spacer(modifier = Modifier.height(SoundPillSpacing))
-            ShortsSoundPill(title = short.soundTitle, animate = isPlaying)
+            ShortsSoundPill(
+                title = short.soundTitle,
+                animate = isPlaying,
+                onClick = onSoundClick,
+            )
+        }
+
+        if (short.descriptionPage?.aiDisclosure != null) {
+            Spacer(modifier = Modifier.height(SoundPillSpacing))
+            AssistChip(
+                onClick = onDescriptionClick,
+                label = {
+                    Text(
+                        text = stringResource(R.string.made_with_ai),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize),
+                    )
+                },
+                colors =
+                    AssistChipDefaults.assistChipColors(
+                        containerColor = PlayerScrimPanel,
+                        labelColor = PlayerScrimContent,
+                        leadingIconContentColor = PlayerScrimContent,
+                    ),
+                border = null,
+            )
         }
     }
 }
@@ -234,8 +273,24 @@ private fun ShortsLinkedVideoChip(linkedVideo: ShortLinkedVideo) {
 private fun ShortsSoundPill(
     title: String,
     animate: Boolean,
+    onClick: (() -> Unit)? = null,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            if (onClick == null) {
+                Modifier
+            } else {
+                Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onClick)
+                    .focusable()
+                    .semantics {
+                        contentDescription = title
+                        role = Role.Button
+                    }
+            },
+    ) {
         PlayingWaveform(
             color = PlayerScrimContent,
             animate = animate,

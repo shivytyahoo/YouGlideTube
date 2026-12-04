@@ -9,11 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -32,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.HdrBadge
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.UpcomingVideoOverlay
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.gesture.PlayerSpeedBoost
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.PlayerGestureOverlays
@@ -52,6 +58,18 @@ internal fun BoxScope.VideoStageOverlays(session: VideoPlayerStageSession) {
     val video = session.video
     val playerViewModel = session.viewModel
     val prefs = session.prefs
+
+    // The HDR badge sits in the video's top-left corner, under the controls layer: it is visible
+    // while the controls auto-hide during playback, and never covers the back button or any other
+    // control when they show. The cutout inset keeps it clear of a landscape camera cutout.
+    HdrBadge(
+        state = session.playerState.hdrBadgeState,
+        modifier =
+            Modifier
+                .align(Alignment.TopStart)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start + WindowInsetsSides.Top))
+                .padding(start = 12.dp, top = 12.dp),
+    )
 
     PlayerGestureOverlays(
         screenState = screenState,

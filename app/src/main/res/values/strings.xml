@@ -569,6 +569,9 @@
     <string name="quality_badge_fhd">FHD</string>
     <string name="quality_badge_sd">SD</string>
     <string name="quality_badge_height_template">%1$dp</string>
+    <!-- HDR badge on the watch player, shown only for an HDR track on an HDR-capable display -->
+    <string name="hdr_badge">HDR</string>
+    <string name="hdr_badge_60fps">HDR • 60fps</string>
     <string name="filter_subtitles">Subtitles</string>
     <string name="date_any">Any time</string>
     <string name="date_last_hour">Last hour</string>
@@ -673,6 +676,10 @@
     <string name="channel_search_no_results">No results found for "%1$s"</string>
     <!-- History Screen -->
     <string name="music_history">Music History</string>
+    <string name="made_with_ai">Made with AI</string>
+    <string name="how_this_was_made">How this was made</string>
+    <string name="learn_more">Learn more</string>
+    <string name="music_in_this_video">Music in this video</string>
     <string name="remove_from_history">Remove from history</string>
     <string name="share_song_chooser">Share song</string>
     <string name="time_today">Today</string>
@@ -4414,6 +4421,7 @@
     <!-- Google account -->
     <string name="sign_in">Sign in</string>
     <string name="sign_in_to_comment">Sign in to comment</string>
+    <string name="shorts_sign_in_to_vote">Sign in to vote on comments</string>
     <string name="sign_in_to_subscribe_title">Sign in to subscribe</string>
     <string name="sign_in_to_subscribe_message">Subscriptions live on your Google account, just like YouTube. Sign in and this channel joins your account subscriptions.</string>
     <string name="account_title">Google account</string>

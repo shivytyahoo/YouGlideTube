@@ -7,6 +7,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,9 +29,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
+import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerPillIconButton
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimPanel
@@ -71,11 +79,27 @@ internal fun ShortsActionRail(
     channelName: String,
     isDiscSpinning: Boolean,
     modifier: Modifier = Modifier,
+    /**
+     * On a D-pad surface the rail is entered explicitly: the pager hands focus to the
+     * first button through this, and Left on any button hands it back through
+     * [pagerFocusRequester]. Both null keeps the touch path exactly as it was.
+     */
+    railFocusRequester: FocusRequester? = null,
+    pagerFocusRequester: FocusRequester? = null,
+    onRailFocusChanged: (Boolean) -> Unit = {},
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RailSpacing),
-        modifier = modifier,
+        modifier =
+            modifier.then(
+                if (railFocusRequester != null) {
+                    Modifier
+                        .onFocusChanged { onRailFocusChanged(it.hasFocus) }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         ShortsRailAction(
             icon = if (isLiked) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp,
@@ -83,12 +107,14 @@ internal fun ShortsActionRail(
             contentDescription = stringResource(R.string.action_like),
             contentColor = if (isLiked) MaterialTheme.colorScheme.primary else PlayerScrimContent,
             onClick = onLikeClick,
+            buttonModifier = railButtonModifier(railFocusRequester, pagerFocusRequester),
         )
         ShortsRailAction(
             icon = Icons.Outlined.ChatBubbleOutline,
             label = commentLabel,
             contentDescription = stringResource(R.string.action_comments),
             onClick = onCommentsClick,
+            buttonModifier = railButtonModifier(null, pagerFocusRequester),
         )
         ShortsRailAction(
             icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -96,18 +122,21 @@ internal fun ShortsActionRail(
             contentDescription = stringResource(R.string.action_save),
             contentColor = if (isSaved) MaterialTheme.colorScheme.primary else PlayerScrimContent,
             onClick = onSaveClick,
+            buttonModifier = railButtonModifier(null, pagerFocusRequester),
         )
         ShortsRailAction(
             icon = Icons.Outlined.Share,
             label = shareLabel,
             contentDescription = stringResource(R.string.action_share),
             onClick = onShareClick,
+            buttonModifier = railButtonModifier(null, pagerFocusRequester),
         )
         ShortsRailAction(
             icon = Icons.Rounded.MoreVert,
             label = moreLabel,
             contentDescription = stringResource(R.string.cd_more_options),
             onClick = onMoreClick,
+            buttonModifier = railButtonModifier(null, pagerFocusRequester),
         )
         ShortsSoundDisc(
             avatarUrl = channelAvatarUrl,
@@ -124,8 +153,10 @@ private fun ShortsRailAction(
     contentDescription: String,
     onClick: () -> Unit,
     contentColor: Color = PlayerScrimContent,
+    buttonModifier: Modifier = Modifier,
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        val interactionSource = remember { MutableInteractionSource() }
         PlayerPillIconButton(
             onClick = onClick,
             icon = icon,
@@ -134,6 +165,8 @@ private fun ShortsRailAction(
             iconSize = RailIconSize,
             contentColor = contentColor,
             haptic = HapticFeedbackType.TextHandleMove,
+            interactionSource = interactionSource,
+            modifier = buttonModifier.focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
         )
         if (label.isNotBlank()) {
             Spacer(modifier = Modifier.height(RailLabelSpacing))
@@ -145,6 +178,17 @@ private fun ShortsRailAction(
             )
         }
     }
+}
+
+/** The first button takes the rail's entry requester; every button exits Left back to the pager. */
+private fun railButtonModifier(
+    entryRequester: FocusRequester?,
+    pagerFocusRequester: FocusRequester?,
+): Modifier {
+    var modifier = Modifier
+    if (entryRequester != null) modifier = modifier.focusRequester(entryRequester)
+    if (pagerFocusRequester != null) modifier = modifier.focusProperties { left = pagerFocusRequester }
+    return modifier
 }
 
 /**

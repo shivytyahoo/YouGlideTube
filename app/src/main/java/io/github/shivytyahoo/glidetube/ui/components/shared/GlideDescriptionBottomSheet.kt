@@ -13,8 +13,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
@@ -31,8 +34,10 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.RichTextTarget
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.model.plainRichText
+import io.github.shivytyahoo.glidetube.innertube.pages.VideoAiDisclosure
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoDescriptionFactoid
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoDescriptionPage
+import io.github.shivytyahoo.glidetube.innertube.pages.VideoMusicTrack
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.LocalMediaNavigator
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideBottomSheet
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
@@ -46,6 +51,7 @@ import io.github.shivytyahoo.glidetube.utils.DateContext
 import io.github.shivytyahoo.glidetube.utils.formatLikeCount
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
 import io.github.shivytyahoo.glidetube.utils.toAnnotatedString
+import io.github.shivytyahoo.glidetube.utils.youTubeBrowseLink
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -222,6 +228,14 @@ fun GlideDescriptionBottomSheet(
                 layoutResult = descLayoutResult,
             )
 
+            descriptionPage?.aiDisclosure?.let { disclosure ->
+                AiDisclosureSection(
+                    disclosure = disclosure,
+                    tint = tint,
+                    onLearnMoreClick = openLink,
+                )
+            }
+
             if (hashtags.isNotEmpty()) {
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -273,6 +287,19 @@ fun GlideDescriptionBottomSheet(
                 )
             }
 
+            descriptionPage?.musicTracks?.takeIf { it.isNotEmpty() }?.let { tracks ->
+                MusicTracksSection(
+                    tracks = tracks,
+                    tint = tint,
+                    onSongClick = { track -> navigator.openSearch("${track.title} ${track.artist}") },
+                    onArtistClick = { track ->
+                        track.artistBrowseId?.let { browseId ->
+                            youTubeBrowseLink(browseId)?.let { navigator.openLink(it) }
+                        }
+                    },
+                )
+            }
+
             if (tags.isNotEmpty()) {
                 val sortedTags =
                     remember(tags) {
@@ -318,3 +345,119 @@ private val SheetHorizontalPadding = 16.dp
 private val SheetBottomSpacing = 32.dp
 private val SectionSpacing = 16.dp
 private val CardSpacing = 8.dp
+
+@Composable
+private fun AiDisclosureSection(
+    disclosure: VideoAiDisclosure,
+    tint: MediaArtworkTint,
+    onLearnMoreClick: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(DescriptionChipSpacing)) {
+        Text(
+            text = disclosure.sectionTitle ?: stringResource(R.string.how_this_was_made),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = tint.container,
+            contentColor = tint.onContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = disclosure.label ?: stringResource(R.string.made_with_ai),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                disclosure.bodyText?.let { body ->
+                    Text(
+                        text = body,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                disclosure.learnMoreUrl?.let { url ->
+                    Text(
+                        text = stringResource(R.string.learn_more),
+                        color = tint.accent,
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.clickable { onLearnMoreClick(url) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTracksSection(
+    tracks: List<VideoMusicTrack>,
+    tint: MediaArtworkTint,
+    onSongClick: (VideoMusicTrack) -> Unit,
+    onArtistClick: (VideoMusicTrack) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(DescriptionChipSpacing)) {
+        Text(
+            text = stringResource(R.string.music_in_this_video),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        tracks.forEach { track ->
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = tint.container,
+                contentColor = tint.onContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MusicNote,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = track.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.clickable { onSongClick(track) },
+                        )
+                        val separator = " ${stringResource(R.string.metadata_separator)} "
+                        val artistLine =
+                            listOfNotNull(track.artist.takeIf { it.isNotBlank() }, track.album)
+                                .joinToString(separator)
+                        if (artistLine.isNotBlank()) {
+                            Text(
+                                text = artistLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier =
+                                    if (track.artistBrowseId == null) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clickable { onArtistClick(track) }
+                                    },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
