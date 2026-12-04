@@ -12,9 +12,11 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
  * Up Next and the Shorts queue, and turning it off restores exactly what was hidden — the
  * callers keep their unfiltered lists and re-derive from them.
  */
+@JvmName("withoutAiDisclosedVideos")
 fun List<Video>.withoutAiDisclosed(enabled: Boolean): List<Video> = if (!enabled) this else filterNot { it.isAiDisclosed }
 
 /** Drops AI-disclosed video and Short items; channels, playlists and posts have no AI signal. */
+@JvmName("withoutAiDisclosedItems")
 fun List<FeedItem>.withoutAiDisclosed(enabled: Boolean): List<FeedItem> =
     if (!enabled) {
         this
@@ -29,6 +31,7 @@ fun List<FeedItem>.withoutAiDisclosed(enabled: Boolean): List<FeedItem> =
     }
 
 /** Drops AI-disclosed items from each shelf, and a shelf left with nothing in it. */
+@JvmName("withoutAiDisclosedShelves")
 fun List<FeedShelf>.withoutAiDisclosed(enabled: Boolean): List<FeedShelf> =
     if (!enabled) {
         this
