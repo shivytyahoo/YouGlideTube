@@ -470,7 +470,8 @@ class QualityManager(
                     ?: return
             val nextHeight = qualityHeight(next)
             if (nextHeight == lastAdaptiveQualityHeight) return
-            if (decoderLimitedMaxHeight != null && nextHeight > decoderLimitedMaxHeight) return
+            val decoderCap = decoderLimitedMaxHeight
+            if (decoderCap != null && nextHeight > decoderCap) return
             val now = System.currentTimeMillis()
             if (now - lastQualitySwitchTime < MIN_QUALITY_SWITCH_INTERVAL_MS) return
             currentVideoStream = next
@@ -495,7 +496,8 @@ class QualityManager(
         val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: return
         val next =
             AutoQualityPolicy.stepUp(current, getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder) ?: return
-        if (decoderLimitedMaxHeight != null && qualityHeight(next) > decoderLimitedMaxHeight) return
+        val decoderCap = decoderLimitedMaxHeight
+        if (decoderCap != null && qualityHeight(next) > decoderCap) return
         Log.d(
             TAG,
             "Adaptive UPGRADE: ${qualityHeight(current)}p -> ${qualityHeight(next)}p (bandwidth: ${estimatedBandwidth / 1_000_000}Mbps)",

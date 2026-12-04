@@ -185,7 +185,7 @@ private fun railButtonModifier(
     entryRequester: FocusRequester?,
     pagerFocusRequester: FocusRequester?,
 ): Modifier {
-    var modifier = Modifier
+    var modifier: Modifier = Modifier
     if (entryRequester != null) modifier = modifier.focusRequester(entryRequester)
     if (pagerFocusRequester != null) modifier = modifier.focusProperties { left = pagerFocusRequester }
     return modifier
