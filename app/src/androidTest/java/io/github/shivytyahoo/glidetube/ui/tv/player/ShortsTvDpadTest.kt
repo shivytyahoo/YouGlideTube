@@ -32,12 +32,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
-import com.google.common.truth.Truth.assertThat
 import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.ui.components.shared.CommentSortFilter
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsActionRail
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvSidePanelSurface
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -130,10 +130,16 @@ class ShortsTvDpadTest {
         composeRule.runOnIdle { pagerRequester.requestFocus() }
         composeRule.onNodeWithTag("pager").assertIsFocused()
 
-        composeRule.onNodeWithTag("pager").performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithTag("pager").performKeyInput {
+            keyDown(Key.DirectionRight)
+            keyUp(Key.DirectionRight)
+        }
         composeRule.onNodeWithContentDescription("Like").assertIsFocused()
 
-        composeRule.onNodeWithContentDescription("Like").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithContentDescription("Like").performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
         composeRule.onNodeWithContentDescription("Comments").assertIsFocused()
         composeRule.onNodeWithTag("pager").assertIsNotFocused()
     }
@@ -147,7 +153,10 @@ class ShortsTvDpadTest {
         composeRule.runOnIdle { railRequester.requestFocus() }
         composeRule.onNodeWithContentDescription("Like").assertIsFocused()
 
-        composeRule.onNodeWithContentDescription("Like").performKeyInput { pressKey(Key.DirectionLeft) }
+        composeRule.onNodeWithContentDescription("Like").performKeyInput {
+            keyDown(Key.DirectionLeft)
+            keyUp(Key.DirectionLeft)
+        }
         composeRule.onNodeWithTag("pager").assertIsFocused()
     }
 
@@ -207,11 +216,17 @@ class ShortsTvDpadTest {
         composeRule.onNodeWithContentDescription("Close").assertIsFocused()
         composeRule.onNodeWithTag("pager").assertIsNotFocused()
 
-        composeRule.onNodeWithContentDescription("Close").performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.onNodeWithContentDescription("Close").performKeyInput {
+            keyDown(Key.DirectionRight)
+            keyUp(Key.DirectionRight)
+        }
         composeRule.onNodeWithContentDescription("Close").assertIsFocused()
         composeRule.onNodeWithTag("pager").assertIsNotFocused()
 
-        composeRule.onNodeWithContentDescription("Close").performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithContentDescription("Close").performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
         composeRule.onNodeWithTag("pager").assertIsNotFocused()
         composeRule.onNodeWithContentDescription("Close").assertIsNotFocused()
     }
@@ -234,7 +249,7 @@ class ShortsTvDpadTest {
         composeRule.onNodeWithText("Reply").performClick()
         composeRule.waitForIdle()
 
-        assertThat(posted).containsExactly("c1" to "a")
+        assertEquals(listOf("c1" to "a"), posted)
     }
 
     @Test
@@ -248,12 +263,12 @@ class ShortsTvDpadTest {
         composeRule.onAllNodesWithContentDescription("Like").assertCountEquals(1)
         composeRule.onAllNodesWithContentDescription("Like")[0].performClick()
         composeRule.onAllNodesWithContentDescription("Like")[0].assertIsFocused()
-        assertThat(liked).containsExactly("c1")
+        assertEquals(listOf("c1"), liked)
 
         composeRule.onNodeWithText("View 1 reply").performClick()
         composeRule.onAllNodesWithContentDescription("Like").assertCountEquals(2)
         composeRule.onAllNodesWithContentDescription("Like")[1].performClick()
         composeRule.onAllNodesWithContentDescription("Like")[1].assertIsFocused()
-        assertThat(liked).containsExactly("c1", "r1").inOrder()
+        assertEquals(listOf("c1", "r1"), liked)
     }
 }
