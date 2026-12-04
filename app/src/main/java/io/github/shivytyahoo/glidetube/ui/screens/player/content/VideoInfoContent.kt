@@ -230,6 +230,7 @@ internal fun VideoInfoContent(
         },
         onDescriptionClick = { screenState.open(PlayerSheet.Description) },
         hasAiDisclosure = descriptionPage?.aiDisclosure != null,
+        hasAutoDubbedDisclosure = descriptionPage?.autoDubbedDisclosure != null,
     )
 
     if (uiState.isLiveChatAvailable) {

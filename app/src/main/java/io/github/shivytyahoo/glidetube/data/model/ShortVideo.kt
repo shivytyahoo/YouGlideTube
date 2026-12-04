@@ -34,6 +34,9 @@ data class ShortVideo(
     val descriptionPage: VideoDescriptionPage? = null,
     val playerParams: String? = null,
     val linkedVideo: ShortLinkedVideo? = null,
+    // True only on a positive AI identification from the list response that produced this reel
+    // (see Video.isAiDisclosed). Unknown stays false: the filter never hides on missing data.
+    val isAiDisclosed: Boolean = false,
 )
 
 /** The full video a creator linked from their reel. The title is null when YouTube sent none. */
@@ -79,6 +82,7 @@ fun Video.toShortVideo(): ShortVideo =
         description = description,
         uploadDate = uploadDate,
         timestamp = timestamp,
+        isAiDisclosed = isAiDisclosed,
     )
 
 /** The shape the shared sheets, cards and history take. */
@@ -97,5 +101,6 @@ fun ShortVideo.toVideo(): Video =
         description = description,
         channelThumbnailUrl = channelThumbnailUrl,
         isShort = true,
+        isAiDisclosed = isAiDisclosed,
         commentCountText = commentCount.takeIf { it > 0L }?.let(::formatViewCount).orEmpty(),
     )

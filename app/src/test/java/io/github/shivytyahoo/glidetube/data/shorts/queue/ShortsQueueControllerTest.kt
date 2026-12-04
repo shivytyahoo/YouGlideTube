@@ -336,6 +336,47 @@ class ShortsQueueControllerTest {
             assertEquals(listOf("a", "c"), ids(controller))
         }
 
+    // ── Reinsert (the AI Filter's way back) ──
+
+    @Test
+    fun `reinsert puts a removed short back at the end of the queue`() =
+        runTest {
+            val controller = ShortsQueueController(FakeLoader(listOf(shorts("a", "b", "c"))))
+            controller.loadInitial(null)
+            val removed = controller.items.value.first { it.id == "b" }
+
+            controller.remove("b")
+
+            assertEquals(ShortsQueueChange.ListOnly, controller.reinsert(listOf(removed)))
+            assertEquals(listOf("a", "c", "b"), ids(controller))
+        }
+
+    @Test
+    fun `reinsert skips a short already in the queue and reports nothing to do`() =
+        runTest {
+            val controller = ShortsQueueController(FakeLoader(listOf(shorts("a", "b"))))
+            controller.loadInitial(null)
+            val present = controller.items.value.first { it.id == "a" }
+
+            assertEquals(ShortsQueueChange.None, controller.reinsert(listOf(present)))
+            assertEquals(listOf("a", "b"), ids(controller))
+        }
+
+    @Test
+    fun `a reinserted short is not re-added by the next append`() =
+        runTest {
+            val primary = FakeLoader(listOf(shorts("a", "b"), shorts("b")))
+            val controller = ShortsQueueController(primary)
+            controller.loadInitial(null)
+            val removed = controller.items.value.first { it.id == "b" }
+
+            controller.remove("b")
+            controller.reinsert(listOf(removed))
+            controller.loadMore()
+
+            assertEquals(listOf("a", "b"), ids(controller))
+        }
+
     @Test
     fun `removing a channel drops every one of its shorts and keeps the position on the same short`() =
         runTest {

@@ -679,6 +679,7 @@
     <!-- History Screen -->
     <string name="music_history">Music History</string>
     <string name="made_with_ai">Made with AI</string>
+    <string name="auto_dubbed">Auto-dubbed</string>
     <string name="how_this_was_made">How this was made</string>
     <string name="learn_more">Learn more</string>
     <string name="music_in_this_video">Music in this video</string>
@@ -1239,6 +1240,8 @@
     <string name="settings_open_music_player_on_play_summary">Off keeps a new song in the mini player</string>
     <string name="content_settings_hide_watched_home_title">Hide Watched Videos from Home</string>
     <string name="content_settings_hide_watched_home_subtitle">Hide videos you\'ve watched from Home</string>
+    <string name="content_settings_ai_filter_title">AI Filter</string>
+    <string name="content_settings_ai_filter_subtitle">Hide videos and Shorts disclosed as made with AI, everywhere in the app</string>
     <string name="content_settings_hide_watched_subscriptions_title">Hide Watched Videos from Subscriptions</string>
     <string name="content_settings_hide_watched_subscriptions_subtitle">Hide videos you\'ve watched from Subscriptions</string>
     <string name="content_settings_hide_unplayable_subscriptions_title">Hide Unplayable Videos from Subscriptions</string>

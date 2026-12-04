@@ -8,6 +8,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelTabContent
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelTabKind
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -27,6 +28,7 @@ class FeedTabPagingSource(
     private val kind: ChannelTabKind,
     private val sortToken: String? = null,
     private var owner: FeedItemOwner = FeedItemOwner(id = browseId),
+    private val aiFilterEnabled: Boolean = false,
     private val onPageLoaded: (ChannelTabContent) -> Unit = {},
 ) : PagingSource<String, FeedItem>() {
     private val seen = DistinctKeyTracker()
@@ -47,7 +49,7 @@ class FeedTabPagingSource(
             if (cursor == null || page.filters.isNotEmpty()) onPageLoaded(page)
 
             LoadResult.Page(
-                data = seen.filter(page.items) { it.pagingKey() },
+                data = seen.filter(page.items.withoutAiDisclosed(aiFilterEnabled)) { it.pagingKey() },
                 prevKey = null,
                 nextKey = page.continuation,
             )

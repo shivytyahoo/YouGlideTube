@@ -16,6 +16,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.home.HOME_PREFETCH_TRIGGER_REM
 import io.github.shivytyahoo.glidetube.ui.screens.home.filterValid
 import io.github.shivytyahoo.glidetube.ui.screens.home.filterWatched
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -69,12 +70,34 @@ class HomeChipFeeds
         @Volatile
         private var localFeaturesEnabled = false
 
+        /** The AI Filter, handed down by Home: the chip cache keeps raw pages, so a flip only re-publishes. */
+        @Volatile
+        private var aiFilterEnabled = false
+
         /** The opt-in from Settings; republishes the row so the chips appear or go away live. */
         fun setLocalFeaturesEnabled(enabled: Boolean) {
             if (localFeaturesEnabled == enabled) return
             localFeaturesEnabled = enabled
             publishChips()
         }
+
+        /**
+         * The AI Filter from Settings. The cache keeps the raw page, so flipping it re-publishes
+         * the selected chip's feed from the cache — no refetch, and off restores it whole.
+         */
+        fun setAiFilterEnabled(enabled: Boolean) {
+            if (aiFilterEnabled == enabled) return
+            aiFilterEnabled = enabled
+            val chip = chipFor(chipsState.value.selected) ?: return
+            if (chip == HomeChip.All) return
+            cache.get(chip, System.currentTimeMillis())?.let { cached ->
+                chipsState.update { if (it.selected == chip.key) it.copy(feed = cached.withAiFilter()) else it }
+            }
+        }
+
+        /** The published view of a feed under the current AI Filter; the cache keeps the raw one. */
+        private fun ChipFeed.withAiFilter(): ChipFeed =
+            if (this is ChipFeed.Videos) copy(videos = videos.withoutAiDisclosed(aiFilterEnabled)) else this
 
         @Volatile
         private var topics: List<HomeChip.Topic> = emptyList()
@@ -129,7 +152,7 @@ class HomeChipFeeds
                 return
             }
             chipsState.update {
-                it.copy(selected = chip.key, feed = cache.get(chip, System.currentTimeMillis()) ?: ChipFeed.Loading)
+                it.copy(selected = chip.key, feed = cache.get(chip, System.currentTimeMillis())?.withAiFilter() ?: ChipFeed.Loading)
             }
             load(chip, force = false)
         }
@@ -178,7 +201,7 @@ class HomeChipFeeds
             val now = System.currentTimeMillis()
             if (!force) {
                 cache.get(chip, now)?.let { cached ->
-                    chipsState.update { if (it.selected == chip.key) it.copy(feed = cached) else it }
+                    chipsState.update { if (it.selected == chip.key) it.copy(feed = cached.withAiFilter()) else it }
                     return
                 }
             }
@@ -278,7 +301,7 @@ class HomeChipFeeds
                         }
                     if (feed != ChipFeed.Failed) cache.put(chip, feed, System.currentTimeMillis())
                     chipsState.update {
-                        if (it.selected == chip.key) it.copy(feed = feed, isRefreshing = false) else it
+                        if (it.selected == chip.key) it.copy(feed = feed.withAiFilter(), isRefreshing = false) else it
                     }
                 }
         }
@@ -391,18 +414,25 @@ class HomeChipFeeds
                             }
 
                             is ChipPageResult.Done -> {
-                                val shown = feed.videos.mapTo(HashSet()) { it.id }
+                                // The published feed is already AI-filtered, so the raw base
+                                // comes from the cache: appending to the published list would
+                                // lose hidden videos from the cache, and turning the filter off
+                                // could never bring them back.
+                                val rawBase =
+                                    (cache.get(chip, System.currentTimeMillis()) as? ChipFeed.Videos)?.videos
+                                        ?: feed.videos
+                                val shown = rawBase.mapTo(HashSet()) { it.id }
                                 val fresh = result.videos.filterNot { it.id in shown }
                                 val updated =
                                     feed.copy(
-                                        videos = feed.videos + fresh,
+                                        videos = rawBase + fresh,
                                         hasMorePages = result.hasMore,
                                         isLoadingMore = false,
                                         loadMoreFailed = false,
                                     )
                                 cache.replace(chip, updated)
                                 chipsState.update {
-                                    if (it.selected == chip.key) it.copy(feed = updated) else it
+                                    if (it.selected == chip.key) it.copy(feed = updated.withAiFilter()) else it
                                 }
                             }
                         }

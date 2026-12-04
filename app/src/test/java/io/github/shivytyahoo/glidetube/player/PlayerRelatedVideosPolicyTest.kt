@@ -1,0 +1,70 @@
+package io.github.shivytyahoo.glidetube.player
+
+import com.google.common.truth.Truth.assertThat
+import io.github.shivytyahoo.glidetube.data.model.Video
+import org.junit.Test
+
+class PlayerRelatedVideosPolicyTest {
+    private fun video(
+        id: String,
+        isAiDisclosed: Boolean = false,
+        isShort: Boolean = false,
+    ) = Video(
+        id = id,
+        title = "t-$id",
+        channelName = "c",
+        channelId = "ch",
+        thumbnailUrl = "",
+        duration = 60,
+        viewCount = 1,
+        uploadDate = "today",
+        isShort = isShort,
+        isAiDisclosed = isAiDisclosed,
+    )
+
+    @Test
+    fun `off, an AI-disclosed video stays in Up Next`() {
+        val candidates = listOf(video("plain"), video("ai", isAiDisclosed = true))
+        assertThat(PlayerRelatedVideosPolicy.sanitize("now", candidates).map { it.id })
+            .containsExactly("plain", "ai")
+    }
+
+    @Test
+    fun `on, an AI-disclosed video is dropped from Up Next`() {
+        val candidates = listOf(video("plain"), video("ai", isAiDisclosed = true))
+        assertThat(PlayerRelatedVideosPolicy.sanitize("now", candidates, aiFilterEnabled = true).map { it.id })
+            .containsExactly("plain")
+    }
+
+    @Test
+    fun `on, an unknown video keeps showing`() {
+        val candidates = listOf(video("unknown"))
+        assertThat(PlayerRelatedVideosPolicy.sanitize("now", candidates, aiFilterEnabled = true).map { it.id })
+            .containsExactly("unknown")
+    }
+
+    @Test
+    fun `on, select falls back to the next list when the first is all AI`() {
+        val primary = listOf(video("ai", isAiDisclosed = true))
+        val fallback = listOf(video("fb"))
+        val selected =
+            PlayerRelatedVideosPolicy.select(
+                videoId = "now",
+                primary = primary,
+                fallback = fallback,
+                current = emptyList(),
+                aiFilterEnabled = true,
+            )
+        assertThat(selected.map { it.id }).containsExactly("fb")
+    }
+
+    @Test
+    fun `on, the AI filter composes with the shorts filter`() {
+        val candidates = listOf(video("ai-short", isAiDisclosed = true, isShort = true), video("plain"))
+        assertThat(
+            PlayerRelatedVideosPolicy
+                .sanitize("now", candidates, shortsEnabled = false, aiFilterEnabled = true)
+                .map { it.id },
+        ).containsExactly("plain")
+    }
+}

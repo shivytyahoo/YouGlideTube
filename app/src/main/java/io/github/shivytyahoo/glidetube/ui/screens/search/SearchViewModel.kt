@@ -11,6 +11,7 @@ import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.shivytyahoo.glidetube.data.engagement.SessionExclusions
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.SearchFilter
 import io.github.shivytyahoo.glidetube.data.local.SearchHistoryRepository
@@ -20,7 +21,6 @@ import io.github.shivytyahoo.glidetube.data.paging.SearchPagingSource
 import io.github.shivytyahoo.glidetube.data.paging.SearchResultItem
 import io.github.shivytyahoo.glidetube.data.paging.WatchedVideoLookup
 import io.github.shivytyahoo.glidetube.data.paging.watchedVideoIds
-import io.github.shivytyahoo.glidetube.data.engagement.SessionExclusions
 import io.github.shivytyahoo.glidetube.data.search.SearchSuggestionsRepository
 import io.github.shivytyahoo.glidetube.data.shorts.ShortsContentFilter
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueHandoff
@@ -76,7 +76,8 @@ class SearchViewModel
                 .filterNotNull()
                 .filter { it.query.isNotBlank() }
                 .combine(shortsContentFilter.enabled) { key, shortsEnabled -> key to shortsEnabled }
-                .flatMapLatest { (key, shortsEnabled) ->
+                .combine(preferences.aiFilterEnabled) { (key, shortsEnabled), aiFilter -> Triple(key, shortsEnabled, aiFilter) }
+                .flatMapLatest { (key, shortsEnabled, aiFilter) ->
                     Pager(
                         config =
                             PagingConfig(
@@ -90,6 +91,7 @@ class SearchViewModel
                                 query = key.query,
                                 filter = key.filter,
                                 shortsEnabled = shortsEnabled,
+                                aiFilterEnabled = aiFilter,
                                 onHeader = ::onHeader,
                                 watchedVideos = watchedVideos,
                                 exclusions = { sessionExclusions.snapshot() },
@@ -120,7 +122,6 @@ class SearchViewModel
             }
             _uiState.value = SearchUiState(query = query, filters = filters)
             _searchKey.value = SearchKey(query, filters)
-
         }
 
         /** A search the user asked for, kept in history with its filters. Typing on TV goes through [search] and is not kept. */

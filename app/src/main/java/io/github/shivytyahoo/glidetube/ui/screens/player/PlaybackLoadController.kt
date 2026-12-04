@@ -1,15 +1,15 @@
 package io.github.shivytyahoo.glidetube.ui.screens.player
 
 import android.content.Context
-import dagger.hilt.android.EntryPointAccessors
 import android.util.Log
+import dagger.hilt.android.EntryPointAccessors
+import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
+import io.github.shivytyahoo.glidetube.data.engagement.SessionExclusions
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
 import io.github.shivytyahoo.glidetube.data.localmedia.LocalMediaDetails
 import io.github.shivytyahoo.glidetube.data.localmedia.LocalMediaIds
 import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
-import io.github.shivytyahoo.glidetube.data.engagement.SessionExclusions
 import io.github.shivytyahoo.glidetube.data.video.AutoDownloadResolution
 import io.github.shivytyahoo.glidetube.data.video.AutoDownloadTrigger
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
@@ -91,6 +91,11 @@ internal class PlaybackLoadController(
     var exclusions: FeedExclusions = FeedExclusions.NONE
         private set
 
+    /** The AI Filter, so the related list and autoplay drop disclosed videos like hidden ones. */
+    @Volatile
+    var aiFilterEnabled: Boolean = false
+        private set
+
     val isInFlight: Boolean
         get() = activeLoadJob?.isActive == true
 
@@ -118,6 +123,9 @@ internal class PlaybackLoadController(
             .launchIn(scope)
         playerPreferences.originalTitles
             .onEach { originalTitles = it }
+            .launchIn(scope)
+        playerPreferences.aiFilterEnabled
+            .onEach { aiFilterEnabled = it }
             .launchIn(scope)
     }
 

@@ -4,13 +4,13 @@ import android.content.Context
 import io.github.shivytyahoo.glidetube.data.account.AccountSessionManager
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPager
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPlaybackState
+import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.engagement.VideoEngagementUseCase
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedCacheRepository
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
 import io.github.shivytyahoo.glidetube.data.localmedia.LocalSubtitles
 import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.repository.LiveChatRepository
 import io.github.shivytyahoo.glidetube.data.repository.SponsorBlockRepository
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
@@ -59,6 +59,7 @@ internal class PlayerCollaborators(
     shortsEnabled: () -> Boolean,
     originalTitles: () -> Boolean,
     exclusions: () -> FeedExclusions,
+    aiFilterEnabled: () -> Boolean,
 ) {
     val comments =
         CommentsPager(
@@ -109,6 +110,7 @@ internal class PlayerCollaborators(
             relatedVideosFor = ::relatedVideosFor,
             shortsEnabled = shortsEnabled,
             exclusions = exclusions,
+            aiFilterEnabled = aiFilterEnabled,
             isPlaybackCurrent = isLoadCurrent,
             onResult = { result -> sessionApplier.applySecondary(result) },
         )

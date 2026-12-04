@@ -39,7 +39,9 @@ fun JsonElement.harvestFeedPage(): ServerFeedPage {
         inShortsContext: Boolean,
     ) {
         when (node) {
-            is JsonArray -> node.forEach { walk(it, inShortsContext) }
+            is JsonArray -> {
+                node.forEach { walk(it, inShortsContext) }
+            }
 
             is JsonObject -> {
                 val shortsContext =
@@ -66,7 +68,9 @@ fun JsonElement.harvestFeedPage(): ServerFeedPage {
                 node.values.forEach { walk(it, shortsContext) }
             }
 
-            else -> Unit
+            else -> {
+                Unit
+            }
         }
     }
     walk(this, inShortsContext = false)
@@ -127,9 +131,16 @@ private fun JsonObject.toHarvestedVideo(isShort: Boolean): Video? {
         uploadDate = uploadText,
         timestamp = RelativeUploadDateParser.parse(uploadText, YouTube.locale.hl) ?: 0L,
         channelThumbnailUrl =
-            this["channelThumbnail"].largestImageUrl().orEmpty()
+            this["channelThumbnail"]
+                .largestImageUrl()
+                .orEmpty()
                 .ifEmpty { nestedChannelThumbnail().orEmpty() },
         isShort = isShort,
+        // The strict parser already reads these two badge slots; the harvester only runs
+        // when it found nothing, so it repeats the check rather than dropping the signal.
+        isAiDisclosed =
+            this["badges"].metadataBadges().any { it == "AI" } ||
+                lockupMetadataBadgeTexts().any { it == "AI" },
     )
 }
 

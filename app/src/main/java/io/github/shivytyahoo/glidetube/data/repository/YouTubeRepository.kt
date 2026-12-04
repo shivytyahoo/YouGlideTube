@@ -1,7 +1,5 @@
 package io.github.shivytyahoo.glidetube.data.repository
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-
 import android.util.Log
 import android.util.LruCache
 import io.github.shivytyahoo.glidetube.data.comments.CommentsPageResult
@@ -23,6 +21,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.parseYouTubeViewCount
 import io.github.shivytyahoo.glidetube.innertube.pages.search.resultVideos
 import io.github.shivytyahoo.glidetube.player.stream.InFlightRequestCoalescer
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import io.github.shivytyahoo.glidetube.utils.avatarImageIdentityKey
 import io.github.shivytyahoo.glidetube.utils.bestImageUrl
@@ -56,8 +55,8 @@ import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Singleton
 /** A posted reply plus, when the answer carried it, the reply's real server row. */
+@Singleton
 data class PostReplyResult(
     val posted: Boolean,
     val serverReply: Comment?,
@@ -527,17 +526,17 @@ class YouTubeRepository
                 }
             }
 
+        /** Account-scoped responses must not survive an account switch. */
+        fun clearWatchNextCache() {
+            watchNextCache.evictAll()
+        }
+
         /**
          * The web watch response for [videoId], fetched once and shared.
          *
          * Returns null when the request fails; callers fall back to whatever they used before
          * rather than failing the surface.
          */
-        /** Account-scoped responses must not survive an account switch. */
-        fun clearWatchNextCache() {
-            watchNextCache.evictAll()
-        }
-
         suspend fun watchNextResponse(videoId: String): JsonElement? {
             watchNextCache.get(videoId)?.let { return it }
             return watchNextCoalescer.run(videoId) {
@@ -671,10 +670,8 @@ class YouTubeRepository
                 val candidates =
                     page?.createCommentParamsCandidates?.takeIf { it.isNotEmpty() }
                         ?: listOfNotNull(createParams)
-                ShivLog.i("commentBox video=$videoId params=${createParams != null} candidates=${candidates.size}",
-                )
-                ShivLog.i("commentTokenPaths video=$videoId paths=${page?.createCommentParamsPaths}",
-                )
+                ShivLog.i("commentBox video=$videoId params=${createParams != null} candidates=${candidates.size}")
+                ShivLog.i("commentTokenPaths video=$videoId paths=${page?.createCommentParamsPaths}")
                 if (page != null && (page.comments.isNotEmpty() || createParams != null)) {
                     return@withContext CommentsPageResult(
                         comments = page.comments,
@@ -789,7 +786,8 @@ class YouTubeRepository
                 // the mutation batch instead of waiting on a list fetch that may never come.
                 val serverReply =
                     runCatching {
-                        io.github.shivytyahoo.glidetube.innertube.pages.parsePostedReply(body, commentText)
+                        io.github.shivytyahoo.glidetube.innertube.pages
+                            .parsePostedReply(body, commentText)
                     }.getOrNull()
                 PostReplyResult(posted = true, serverReply = serverReply)
             }
@@ -1387,6 +1385,7 @@ internal object WatchMetadataVideoMapper {
                 // Parse the real age; 0 means unknown (callers fall back to text).
                 timestamp = RelativeUploadDateParser.parse(uploadDateText, YouTube.locale.hl) ?: 0L,
                 isLive = isLive,
+                isAiDisclosed = cv.isAiDisclosed,
             )
         }
 }

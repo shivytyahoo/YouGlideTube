@@ -2,10 +2,10 @@ package io.github.shivytyahoo.glidetube.data.paging
 
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
+import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.local.SearchFilter
 import io.github.shivytyahoo.glidetube.data.local.WatchState
 import io.github.shivytyahoo.glidetube.data.model.DistinctKeyTracker
-import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
@@ -14,6 +14,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.videoOrNull
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchHeader
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchResultsPage
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchSection
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 
 /**
  * One InnerTube request per page, and nothing after it.
@@ -29,6 +30,7 @@ class SearchPagingSource(
     private val query: String,
     private val filter: SearchFilter = SearchFilter.DEFAULT,
     private val shortsEnabled: Boolean = true,
+    private val aiFilterEnabled: Boolean = false,
     private val onHeader: (SearchHeader) -> Unit = {},
     private val loadPage: SearchPageLoader = DefaultSearchPageLoader,
     private val watchedVideos: WatchedVideoLookup = WatchedVideoLookup { emptySet() },
@@ -52,11 +54,11 @@ class SearchPagingSource(
                 val page = loadPage(query, filter.toSearchParams(), continuation)
                 if (params.key == null && requests == 0) onHeader(page.header)
                 requests++
-                val items = page.toResultItems(shortsEnabled).withoutHidden(hidden)
+                val items = page.toResultItems(shortsEnabled).withoutHidden(hidden).withoutAiDisclosed(aiFilterEnabled)
                 results +=
                     loadedItemKeys.filter(items.watchFiltered()) { it.identityKey() }
                 continuation = page.continuation
-            } while (watchState != WatchState.ANY &&
+            } while ((watchState != WatchState.ANY || aiFilterEnabled) &&
                 results.size < MIN_FILTERED_PAGE &&
                 continuation != null &&
                 requests < MAX_REQUESTS_PER_LOAD
@@ -152,6 +154,40 @@ internal fun List<SearchResultItem>.withoutHidden(exclusions: FeedExclusions): L
 
             is SearchResultItem.ShelfResult -> {
                 val videos = item.videos.filterNot { exclusions.hides(it) }
+                when {
+                    videos.isNotEmpty() -> item.copy(videos = videos)
+                    item.posts.isNotEmpty() -> item
+                    else -> null
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Drops AI-disclosed results, the way [withoutHidden] drops blocked creators: a video result
+ * goes whole, and a shelf loses only its AI videos — a shelf left with nothing goes, rather
+ * than staying as a heading over a gap. Only a positive identification hides anything.
+ */
+internal fun List<SearchResultItem>.withoutAiDisclosed(enabled: Boolean): List<SearchResultItem> {
+    if (!enabled) return this
+
+    return mapNotNull { item ->
+        when (item) {
+            is SearchResultItem.VideoResult -> {
+                item.takeUnless { it.video.isAiDisclosed }
+            }
+
+            is SearchResultItem.ChannelResult -> {
+                item
+            }
+
+            is SearchResultItem.PlaylistResult -> {
+                item
+            }
+
+            is SearchResultItem.ShelfResult -> {
+                val videos = item.videos.withoutAiDisclosed(true)
                 when {
                     videos.isNotEmpty() -> item.copy(videos = videos)
                     item.posts.isNotEmpty() -> item

@@ -43,6 +43,10 @@ data class Video(
     val isVerifiedChannel: Boolean = false,
     // YouTube's own pills on a search result — "4K", "CC", "New" — already localised.
     val badges: List<String> = emptyList(),
+    // True only when the response positively identified this video as AI-disclosed (the "AI"
+    // badge on a list item, or the watch page's "How this was made" panel). False means
+    // unknown, never "not AI": the filter hides only positives, never unknowns.
+    val isAiDisclosed: Boolean = false,
     // The sentence from the description or transcript that matched the query, on search results only.
     val snippet: String = "",
     val snippetHighlights: List<IntRange> = emptyList(),

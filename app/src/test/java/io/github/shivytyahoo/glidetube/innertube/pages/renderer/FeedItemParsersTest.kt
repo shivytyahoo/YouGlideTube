@@ -54,6 +54,85 @@ class FeedItemParsersTest {
     ) =
         """[ { "thumbnailBottomOverlayViewModel": { "badges": [ { "thumbnailBadgeViewModel": { "text": "$text", "badgeStyle": "$style" } } ] } } ]"""
 
+    /** A metadata row carrying only badges — the slot an "AI" disclosure badge lives in. */
+    private fun badgeRow(text: String) = """[ { "badges": [ { "badgeViewModel": { "badgeText": { "content": "$text" } } } ] } ]"""
+
+    @Test
+    fun `a video renderer with an AI badge is AI-disclosed`() {
+        val parsed =
+            item(
+                """
+                { "videoRenderer": {
+                  "videoId": "ai1",
+                  "title": { "runs": [ { "text": "AI item" } ] },
+                  "lengthText": { "simpleText": "1:00" },
+                  "viewCountText": { "simpleText": "100 views" },
+                  "publishedTimeText": { "simpleText": "1 day ago" },
+                  "badges": [ { "metadataBadgeRenderer": { "label": "AI", "style": "BADGE_STYLE_TYPE_SIMPLE" } } ],
+                  "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.test/ai1.jpg", "width": 480, "height": 360 } ] }
+                } }
+                """.trimIndent(),
+            )
+
+        assertTrue((parsed as FeedItem.VideoItem).video.isAiDisclosed)
+    }
+
+    @Test
+    fun `a video renderer without an AI badge is not AI-disclosed`() {
+        val parsed =
+            item(
+                """
+                { "videoRenderer": {
+                  "videoId": "plain1",
+                  "title": { "runs": [ { "text": "Plain item" } ] },
+                  "lengthText": { "simpleText": "1:00" },
+                  "viewCountText": { "simpleText": "100 views" },
+                  "publishedTimeText": { "simpleText": "1 day ago" },
+                  "badges": [ { "metadataBadgeRenderer": { "label": "New", "style": "BADGE_STYLE_TYPE_SIMPLE" } } ],
+                  "thumbnail": { "thumbnails": [ { "url": "https://i.ytimg.test/plain1.jpg", "width": 480, "height": 360 } ] }
+                } }
+                """.trimIndent(),
+            )
+
+        assertFalse((parsed as FeedItem.VideoItem).video.isAiDisclosed)
+    }
+
+    @Test
+    fun `a lockup with an AI metadata badge is AI-disclosed`() {
+        val video =
+            (
+                item(
+                    lockup(
+                        "ai2",
+                        "LOCKUP_CONTENT_TYPE_VIDEO",
+                        "AI video",
+                        rows = badgeRow("AI"),
+                        overlays = durationOverlay("10:00"),
+                    ),
+                ) as FeedItem.VideoItem
+            ).video
+
+        assertTrue(video.isAiDisclosed)
+    }
+
+    @Test
+    fun `a lockup with any other metadata badge is not AI-disclosed`() {
+        val video =
+            (
+                item(
+                    lockup(
+                        "plain2",
+                        "LOCKUP_CONTENT_TYPE_VIDEO",
+                        "Plain video",
+                        rows = badgeRow("New"),
+                        overlays = durationOverlay("10:00"),
+                    ),
+                ) as FeedItem.VideoItem
+            ).video
+
+        assertFalse(video.isAiDisclosed)
+    }
+
     @Test
     fun `a finished stream keeps its duration and is neither live nor upcoming`() {
         val video =

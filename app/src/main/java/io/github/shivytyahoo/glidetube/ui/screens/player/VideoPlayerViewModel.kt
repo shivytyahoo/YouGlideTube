@@ -39,6 +39,7 @@ import io.github.shivytyahoo.glidetube.player.stream.UpcomingPremiereProbe
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.*
 import io.github.shivytyahoo.glidetube.utils.NetworkState
 import io.github.shivytyahoo.glidetube.utils.ShivLog
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.*
@@ -93,6 +94,14 @@ class VideoPlayerViewModel
         private val _uiState = MutableStateFlow(VideoPlayerUiState())
         val uiState: StateFlow<VideoPlayerUiState> = _uiState.asStateFlow()
 
+        /**
+         * The Up Next list as it loaded, before the AI Filter cut it: the raw list is not
+         * retained anywhere else, so without this the filter could not give a video back on
+         * off. Keyed by video id; a new video loads its own list, so a stale stash never
+         * applies.
+         */
+        private var unfilteredRelatedVideos: Pair<String, List<Video>>? = null
+
         private val collaborators: PlayerCollaborators =
             PlayerCollaborators(
                 context = context,
@@ -119,6 +128,7 @@ class VideoPlayerViewModel
                 shortsEnabled = { loads.shortsEnabled },
                 originalTitles = { loads.originalTitles },
                 exclusions = { loads.exclusions },
+                aiFilterEnabled = { loads.aiFilterEnabled },
             )
 
         private val comments = collaborators.comments
@@ -242,6 +252,29 @@ class VideoPlayerViewModel
                 .launchIn(viewModelScope)
 
             playerPreferences.liveChatEnabled.onEach(liveChat::setEnabled).launchIn(viewModelScope)
+
+            // The AI Filter on the Up Next list already on screen: on, the current list drops
+            // its disclosed videos in place and the raw list is stashed; off, the stash comes
+            // back for the video still on screen. A new video loads its own list, filtered at
+            // load time, so a stale stash never applies.
+            playerPreferences.aiFilterEnabled
+                .onEach { enabled ->
+                    val current = _uiState.value
+                    val videoId = current.cachedVideo?.id ?: return@onEach
+                    if (enabled) {
+                        val raw = current.relatedVideos
+                        if (raw.any { it.isAiDisclosed }) {
+                            unfilteredRelatedVideos = videoId to raw
+                            _uiState.value = current.copy(relatedVideos = raw.withoutAiDisclosed(true))
+                        }
+                    } else {
+                        val (stashedId, stashed) = unfilteredRelatedVideos ?: return@onEach
+                        if (stashedId == videoId) {
+                            unfilteredRelatedVideos = null
+                            _uiState.value = current.copy(relatedVideos = stashed)
+                        }
+                    }
+                }.launchIn(viewModelScope)
 
             combine(liveChat.messages, liveChat.isLoading, liveChat.isAvailable, ::Triple)
                 .onEach { (messages, isLoading, isAvailable) ->

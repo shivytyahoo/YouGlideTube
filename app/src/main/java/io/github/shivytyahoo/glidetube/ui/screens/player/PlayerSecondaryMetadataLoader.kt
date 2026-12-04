@@ -1,9 +1,9 @@
 package io.github.shivytyahoo.glidetube.ui.screens.player
 
 import android.util.Log
+import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.innertube.models.response.VideoChapter
 import io.github.shivytyahoo.glidetube.innertube.models.response.VideoHeatmap
@@ -95,6 +95,7 @@ internal class PlayerSecondaryMetadataLoader(
     private val relatedVideosFor: (String) -> List<Video>,
     private val shortsEnabled: () -> Boolean,
     private val exclusions: () -> FeedExclusions,
+    private val aiFilterEnabled: () -> Boolean,
     private val isPlaybackCurrent: (Long) -> Boolean,
     private val onResult: (SecondaryMetadata) -> Unit,
 ) {
@@ -329,6 +330,7 @@ internal class PlayerSecondaryMetadataLoader(
                 current = relatedVideosFor(videoId),
                 shortsEnabled = shortsEnabled(),
                 exclusions = exclusions(),
+                aiFilterEnabled = aiFilterEnabled(),
             )
         if (selected.isNotEmpty()) {
             relatedLoad.takeOver(videoId, loadToken)
@@ -351,6 +353,7 @@ internal class PlayerSecondaryMetadataLoader(
                         candidates = playerManager.relatedCandidatesFor(videoId),
                         shortsEnabled = shortsEnabled(),
                         exclusions = exclusions(),
+                        aiFilterEnabled = aiFilterEnabled(),
                     )
                 if (managerCandidates.isNotEmpty()) {
                     publish(videoId, managerCandidates, loadToken)
@@ -371,6 +374,7 @@ internal class PlayerSecondaryMetadataLoader(
                         current = currentState().relatedVideos,
                         shortsEnabled = shortsEnabled(),
                         exclusions = exclusions(),
+                        aiFilterEnabled = aiFilterEnabled(),
                     )
                 if (resolved.isNotEmpty()) {
                     publish(videoId, resolved, loadToken)
@@ -437,6 +441,7 @@ internal class PlayerSecondaryMetadataLoader(
                                 ?: meta.relatedVideos,
                         shortsEnabled = shortsEnabled(),
                         exclusions = exclusions(),
+                        aiFilterEnabled = aiFilterEnabled(),
                     )
                 val related =
                     metadataRelated.ifEmpty {

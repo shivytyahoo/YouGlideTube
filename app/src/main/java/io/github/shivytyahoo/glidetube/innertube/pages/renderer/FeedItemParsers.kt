@@ -63,9 +63,10 @@ internal fun JsonElement?.toFeedItem(owner: FeedItemOwner): FeedItem? {
             ?.get("content")
             .objectOrNull()
             ?: node
-    FEED_ITEM_PARSERS.firstNotNullOfOrNull { (key, parser) ->
-        content[key].objectOrNull()?.let { parser.parse(it, owner) }
-    }?.let { return it }
+    FEED_ITEM_PARSERS
+        .firstNotNullOfOrNull { (key, parser) ->
+            content[key].objectOrNull()?.let { parser.parse(it, owner) }
+        }?.let { return it }
     // Some surfaces nest the item deeper than the rich-item wrapper — a lockup directly
     // under richItemRenderer, or inside a list/sheet node — so search the element's subtree.
     // Bounded: the direct shapes above already cover the common case, and a feed item's
@@ -142,6 +143,10 @@ private fun JsonObject.toVideoRendererItem(owner: FeedItemOwner): FeedItem? {
             isShort = isShort,
             isVerifiedChannel = this["ownerBadges"].hasVerifiedBadge(),
             badges = badges,
+            // The "AI" pill a list row carries is the same badge the watch page reads
+            // (VideoDescriptionPage.aiBadgeDisclosure); only an exact match counts, so a
+            // video whose list row carries no badge stays unknown and keeps showing.
+            isAiDisclosed = badges.any { it == "AI" },
             snippet = snippet,
             snippetHighlights = highlights,
         )
@@ -334,7 +339,7 @@ private fun JsonObject.bylineAvatarUrl(): String? =
             ?.get("image")
             .largestImageUrl()
 
-private fun JsonElement?.metadataBadges(): List<String> =
+internal fun JsonElement?.metadataBadges(): List<String> =
     arrayOrNull()
         .orEmpty()
         .mapNotNull { it.objectOrNull()?.get("metadataBadgeRenderer").objectOrNull() }

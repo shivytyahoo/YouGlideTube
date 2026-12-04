@@ -34,6 +34,7 @@ import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import io.github.shivytyahoo.glidetube.utils.traced
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.FlowPreview
@@ -148,14 +149,32 @@ class HomeViewModel
                 .newKeySet<String>()
 
         private val _uiState = MutableStateFlow(HomeUiState())
+
+        // The AI Filter re-derives what the screen sees from the unfiltered lists below, so
+        // flipping it hides or restores AI-disclosed cards in memory: the raw feed, the
+        // caches and the load-more state never lose a hidden video to the toggle.
         val uiState: StateFlow<HomeUiState> =
-            _uiState
-                .map(HomeUiState::withUniqueLazyContent)
-                .stateIn(
-                    scope = viewModelScope,
-                    started = SharingStarted.WhileSubscribed(UI_STATE_SUBSCRIPTION_TIMEOUT_MS),
-                    initialValue = _uiState.value.withUniqueLazyContent(),
-                )
+            combine(_uiState, playerPreferences.aiFilterEnabled) { state, aiFilter ->
+                val unique = state.withUniqueLazyContent()
+                if (!aiFilter) {
+                    unique
+                } else {
+                    unique.copy(
+                        videos = unique.videos.withoutAiDisclosed(true),
+                        shorts = unique.shorts.withoutAiDisclosed(true),
+                        shelves =
+                            unique.shelves.mapNotNull { shelf ->
+                                shelf
+                                    .copy(videos = shelf.videos.withoutAiDisclosed(true))
+                                    .takeIf { it.videos.isNotEmpty() }
+                            },
+                    )
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(UI_STATE_SUBSCRIPTION_TIMEOUT_MS),
+                initialValue = _uiState.value.withUniqueLazyContent(),
+            )
 
         private var isInitialized = false
 
@@ -269,6 +288,13 @@ class HomeViewModel
                 playerPreferences.showLocalFeaturesWhenSignedIn.collect { enabled ->
                     localFeaturesOptIn = enabled
                     applyLocalFeatures()
+                }
+            }
+            // The AI Filter reaches the chip feeds through the same live handoff: the chip
+            // cache keeps the raw pages, so a flip re-publishes from it instead of refetching.
+            viewModelScope.launch {
+                playerPreferences.aiFilterEnabled.collect { enabled ->
+                    chipFeeds.setAiFilterEnabled(enabled)
                 }
             }
             if (HomeFeedCache.isFresh()) {

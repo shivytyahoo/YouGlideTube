@@ -4,11 +4,11 @@ import android.content.Context
 import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.model.VideoCollaborator
-import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import java.io.File
 
 /** One last-feed video row on disk; the transient/search-only fields of [Video] are left out. */
 @Serializable
@@ -39,6 +39,7 @@ private data class DiskVideo(
     val collaborators: List<VideoCollaborator> = emptyList(),
     val isVerifiedChannel: Boolean = false,
     val badges: List<String> = emptyList(),
+    val isAiDisclosed: Boolean = false,
 )
 
 @Serializable
@@ -77,6 +78,7 @@ private fun Video.toDiskVideo(): DiskVideo =
         collaborators = collaborators,
         isVerifiedChannel = isVerifiedChannel,
         badges = badges,
+        isAiDisclosed = isAiDisclosed,
     )
 
 private fun DiskVideo.toVideo(): Video =
@@ -107,6 +109,7 @@ private fun DiskVideo.toVideo(): Video =
         collaborators = collaborators,
         isVerifiedChannel = isVerifiedChannel,
         badges = badges,
+        isAiDisclosed = isAiDisclosed,
     )
 
 data class CachedHomeVideo(
@@ -169,6 +172,7 @@ class HomeFeedCacheRepository(
             }
         }
     }
+
     private data class Row(
         val cacheKey: String,
         val bucket: String,

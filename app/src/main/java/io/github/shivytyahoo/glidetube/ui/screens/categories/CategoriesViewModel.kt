@@ -22,6 +22,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.explore.ExploreSectionKin
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
 import io.github.shivytyahoo.glidetube.ui.components.categories.categoryErrorRes
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -111,11 +113,15 @@ class CategoriesViewModel
 
         private val gridKey = MutableStateFlow<GridKey?>(null)
 
+        /** The AI Filter, live: a flip repaints the current tab from its cache, no refetch. */
+        private var aiFilterEnabled: Boolean = false
+
         /** The paged grid behind a shelf's "see all" and behind the Gaming tab. */
         val gridItems: Flow<PagingData<FeedItem>> =
             gridKey
                 .filterNotNull()
-                .flatMapLatest { key ->
+                .combine(preferences.aiFilterEnabled) { key, aiFilter -> key to aiFilter }
+                .flatMapLatest { (key, aiFilter) ->
                     Pager(
                         config =
                             PagingConfig(
@@ -129,6 +135,7 @@ class CategoriesViewModel
                                 browseId = key.browseId,
                                 params = key.params,
                                 kind = ChannelTabKind.Videos,
+                                aiFilterEnabled = aiFilter,
                             )
                         },
                     ).flow
@@ -140,7 +147,28 @@ class CategoriesViewModel
             viewModelScope.launch {
                 _uiState.update { it.copy(isListView = preferences.categoriesIsListView.first()) }
             }
+            viewModelScope.launch {
+                preferences.aiFilterEnabled.collect { enabled ->
+                    aiFilterEnabled = enabled
+                    repaintAiFilter()
+                }
+            }
             load(CATEGORY_TABS.first().destination)
+        }
+
+        /**
+         * Re-paints the current tab from its cache under the new AI Filter value. A load in
+         * flight re-applies the flag itself when it lands, so this only touches settled tabs.
+         */
+        private fun repaintAiFilter() {
+            val state = _uiState.value
+            val cached = cache[CacheKey(state.selected, state.subTabParams())] ?: return
+            _uiState.update {
+                it.copy(
+                    shelves = cached.shelves.withoutAiDisclosed(aiFilterEnabled),
+                    chartEntries = cached.chartEntries.withoutAiDisclosed(aiFilterEnabled),
+                )
+            }
         }
 
         fun select(destination: ExploreDestination) {
@@ -214,8 +242,8 @@ class CategoriesViewModel
                     isLoading = cached == null,
                     error = null,
                     openShelfTitle = null,
-                    shelves = cached?.shelves.orEmpty(),
-                    chartEntries = cached?.chartEntries.orEmpty(),
+                    shelves = cached?.shelves.orEmpty().withoutAiDisclosed(aiFilterEnabled),
+                    chartEntries = cached?.chartEntries.orEmpty().withoutAiDisclosed(aiFilterEnabled),
                     chartTitle = cached?.chartTitle,
                     // A sub-tab switch reloads within a destination, whose tab row outlives it.
                     subTabs = cached?.subTabs?.takeIf(List<CategorySubTab>::isNotEmpty) ?: it.subTabs,
@@ -289,7 +317,7 @@ class CategoriesViewModel
         private fun applyPage(page: ExploreDestinationPage) {
             _uiState.update {
                 it.copy(
-                    shelves = page.shelves,
+                    shelves = page.shelves.withoutAiDisclosed(aiFilterEnabled),
                     subTabs = page.tabs.map { tab -> CategorySubTab(tab.title, tab.params) },
                     selectedSubTab = it.selectedSubTab ?: page.tabs.firstOrNull { tab -> tab.selected }?.title,
                     isLoading = it.isLoading && page.shelves.isEmpty(),
@@ -312,7 +340,7 @@ class CategoriesViewModel
                 .onSuccess { chart ->
                     _uiState.update {
                         it.copy(
-                            chartEntries = chart.entries,
+                            chartEntries = chart.entries.withoutAiDisclosed(aiFilterEnabled),
                             chartTitle = chart.title.takeIf(String::isNotBlank),
                             isLoading = false,
                             error = if (chart.entries.isEmpty()) context.getString(R.string.error_no_videos_for_category) else null,
@@ -338,8 +366,8 @@ class CategoriesViewModel
                 if (enriched === entries) return@launch
                 cache[key]?.let { cache[key] = it.copy(chartEntries = enriched) }
                 _uiState.update { state ->
-                    if (state.chartEntries.map(Video::id) == entries.map(Video::id)) {
-                        state.copy(chartEntries = enriched)
+                    if (state.chartEntries.map(Video::id) == entries.withoutAiDisclosed(aiFilterEnabled).map(Video::id)) {
+                        state.copy(chartEntries = enriched.withoutAiDisclosed(aiFilterEnabled))
                     } else {
                         state
                     }

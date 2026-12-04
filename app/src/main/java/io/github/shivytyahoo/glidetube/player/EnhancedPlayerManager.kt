@@ -260,6 +260,10 @@ class EnhancedPlayerManager private constructor() {
     @Volatile
     var feedExclusionsSource: FeedExclusionsSource? = null
 
+    /** The AI Filter, kept current by [observePreferences]; autoplay seeds from it. */
+    @Volatile
+    private var aiFilterEnabled: Boolean = false
+
     // Coroutine scope
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val buildScope = PlayerBuildScope(scope)
@@ -946,6 +950,11 @@ class EnhancedPlayerManager private constructor() {
         built.launch {
             prefs.showHdrBadge.collect { isEnabled ->
                 hdrBadgeVisibility.setEnabled(isEnabled)
+            }
+        }
+        built.launch {
+            prefs.aiFilterEnabled.collect { isEnabled ->
+                aiFilterEnabled = isEnabled
             }
         }
         built.launch {
@@ -2066,6 +2075,7 @@ class EnhancedPlayerManager private constructor() {
                 primary = videos,
                 fallback = emptyList(),
                 current = existingRelatedCandidates,
+                aiFilterEnabled = aiFilterEnabled,
             )
         relatedCandidatesSnapshot = RelatedCandidatesSnapshot(sourceVideoId, relatedCandidates)
         autoplayCandidates = relatedCandidates.filter { !it.isLive && !it.isUpcoming && it.id !in playedVideoIds }
@@ -2481,8 +2491,11 @@ class EnhancedPlayerManager private constructor() {
 
     private suspend fun visibleRelatedCandidates(videoId: String): List<Video> {
         val candidates = YouTubeRepository.getInstance().getRelatedCandidates(videoId)
+        // The autoplay seed reads the same policy as the Up Next lane, including the AI Filter;
+        // the preference is read per call, so a flip applies to the next autoplay pick.
+        val aiFilterEnabled = appContext?.let { PlayerPreferences(it).aiFilterEnabled.first() } ?: false
         return withContext(Dispatchers.Default) {
-            PlayerRelatedVideosPolicy.sanitizeHidden(videoId, candidates, feedExclusionsSource)
+            PlayerRelatedVideosPolicy.sanitizeHidden(videoId, candidates, feedExclusionsSource, aiFilterEnabled)
         }
     }
 

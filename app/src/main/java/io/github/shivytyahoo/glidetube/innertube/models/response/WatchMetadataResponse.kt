@@ -131,6 +131,8 @@ data class WatchMetadataResponse(
         val channelHandle: String? = null,
         val channelAvatarUrl: String? = null,
         @Transient val collaborators: List<VideoCollaborator> = emptyList(),
+        // Positive AI identification from the lockup's metadata-row badges; false is unknown.
+        @Transient val isAiDisclosed: Boolean = false,
     ) {
         fun channelId(): String? =
             resolvedChannelId
@@ -212,6 +214,16 @@ data class WatchMetadataResponse(
                 channelHandle = avatar?.channelHandle(),
                 channelAvatarUrl = avatar?.avatarUrl() ?: lead?.thumbnailUrl,
                 collaborators = collaborators,
+                // The metadata-row badges are the lockup's only badge slot; only an exact
+                // "AI" counts, so a row with no badges stays unknown and keeps showing.
+                isAiDisclosed =
+                    metadataModel
+                        ?.metadata
+                        ?.contentMetadataViewModel
+                        ?.metadataRows
+                        .orEmpty()
+                        .flatMap { it.badges }
+                        .any { it.badgeViewModel?.badgeText == "AI" },
             )
         }
 
@@ -386,6 +398,18 @@ data class WatchMetadataResponse(
     @Serializable
     data class MetadataRow(
         val metadataParts: List<MetadataPart> = emptyList(),
+        val badges: List<MetadataBadge> = emptyList(),
+    )
+
+    @Serializable
+    data class MetadataBadge(
+        val badgeViewModel: MetadataBadgeViewModel? = null,
+    )
+
+    @Serializable
+    data class MetadataBadgeViewModel(
+        val badgeText: String? = null,
+        val badgeStyle: String? = null,
     )
 
     @Serializable

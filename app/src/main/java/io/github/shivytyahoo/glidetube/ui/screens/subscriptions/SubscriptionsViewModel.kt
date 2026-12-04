@@ -73,6 +73,7 @@ class SubscriptionsViewModel
         private var watchedShortIds: Set<String> = emptySet()
         private var unplayableVideoIds: Set<String> = emptySet()
         private var excludedShortsChannelIds: Set<String> = emptySet()
+        private var aiFilterEnabled: Boolean = false
         private val durationEnrichmentAttemptedAt = mutableMapOf<String, Long>()
         private var durationEnrichmentJob: Job? = null
         private var visibleVideoIds: Set<String> = emptySet()
@@ -159,6 +160,15 @@ class SubscriptionsViewModel
                     val mode = SubscriptionSortMode.fromStorage(stored)
                     _uiState.update { it.copy(sortMode = mode) }
                 }
+            }
+
+            viewModelScope.launch(PerformanceDispatcher.diskIO) {
+                playerPreferences.aiFilterEnabled
+                    .distinctUntilChanged()
+                    .collect { enabled ->
+                        aiFilterEnabled = enabled
+                        refreshVisibleFeed()
+                    }
             }
 
             viewModelScope.launch(PerformanceDispatcher.diskIO) {
@@ -378,6 +388,7 @@ class SubscriptionsViewModel
                             allowedChannelIds = null,
                             excludedShortsChannelIds = excludedShortsChannelIds,
                             exclusions = FeedExclusions.NONE,
+                            aiFilterEnabled = aiFilterEnabled,
                         ),
                     now = System.currentTimeMillis(),
                 )

@@ -40,6 +40,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelOverlay
 import io.github.shivytyahoo.glidetube.player.stream.StreamSizeEstimator
 import io.github.shivytyahoo.glidetube.utils.OriginalTextPolicy
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
+import io.github.shivytyahoo.glidetube.utils.hasAiDisclosure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -77,6 +78,13 @@ class ShortsViewModel
 
         /** Watch pages already asked for: a reel with no description page must not refetch on every settle. */
         private val descriptionLoadAttempted = mutableSetOf<String>()
+
+        /**
+         * AI-disclosed shorts the filter dropped from this queue, kept so turning the filter off
+         * puts them back: the queue itself forgets a removed id (seenIds), so the stash is the
+         * only way back without refetching the source.
+         */
+        private val aiDroppedShorts = LinkedHashMap<String, ShortVideo>()
 
         private val prefetch =
             FeedPrefetchQueue(
@@ -188,6 +196,17 @@ class ShortsViewModel
                     }
                 }
             }
+            // The AI Filter, live on the queue: on, every queued short already known to be
+            // AI-disclosed leaves (stashed for off); off, the stash comes back at the tail.
+            viewModelScope.launch {
+                playerPreferences.aiFilterEnabled.collect { enabled ->
+                    if (enabled) {
+                        if (dropAiDisclosedShorts()) publishQueue()
+                    } else {
+                        if (restoreAiDisclosedShorts()) publishQueue()
+                    }
+                }
+            }
         }
 
         /** Mirrors the controller's state into [uiState], the single thing the screen observes. */
@@ -251,6 +270,9 @@ class ShortsViewModel
                 viewModelScope.launch(PerformanceDispatcher.networkIO) {
                     try {
                         controller.loadInitial(resolved.openAtVideoId)
+                        // A queue built from a list response can already know a reel is
+                        // AI-disclosed (Video.isAiDisclosed); those leave before first paint.
+                        if (playerPreferences.aiFilterEnabled.first()) dropAiDisclosedShorts()
                         _uiState.value = _uiState.value.copy(isLoading = false)
                         publishQueue()
 
@@ -288,6 +310,7 @@ class ShortsViewModel
                 val before = controller.items.value.size
                 try {
                     controller.loadMore()
+                    if (playerPreferences.aiFilterEnabled.first()) dropAiDisclosedShorts()
                 } catch (e: Exception) {
                     Log.e(TAG, "Error loading more shorts", e)
                 } finally {
@@ -390,6 +413,16 @@ class ShortsViewModel
                         channelThumbnailUrl = enriched?.channelThumbnailUrl?.takeIf { it.isNotBlank() } ?: short.channelThumbnailUrl,
                         descriptionPage = page ?: short.descriptionPage,
                     )
+                }
+                // The description is the reel's AI signal, and it only arrives once the reel
+                // settles: a disclosed reel leaves the queue here, and the pager slides onto
+                // the next one. The reel may show briefly before its description lands.
+                if (playerPreferences.aiFilterEnabled.first()) {
+                    val disclosed = _uiState.value.shorts.firstOrNull { it.id == videoId }
+                    if (disclosed?.hasAiDisclosure() == true) {
+                        aiDroppedShorts[videoId] = disclosed
+                        if (queue?.remove(videoId) != ShortsQueueChange.None) publishQueue()
+                    }
                 }
             }
         }
@@ -592,6 +625,30 @@ class ShortsViewModel
         private fun dropChannel(channelId: String) {
             feed.evictChannel(channelId)
             if (queue?.removeChannel(channelId) != ShortsQueueChange.None) publishQueue()
+        }
+
+        /**
+         * Drops every queued short already known to be AI-disclosed — from its list response
+         * or its loaded description — stashing each for filter-off. The anchor is not spared:
+         * the order is that AI-disclosed content must not show at all.
+         */
+        private fun dropAiDisclosedShorts(): Boolean {
+            val controller = queue ?: return false
+            val disclosed = controller.items.value.filter { it.hasAiDisclosure() }
+            if (disclosed.isEmpty()) return false
+            disclosed.forEach { aiDroppedShorts[it.id] = it }
+            var changed = false
+            disclosed.forEach { if (controller.remove(it.id) != ShortsQueueChange.None) changed = true }
+            return changed
+        }
+
+        /** Puts the stashed AI-disclosed shorts back at the tail of the queue. */
+        private fun restoreAiDisclosedShorts(): Boolean {
+            if (aiDroppedShorts.isEmpty()) return false
+            val controller = queue ?: return false
+            val restored = controller.reinsert(aiDroppedShorts.values.toList()) != ShortsQueueChange.None
+            aiDroppedShorts.clear()
+            return restored
         }
 
         fun notInterested(short: ShortVideo) {

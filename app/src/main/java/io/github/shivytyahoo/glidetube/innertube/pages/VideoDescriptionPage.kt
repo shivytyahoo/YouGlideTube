@@ -37,6 +37,18 @@ data class VideoAiDisclosure(
     val learnMoreUrl: String? = null,
 )
 
+/**
+ * The "How this was made" auto-dubbed disclosure: audio tracks generated for other
+ * languages. It is its own disclosure — generated audio is not AI-made content, so it
+ * never counts as an AI disclosure and the AI Filter never hides it.
+ */
+data class VideoAutoDubbedDisclosure(
+    val sectionTitle: String? = null,
+    val label: String? = null,
+    val bodyText: String? = null,
+    val learnMoreUrl: String? = null,
+)
+
 /** One song the description attributes, with the artist channel the footer names. */
 data class VideoMusicTrack(
     val title: String,
@@ -59,12 +71,13 @@ data class VideoDescriptionPage(
     val factoids: List<VideoDescriptionFactoid> = emptyList(),
     val channel: VideoDescriptionChannel? = null,
     val aiDisclosure: VideoAiDisclosure? = null,
+    val autoDubbedDisclosure: VideoAutoDubbedDisclosure? = null,
     val musicTracks: List<VideoMusicTrack> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() =
             description == null && viewCount == null && factoids.isEmpty() && channel == null &&
-                aiDisclosure == null && musicTracks.isEmpty()
+                aiDisclosure == null && autoDubbedDisclosure == null && musicTracks.isEmpty()
 }
 
 internal fun JsonElement.toVideoDescriptionPage(ownVideoId: String?): VideoDescriptionPage {
@@ -113,6 +126,7 @@ internal fun JsonElement.toVideoDescriptionPage(ownVideoId: String?): VideoDescr
         factoids = items.flatMap { it.toFactoids() },
         channel = items.firstNotNullOfOrNull { it.toChannel() },
         aiDisclosure = items.firstNotNullOfOrNull { it.toAiDisclosure() } ?: primary.aiBadgeDisclosure(),
+        autoDubbedDisclosure = items.firstNotNullOfOrNull { it.toAutoDubbedDisclosure() },
         musicTracks = items.flatMap { it.toMusicTracks() },
     )
 }
@@ -141,8 +155,16 @@ private fun JsonObject?.aiBadgeDisclosure(): VideoAiDisclosure? {
     )
 }
 
+/** One "How this was made" panel item, before it is classified by what it discloses. */
+private data class HowItWasMadeSection(
+    val sectionTitle: String?,
+    val label: String?,
+    val bodyText: String?,
+    val learnMoreUrl: String?,
+)
+
 /** The "How this was made" panel item, matched by its renderer key, never by its position. */
-private fun JsonObject.toAiDisclosure(): VideoAiDisclosure? {
+private fun JsonObject.howItWasMadeSection(): HowItWasMadeSection? {
     val section = this["howThisWasMadeSectionViewModel"].objectOrNull() ?: return null
     val bodyText = section["bodyText"].objectOrNull()
     val learnMoreUrl =
@@ -165,11 +187,53 @@ private fun JsonObject.toAiDisclosure(): VideoAiDisclosure? {
                     ?.let(::unwrapRedirectUrl)
                     ?.let { if (it.startsWith("//")) "https:$it" else it }
             }
-    return VideoAiDisclosure(
+    return HowItWasMadeSection(
         sectionTitle = section["sectionTitle"].youtubeText(),
         label = section["bodyHeader"].youtubeText(),
         bodyText = bodyText.youtubeText(),
         learnMoreUrl = learnMoreUrl,
+    )
+}
+
+/**
+ * The AI disclosure only: the section also carries other disclosures, and auto-dubbed
+ * audio is not AI-made content, so a section that is not about altered or synthetic
+ * content never counts here — no matter what else the section says.
+ */
+private fun JsonObject.toAiDisclosure(): VideoAiDisclosure? {
+    val section = howItWasMadeSection() ?: return null
+    val header = section.label.orEmpty()
+    val body = section.bodyText.orEmpty()
+    val isAi =
+        header.contains("made with ai", ignoreCase = true) ||
+            header.contains("altered or synthetic", ignoreCase = true) ||
+            body.contains("altered or fully generated", ignoreCase = true)
+    if (!isAi) return null
+    return VideoAiDisclosure(
+        sectionTitle = section.sectionTitle,
+        label = section.label,
+        bodyText = section.bodyText,
+        learnMoreUrl = section.learnMoreUrl,
+    )
+}
+
+/**
+ * The auto-dubbed disclosure on its own: audio tracks generated for other languages.
+ * It is rendered as its own label and never counts as an AI disclosure.
+ */
+private fun JsonObject.toAutoDubbedDisclosure(): VideoAutoDubbedDisclosure? {
+    val section = howItWasMadeSection() ?: return null
+    val header = section.label.orEmpty()
+    val body = section.bodyText.orEmpty()
+    val isDubbed =
+        header.contains("auto-dubbed", ignoreCase = true) ||
+            body.contains("automatically generated", ignoreCase = true)
+    if (!isDubbed) return null
+    return VideoAutoDubbedDisclosure(
+        sectionTitle = section.sectionTitle,
+        label = section.label,
+        bodyText = section.bodyText,
+        learnMoreUrl = section.learnMoreUrl,
     )
 }
 

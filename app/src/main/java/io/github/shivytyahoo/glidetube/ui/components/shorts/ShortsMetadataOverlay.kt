@@ -189,6 +189,34 @@ internal fun ShortsMetadataOverlay(
                 border = null,
             )
         }
+
+        if (short.descriptionPage?.autoDubbedDisclosure != null) {
+            Spacer(modifier = Modifier.height(SoundPillSpacing))
+            AssistChip(
+                onClick = onDescriptionClick,
+                label = {
+                    Text(
+                        text = stringResource(R.string.auto_dubbed),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize),
+                    )
+                },
+                colors =
+                    AssistChipDefaults.assistChipColors(
+                        containerColor = PlayerScrimPanel,
+                        labelColor = PlayerScrimContent,
+                        leadingIconContentColor = PlayerScrimContent,
+                    ),
+                border = null,
+            )
+        }
     }
 }
 

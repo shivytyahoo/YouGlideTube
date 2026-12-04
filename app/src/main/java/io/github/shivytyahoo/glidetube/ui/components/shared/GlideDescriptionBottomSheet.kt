@@ -34,7 +34,6 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.RichTextTarget
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.model.plainRichText
-import io.github.shivytyahoo.glidetube.innertube.pages.VideoAiDisclosure
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoDescriptionFactoid
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoDescriptionPage
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoMusicTrack
@@ -228,12 +227,37 @@ fun GlideDescriptionBottomSheet(
                 layoutResult = descLayoutResult,
             )
 
-            descriptionPage?.aiDisclosure?.let { disclosure ->
-                AiDisclosureSection(
-                    disclosure = disclosure,
-                    tint = tint,
-                    onLearnMoreClick = openLink,
-                )
+            val aiDisclosure = descriptionPage?.aiDisclosure
+            val autoDubbedDisclosure = descriptionPage?.autoDubbedDisclosure
+            if (aiDisclosure != null || autoDubbedDisclosure != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(DescriptionChipSpacing)) {
+                    Text(
+                        text =
+                            aiDisclosure?.sectionTitle ?: autoDubbedDisclosure?.sectionTitle
+                                ?: stringResource(R.string.how_this_was_made),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    aiDisclosure?.let { disclosure ->
+                        HowItWasMadeCard(
+                            label = disclosure.label ?: stringResource(R.string.made_with_ai),
+                            bodyText = disclosure.bodyText,
+                            learnMoreUrl = disclosure.learnMoreUrl,
+                            tint = tint,
+                            onLearnMoreClick = openLink,
+                        )
+                    }
+                    autoDubbedDisclosure?.let { disclosure ->
+                        HowItWasMadeCard(
+                            label = disclosure.label ?: stringResource(R.string.auto_dubbed),
+                            bodyText = disclosure.bodyText,
+                            learnMoreUrl = disclosure.learnMoreUrl,
+                            tint = tint,
+                            onLearnMoreClick = openLink,
+                        )
+                    }
+                }
             }
 
             if (hashtags.isNotEmpty()) {
@@ -347,55 +371,49 @@ private val SectionSpacing = 16.dp
 private val CardSpacing = 8.dp
 
 @Composable
-private fun AiDisclosureSection(
-    disclosure: VideoAiDisclosure,
+private fun HowItWasMadeCard(
+    label: String,
+    bodyText: String?,
+    learnMoreUrl: String?,
     tint: MediaArtworkTint,
     onLearnMoreClick: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(DescriptionChipSpacing)) {
-        Text(
-            text = disclosure.sectionTitle ?: stringResource(R.string.how_this_was_made),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = tint.container,
-            contentColor = tint.onContainer,
-            modifier = Modifier.fillMaxWidth(),
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = tint.container,
+        contentColor = tint.onContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.Info,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = disclosure.label ?: stringResource(R.string.made_with_ai),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                disclosure.bodyText?.let { body ->
-                    Text(
-                        text = body,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                disclosure.learnMoreUrl?.let { url ->
-                    Text(
-                        text = stringResource(R.string.learn_more),
-                        color = tint.accent,
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.clickable { onLearnMoreClick(url) },
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            bodyText?.let { body ->
+                Text(
+                    text = body,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            learnMoreUrl?.let { url ->
+                Text(
+                    text = stringResource(R.string.learn_more),
+                    color = tint.accent,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.clickable { onLearnMoreClick(url) },
+                )
             }
         }
     }

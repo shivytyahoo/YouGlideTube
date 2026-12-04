@@ -1,9 +1,10 @@
 package io.github.shivytyahoo.glidetube.ui.screens.subscriptions
 
-import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
+import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.subscriptions.withRelativeUploadDates
 import io.github.shivytyahoo.glidetube.data.subscriptions.withStableUploadSortKeys
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 
 /** Everything that decides which cached feed rows the Subscriptions screen shows. */
 internal data class SubscriptionFeedFilters(
@@ -18,6 +19,8 @@ internal data class SubscriptionFeedFilters(
     val allowedChannelIds: Set<String>? = null,
     val excludedShortsChannelIds: Set<String> = emptySet(),
     val exclusions: FeedExclusions = FeedExclusions.NONE,
+    /** The AI Filter: hide positively AI-disclosed uploads. Unknowns keep showing. */
+    val aiFilterEnabled: Boolean = false,
 )
 
 internal data class SubscriptionFeedSections(
@@ -39,14 +42,14 @@ internal fun subscriptionFeedSections(
     val visible =
         videos
             .filter { video -> video.id !in filters.unplayableVideoIds && !filters.exclusions.hides(video) }
+            .withoutAiDisclosed(filters.aiFilterEnabled)
             .filter { video ->
                 when {
                     video.isShort -> filters.showShorts
                     video.isLive -> filters.showLive
                     else -> filters.showVideos
                 }
-            }
-            .filter { video -> filters.showCollaborations || video.collaborators.isEmpty() }
+            }.filter { video -> filters.showCollaborations || video.collaborators.isEmpty() }
             .withStableUploadSortKeys(now)
     val (shorts, regular) = visible.partition { it.isShort }
     val latestShortPerChannel =

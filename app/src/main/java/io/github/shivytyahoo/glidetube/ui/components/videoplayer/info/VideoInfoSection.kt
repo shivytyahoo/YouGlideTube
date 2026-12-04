@@ -76,6 +76,7 @@ internal fun VideoInfoSection(
     hasNote: Boolean = false,
     isDeviceFile: Boolean = false,
     hasAiDisclosure: Boolean = false,
+    hasAutoDubbedDisclosure: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var showCollaborators by remember { mutableStateOf(false) }
@@ -191,6 +192,22 @@ internal fun VideoInfoSection(
             AssistChip(
                 onClick = onDescriptionClick,
                 label = { Text(text = stringResource(R.string.made_with_ai)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = null,
+                        modifier = Modifier.size(AssistChipDefaults.IconSize),
+                    )
+                },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+        }
+
+        if (hasAutoDubbedDisclosure) {
+            AssistChip(
+                onClick = onDescriptionClick,
+                label = { Text(text = stringResource(R.string.auto_dubbed)) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.Info,

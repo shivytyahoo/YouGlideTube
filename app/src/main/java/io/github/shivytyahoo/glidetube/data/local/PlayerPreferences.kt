@@ -403,6 +403,7 @@ class PlayerPreferences(
         // Content filtering
         val HIDE_WATCHED_VIDEOS = booleanPreferencesKey("hide_watched_videos")
         val HIDE_WATCHED_HOME_FEED = booleanPreferencesKey("hide_watched_home_feed")
+        val AI_FILTER_ENABLED = booleanPreferencesKey("ai_filter_enabled")
         val HIDE_WATCHED_SUBSCRIPTIONS = booleanPreferencesKey("hide_watched_subscriptions")
         val HIDE_WATCHED_SHORTS = booleanPreferencesKey("hide_watched_shorts")
         val WATCHED_THRESHOLD = stringPreferencesKey("watched_threshold")
@@ -2876,6 +2877,19 @@ class PlayerPreferences(
     suspend fun setHideWatchedVideosFromHome(enabled: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
             preferences[Keys.HIDE_WATCHED_HOME_FEED] = enabled
+        }
+    }
+
+    // AI Filter: hide videos and Shorts positively disclosed as made with AI, default off
+    val aiFilterEnabled: Flow<Boolean> =
+        context.playerPreferencesDataStore.data
+            .map { preferences ->
+                preferences[Keys.AI_FILTER_ENABLED] ?: false
+            }
+
+    suspend fun setAiFilterEnabled(enabled: Boolean) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.AI_FILTER_ENABLED] = enabled
         }
     }
 

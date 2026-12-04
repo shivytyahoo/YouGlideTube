@@ -74,6 +74,31 @@ class VideoDescriptionPageTest {
         assertEquals("Made with AI", disclosure.label)
         assertEquals("Sounds or visuals were altered or fully generated. Learn more", disclosure.bodyText)
         assertEquals("https://support.google.com/youtube/answer/15447836?hl=en", disclosure.learnMoreUrl)
+        assertNull(page.autoDubbedDisclosure)
+    }
+
+    @Test
+    fun `an auto-dubbed section is never an AI disclosure`() {
+        val page = Json.parseToJsonElement(AUTO_DUBBED_RESPONSE).toVideoDescriptionPage(ownVideoId = "vid")
+        val dubbed = requireNotNull(page.autoDubbedDisclosure)
+
+        assertNull(page.aiDisclosure)
+        assertEquals("How this was made", dubbed.sectionTitle)
+        assertEquals("Auto-dubbed", dubbed.label)
+        assertEquals("Audio tracks for some languages were automatically generated. Learn more", dubbed.bodyText)
+        assertNull(dubbed.learnMoreUrl)
+    }
+
+    @Test
+    fun `AI and auto-dubbed sections read as two separate disclosures`() {
+        val page = Json.parseToJsonElement(BOTH_DISCLOSURES_RESPONSE).toVideoDescriptionPage(ownVideoId = "vid")
+        val ai = requireNotNull(page.aiDisclosure)
+        val dubbed = requireNotNull(page.autoDubbedDisclosure)
+
+        assertEquals("Made with AI", ai.label)
+        assertEquals("Sounds or visuals were altered or fully generated. Learn more", ai.bodyText)
+        assertEquals("Auto-dubbed", dubbed.label)
+        assertEquals("Audio tracks for some languages were automatically generated. Learn more", dubbed.bodyText)
     }
 
     @Test
@@ -97,6 +122,7 @@ class VideoDescriptionPageTest {
         assertEquals("AI: Content was made with AI", disclosure.label)
         assertNull(disclosure.bodyText)
         assertNull(disclosure.learnMoreUrl)
+        assertNull(page.autoDubbedDisclosure)
         assertTrue(page.musicTracks.isEmpty())
         assertTrue(!page.isEmpty)
     }
@@ -232,6 +258,56 @@ class VideoDescriptionPageTest {
                   }}]
                 }}
               ]}}}}
+            }
+            """.trimIndent()
+
+        val AUTO_DUBBED_RESPONSE =
+            """
+            {
+              "contents": {"twoColumnWatchNextResults": {"results": {"results": {"contents": [
+                {"videoPrimaryInfoRenderer": {}}
+              ]}}}},
+              "engagementPanels": [
+                {"engagementPanelSectionListRenderer": {
+                  "panelIdentifier": "engagement-panel-structured-description",
+                  "content": {"structuredDescriptionContentRenderer": {"items": [
+                    {"howThisWasMadeSectionViewModel": {
+                      "sectionTitle": {"content": "How this was made"},
+                      "bodyHeader": {"content": "Auto-dubbed"},
+                      "bodyText": {"content": "Audio tracks for some languages were automatically generated. Learn more"}
+                    }}
+                  ]}}
+                }}
+              ]
+            }
+            """.trimIndent()
+
+        val BOTH_DISCLOSURES_RESPONSE =
+            """
+            {
+              "contents": {"twoColumnWatchNextResults": {"results": {"results": {"contents": [
+                {"videoPrimaryInfoRenderer": {}}
+              ]}}}},
+              "engagementPanels": [
+                {"engagementPanelSectionListRenderer": {
+                  "panelIdentifier": "engagement-panel-structured-description",
+                  "content": {"structuredDescriptionContentRenderer": {"items": [
+                    {"howThisWasMadeSectionViewModel": {
+                      "sectionTitle": {"content": "How this was made"},
+                      "bodyHeader": {"content": "Made with AI"},
+                      "bodyText": {"content": "Sounds or visuals were altered or fully generated. Learn more",
+                        "commandRuns": [{"startIndex": 51, "length": 10, "onTap": {"innertubeCommand": {
+                          "urlEndpoint": {"url": "//support.google.com/youtube/answer/15447836?hl=en"}
+                        }}}]}
+                    }},
+                    {"howThisWasMadeSectionViewModel": {
+                      "sectionTitle": {"content": "How this was made"},
+                      "bodyHeader": {"content": "Auto-dubbed"},
+                      "bodyText": {"content": "Audio tracks for some languages were automatically generated. Learn more"}
+                    }}
+                  ]}}
+                }}
+              ]
             }
             """.trimIndent()
     }

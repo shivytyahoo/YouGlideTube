@@ -87,6 +87,14 @@ class ChannelViewModel
         private val tabController = ChannelTabController(viewModelScope)
         internal val tabStates: StateFlow<Map<ChannelTabKind, ChannelTabState>> = tabController.states
 
+        init {
+            viewModelScope.launch {
+                playerPreferences.aiFilterEnabled.collect { enabled ->
+                    tabController.setAiFilterEnabled(enabled)
+                }
+            }
+        }
+
         private fun channelOwner(): FeedItemOwner {
             val state = _uiState.value
             return FeedItemOwner(

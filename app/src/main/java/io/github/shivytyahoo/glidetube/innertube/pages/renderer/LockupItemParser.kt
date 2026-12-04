@@ -27,6 +27,11 @@ internal fun JsonObject.toLockupItem(owner: FeedItemOwner): FeedItem? {
     val parts = metadata.metadataParts().filterNot { it == byline?.name }
     val badges = lockupBadges()
     val membersOnly = metadata.membersOnlyBadge()
+    // The metadata-row badges are the lockup's only badge slot ("New", "Members only", "AI"):
+    // the thumbnail badges above are durations and LIVE markers, never this. The watch page
+    // proves the slot exists; whether the server puts "AI" in it for a disclosed video is
+    // still unverified against a live list response, so only an exact match counts.
+    val isAiDisclosed = lockupMetadataBadgeTexts().any { it == "AI" }
 
     val contentType = this["contentType"].stringOrNull()
     // A lockup with no contentType whose id is a playlist id is a playlist, not a video:
@@ -63,7 +68,8 @@ internal fun JsonObject.toLockupItem(owner: FeedItemOwner): FeedItem? {
                     videoCount =
                         badges.firstNotNullOfOrNull { it.leadingCount() }
                             ?: parts.firstNotNullOfOrNull { part ->
-                                part.takeIf { it.contains("video", ignoreCase = true) || it.contains("song", ignoreCase = true) }
+                                part
+                                    .takeIf { it.contains("video", ignoreCase = true) || it.contains("song", ignoreCase = true) }
                                     ?.leadingCount()
                             }
                             ?: 0,
@@ -86,13 +92,13 @@ internal fun JsonObject.toLockupItem(owner: FeedItemOwner): FeedItem? {
 
         contentType == "LOCKUP_CONTENT_TYPE_SHORTS" -> {
             FeedItem.ShortItem(
-                lockupVideo(contentId, title, parts, badges, itemOwner, collaborators).copy(isShort = true, duration = 0),
+                lockupVideo(contentId, title, parts, badges, itemOwner, collaborators, isAiDisclosed).copy(isShort = true, duration = 0),
             )
         }
 
         else -> {
             FeedItem.VideoItem(
-                lockupVideo(contentId, title, parts, badges, itemOwner, collaborators).copy(membersOnlyText = membersOnly),
+                lockupVideo(contentId, title, parts, badges, itemOwner, collaborators, isAiDisclosed).copy(membersOnlyText = membersOnly),
             )
         }
     }
@@ -134,6 +140,7 @@ private fun JsonObject.lockupVideo(
     badges: List<String>,
     owner: FeedItemOwner,
     collaborators: List<VideoCollaborator>,
+    isAiDisclosed: Boolean,
 ): Video {
     val (viewsText, uploadText, uploadTimestamp) = lockupDateAndViews(parts, YouTube.locale.hl)
     val duration = badges.firstNotNullOfOrNull(::parseDurationText) ?: 0
@@ -156,6 +163,7 @@ private fun JsonObject.lockupVideo(
         collaborators = collaborators,
         isLive = isLive,
         isUpcoming = isUpcoming,
+        isAiDisclosed = isAiDisclosed,
     )
 }
 
@@ -165,6 +173,35 @@ private fun List<VideoCollaborator>.bylineOwner(parts: List<String>): FeedItemOw
     val name = parts.firstOrNull { lead.name in it } ?: return null
     return FeedItemOwner(id = lead.channelId, name = name, avatarUrl = lead.thumbnailUrl)
 }
+
+/** The metadata-row badge texts ("New", "Members only", "AI") of a lockupViewModel node. */
+internal fun JsonObject.lockupMetadataBadgeTexts(): List<String> =
+    this["metadata"]
+        .objectOrNull()
+        ?.get("lockupMetadataViewModel")
+        .objectOrNull()
+        ?.get("metadata")
+        .objectOrNull()
+        ?.get("contentMetadataViewModel")
+        .objectOrNull()
+        ?.get("metadataRows")
+        .arrayOrNull()
+        .orEmpty()
+        .flatMap { row ->
+            row
+                .objectOrNull()
+                ?.get("badges")
+                .arrayOrNull()
+                .orEmpty()
+        }.mapNotNull { badge ->
+            badge
+                .objectOrNull()
+                ?.get("badgeViewModel")
+                .objectOrNull()
+                ?.get("badgeText")
+                .youtubeText()
+                ?.takeIf(String::isNotBlank)
+        }
 
 /** Members-only videos carry the badge instead of a view count, which is why their views row is bare. */
 private fun JsonObject?.membersOnlyBadge(): String? {

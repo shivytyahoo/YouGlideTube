@@ -12,6 +12,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
+import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,12 +53,48 @@ internal class ChannelTabController(
     private var browseId: String = ""
     private var owner: FeedItemOwner = FeedItemOwner()
 
+    /** The AI Filter, live: a flip rebuilds loaded paged tabs and re-publishes shelf tabs. */
+    private var aiFilterEnabled: Boolean = false
+
+    /** The last pager build per tab, so a filter flip can rebuild it without new params. */
+    private data class LastBuild(
+        val params: String,
+        val continuation: String?,
+        val selected: List<Int>,
+    )
+
+    private val lastBuilds = HashMap<ChannelTabKind, LastBuild>()
+
+    /** The raw shelf sections per tab, so a filter flip can re-publish them without refetching. */
+    private val rawSections = HashMap<ChannelTabKind, List<FeedShelf>>()
+
+    /**
+     * The AI Filter from Settings. Paged tabs rebuild — the paging source filters at load, so a
+     * flip re-runs that tab's first page. Shelf tabs re-publish from the raw sections kept here.
+     */
+    fun setAiFilterEnabled(enabled: Boolean) {
+        if (aiFilterEnabled == enabled) return
+        aiFilterEnabled = enabled
+        _states.value.forEach { (kind, state) ->
+            if (state.items != null) {
+                lastBuilds[kind]?.let { last -> build(kind, last.params, last.continuation, last.selected) }
+            } else if (state.loaded) {
+                val sections = rawSections[kind].orEmpty().withoutAiDisclosed(enabled)
+                _states.update { states ->
+                    states + (kind to (states[kind] ?: ChannelTabState()).copy(sections = sections))
+                }
+            }
+        }
+    }
+
     fun reset(
         browseId: String,
         owner: FeedItemOwner,
     ) {
         this.browseId = browseId
         this.owner = owner
+        lastBuilds.clear()
+        rawSections.clear()
         _states.value = emptyMap()
     }
 
@@ -105,13 +142,14 @@ internal class ChannelTabController(
         _states.update { it + (kind to (it[kind] ?: ChannelTabState()).copy(isLoading = true)) }
         scope.launch(PerformanceDispatcher.networkIO) {
             val page = YouTube.channelTab(browseId, params, owner, kind).getOrNull()
+            rawSections[kind] = page?.sections.orEmpty()
             _states.update { states ->
                 val current = states[kind] ?: ChannelTabState()
                 states +
                     (
                         kind to
                             current.copy(
-                                sections = page?.sections.orEmpty(),
+                                sections = page?.sections.orEmpty().withoutAiDisclosed(aiFilterEnabled),
                                 filters = page?.filters.orEmpty(),
                                 selected = page?.filters.orEmpty().map { group -> group.selectedIndex },
                                 isLoading = false,
@@ -162,6 +200,7 @@ internal class ChannelTabController(
         continuation: String?,
         selected: List<Int>,
     ) {
+        lastBuilds[kind] = LastBuild(params, continuation, selected)
         val pager =
             Pager(
                 config = PagingConfig(pageSize = PAGE_SIZE, enablePlaceholders = false),
@@ -172,6 +211,7 @@ internal class ChannelTabController(
                         kind = kind,
                         sortToken = continuation,
                         owner = owner,
+                        aiFilterEnabled = aiFilterEnabled,
                         onPageLoaded = { page -> publish(kind, page.filters, page.sections) },
                     )
                 },
@@ -188,16 +228,18 @@ internal class ChannelTabController(
         filters: List<ChannelFilterGroup>,
         sections: List<FeedShelf>,
     ) {
+        rawSections[kind] = sections
+        val visibleSections = sections.withoutAiDisclosed(aiFilterEnabled)
         _states.update { states ->
             val current = states[kind] ?: ChannelTabState()
             val nextFilters = filters.ifEmpty { current.filters }
             val nextSelected =
                 current.selected.takeIf { it.size == nextFilters.size }
                     ?: nextFilters.map { it.selectedIndex }
-            if (current.filters == nextFilters && current.sections == sections && current.selected == nextSelected) {
+            if (current.filters == nextFilters && current.sections == visibleSections && current.selected == nextSelected) {
                 states
             } else {
-                states + (kind to current.copy(filters = nextFilters, sections = sections, selected = nextSelected))
+                states + (kind to current.copy(filters = nextFilters, sections = visibleSections, selected = nextSelected))
             }
         }
     }

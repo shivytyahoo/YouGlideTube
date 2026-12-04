@@ -19,6 +19,8 @@
 - 4K on TV stays smooth now: if the TV's decoder can't keep up at 2160p, the player steps down to a smooth quality instead of stuttering at 4K
 - HDR badge shows briefly now: it appears for a few seconds when an HDR video starts, then disappears — and you can turn it off in Settings → Appearance → Player appearance → Show HDR badge
 - Channel pages on TV scroll fully now: the Videos and Playlists tabs can be scrolled all the way down with the remote, so every video and playlist below Latest/Popular is reachable
+- AI Filter: a new switch in Settings → Content hides every AI-made video and Short across the whole app — Home, search, Shorts, Explore, Subscriptions and Up Next. Off by default
+- Auto-dubbed has its own label now: videos with automatically generated audio tracks show "Auto-dubbed" instead of being called AI — and when a video is both AI-made and auto-dubbed, both labels show. The AI Filter still hides only AI-made content
 
 ## 1.1.5 — 2026-11-28
 

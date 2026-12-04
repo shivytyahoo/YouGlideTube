@@ -20,6 +20,7 @@ class ContentSettingsViewModel
         val homeShortsShelf = preferences.homeShortsShelfEnabled.asState(true)
         val homeSubscriptions = preferences.homeSubscriptionsEnabled.asState(true)
         val hideWatchedHome = preferences.hideWatchedVideosFromHome.asState(false)
+        val aiFilter = preferences.aiFilterEnabled.asState(false)
         val localFeaturesWhenSignedIn = preferences.showLocalFeaturesWhenSignedIn.asState(false)
 
         val subsVideos = preferences.subscriptionShowVideos.asState(true)
@@ -52,6 +53,8 @@ class ContentSettingsViewModel
         fun setHomeSubscriptions(value: Boolean) = write { preferences.setHomeSubscriptionsEnabled(value) }
 
         fun setHideWatchedHome(value: Boolean) = write { preferences.setHideWatchedVideosFromHome(value) }
+
+        fun setAiFilter(value: Boolean) = write { preferences.setAiFilterEnabled(value) }
 
         fun setLocalFeaturesWhenSignedIn(value: Boolean) = write { preferences.setShowLocalFeaturesWhenSignedIn(value) }
 

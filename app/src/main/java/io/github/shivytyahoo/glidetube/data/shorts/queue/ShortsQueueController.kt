@@ -166,6 +166,20 @@ class ShortsQueueController(
     }
 
     /**
+     * Puts back shorts an earlier filter dropped, at the end of the queue: they were never
+     * watched, so they return as unwatched tail items rather than interrupting the reel on
+     * screen. Ids stay in [seenIds], so a later page cannot re-add one as a duplicate.
+     */
+    fun reinsert(items: List<ShortVideo>): ShortsQueueChange {
+        if (items.isEmpty()) return ShortsQueueChange.None
+        val current = _items.value
+        val fresh = items.filter { item -> current.none { it.id == item.id } }
+        if (fresh.isEmpty()) return ShortsQueueChange.None
+        _items.value = current + fresh
+        return ShortsQueueChange.ListOnly
+    }
+
+    /**
      * Drops a short — "Not interested".
      *
      * Reports [ShortsQueueChange.CurrentItemChanged] when the removed short was the one on screen:

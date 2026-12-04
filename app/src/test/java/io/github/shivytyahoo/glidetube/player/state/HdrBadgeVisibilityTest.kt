@@ -1,16 +1,25 @@
 package io.github.shivytyahoo.glidetube.player.state
 
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
 class HdrBadgeVisibilityTest {
+    // advanceTimeBy skips backgroundScope work, so the holder gets a plain scope on
+    // the test scheduler instead (same pattern as EqualizerRepositoryTest).
+    private fun TestScope.visibility() = HdrBadgeVisibility(CoroutineScope(StandardTestDispatcher(testScheduler)))
+
     @Test
     fun `HDR shows while playing and hides after four seconds`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS - 1)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
@@ -21,8 +30,9 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `HDR 60fps badge shows and hides after four seconds`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR_60, playing = true)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR_60)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
@@ -31,7 +41,7 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `SDR never shows a badge`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.NONE, playing = true)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
@@ -40,7 +50,7 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `track change to HDR before playback starts shows nothing until playing`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = false)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             visibility.onPlayingChanged(true)
@@ -50,10 +60,11 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `quality switch from SDR to HDR re-shows the badge`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.NONE, playing = true)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
@@ -62,7 +73,7 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `quality switch from HDR to SDR hides the badge at once`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             visibility.onBadgeStateChanged(HdrBadgeState.NONE, playing = true)
@@ -74,10 +85,12 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `HDR to HDR 60fps switch updates the badge and restarts the timer`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
+            runCurrent()
             advanceTimeBy(HDR_BADGE_VISIBLE_MS - 1)
             visibility.onBadgeStateChanged(HdrBadgeState.HDR_60, playing = true)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR_60)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS - 1)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR_60)
@@ -88,13 +101,14 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `pause hides the badge and resume re-shows it briefly`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             visibility.onPlayingChanged(false)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             visibility.onPlayingChanged(true)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
@@ -103,7 +117,7 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `video change hides the badge and the next HDR video shows it again`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             visibility.onVideoChanged()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
@@ -114,7 +128,7 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `toggle off hides the badge and blocks it until toggled back on`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             visibility.setEnabled(false)
@@ -122,6 +136,7 @@ class HdrBadgeVisibilityTest {
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
             visibility.setEnabled(true)
+            runCurrent()
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.HDR)
             advanceTimeBy(HDR_BADGE_VISIBLE_MS)
             assertThat(visibility.shownBadge.value).isEqualTo(HdrBadgeState.NONE)
@@ -130,7 +145,7 @@ class HdrBadgeVisibilityTest {
     @Test
     fun `toggle off while paused keeps the badge hidden on resume`() =
         runTest {
-            val visibility = HdrBadgeVisibility(backgroundScope)
+            val visibility = visibility()
             visibility.onBadgeStateChanged(HdrBadgeState.HDR, playing = true)
             visibility.onPlayingChanged(false)
             visibility.setEnabled(false)

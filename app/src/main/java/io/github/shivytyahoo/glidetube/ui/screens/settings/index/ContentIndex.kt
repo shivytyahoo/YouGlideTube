@@ -56,6 +56,14 @@ internal object ContentIndex {
             section = R.string.settings_section_home,
             destination = page,
         )
+    val aiFilter =
+        SettingEntry(
+            key = "content.home.ai_filter",
+            title = R.string.content_settings_ai_filter_title,
+            summary = R.string.content_settings_ai_filter_subtitle,
+            section = R.string.settings_section_home,
+            destination = page,
+        )
     val localFeaturesWhenSignedIn =
         SettingEntry(
             key = "content.home.local_features_signed_in",
@@ -213,6 +221,7 @@ internal object ContentIndex {
             homeShortsShelf,
             homeSubscriptions,
             hideWatchedHome,
+            aiFilter,
             localFeaturesWhenSignedIn,
             subsVideos,
             subsShorts,
