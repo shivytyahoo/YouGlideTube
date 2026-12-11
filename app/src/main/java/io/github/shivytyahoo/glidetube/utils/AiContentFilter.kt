@@ -4,6 +4,7 @@ import io.github.shivytyahoo.glidetube.data.model.ShortVideo
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
+import io.github.shivytyahoo.glidetube.innertube.pages.renderer.PostAttachment
 
 /**
  * The AI Filter's one shared rule: when it is on, a positively AI-disclosed item is hidden;
@@ -15,7 +16,10 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
 @JvmName("withoutAiDisclosedVideos")
 fun List<Video>.withoutAiDisclosed(enabled: Boolean): List<Video> = if (!enabled) this else filterNot { it.isAiDisclosed }
 
-/** Drops AI-disclosed video and Short items; channels, playlists and posts have no AI signal. */
+/**
+ * Drops AI-disclosed video and Short items, and a post sharing an AI-disclosed video; channels,
+ * playlists and posts without an attached AI-disclosed video carry no AI signal.
+ */
 @JvmName("withoutAiDisclosedItems")
 fun List<FeedItem>.withoutAiDisclosed(enabled: Boolean): List<FeedItem> =
     if (!enabled) {
@@ -23,9 +27,21 @@ fun List<FeedItem>.withoutAiDisclosed(enabled: Boolean): List<FeedItem> =
     } else {
         filterNot { item ->
             when (item) {
-                is FeedItem.VideoItem -> item.video.isAiDisclosed
-                is FeedItem.ShortItem -> item.video.isAiDisclosed
-                else -> false
+                is FeedItem.VideoItem -> {
+                    item.video.isAiDisclosed
+                }
+
+                is FeedItem.ShortItem -> {
+                    item.video.isAiDisclosed
+                }
+
+                is FeedItem.PostItem -> {
+                    (item.post.attachment as? PostAttachment.SharedVideo)?.video?.isAiDisclosed == true
+                }
+
+                else -> {
+                    false
+                }
             }
         }
     }

@@ -223,7 +223,113 @@ class ReelOverlayPageTest {
         assertEquals("https://yt3.test/sound", overlay.soundThumbnailUrl)
         assertEquals("engagement-panel-shorts-audio-pivot", overlay.soundTarget)
         assertTrue(overlay.soundVideoIds.isEmpty())
+        // No header on this panel, so no track video either.
+        assertNull(overlay.soundAudioVideoId)
     }
+
+    @Test
+    fun `the audio pivot header names the track's own video`() {
+        val overlay =
+            audioPivotResponse(
+                """
+                { "title": { "dynamicTextViewModel": {
+                  "text": { "content": "For A Reason" },
+                  "rendererContext": { "commandContext": { "onTap": { "innertubeCommand": {
+                    "watchEndpoint": { "videoId": "cWIGUPQqnSk" }
+                  } } } }
+                } },
+                  "image": { "contentPreviewImageViewModel": {
+                    "rendererContext": { "commandContext": { "onTap": { "innertubeCommand": {
+                      "watchEndpoint": { "videoId": "cWIGUPQqnSk" }
+                    } } } }
+                  } } }
+                """.trimIndent(),
+            )
+
+        assertNotNull(overlay)
+        assertEquals("cWIGUPQqnSk", overlay!!.soundAudioVideoId)
+        // The live grid holds only a continuation, like the panel in the test above.
+        assertTrue(overlay.soundVideoIds.isEmpty())
+    }
+
+    @Test
+    fun `the audio pivot header falls back to the image endpoint`() {
+        val overlay =
+            audioPivotResponse(
+                """
+                { "title": { "dynamicTextViewModel": { "text": { "content": "Ride It [Instrumental]" } } },
+                  "image": { "contentPreviewImageViewModel": {
+                    "rendererContext": { "commandContext": { "onTap": { "innertubeCommand": {
+                      "watchEndpoint": { "videoId": "rc2Vug1YaVk" }
+                    } } } }
+                  } } }
+                """.trimIndent(),
+            )
+
+        assertEquals("rc2Vug1YaVk", overlay?.soundAudioVideoId)
+    }
+
+    @Test
+    fun `original audio has no audio video id even with a channel link in the header`() {
+        val overlay =
+            audioPivotResponse(
+                """
+                { "title": { "dynamicTextViewModel": { "text": { "content": "Original Sound" } } },
+                  "image": { "contentPreviewImageViewModel": {
+                    "image": { "sources": [ { "url": "https://yt3.test/thumb", "width": 720, "height": 720 } ] }
+                  } },
+                  "metadata": { "contentMetadataViewModel": { "metadataRows": [ { "metadataParts": [ {
+                    "avatarStack": { "avatarStackViewModel": {
+                      "avatars": [ { "avatarViewModel": { "image": { "sources": [ { "url": "https://yt3.test/avatar", "width": 48, "height": 48 } ] } } } ],
+                      "text": { "content": "@somechannel", "rendererContext": { "commandContext": { "onTap": { "innertubeCommand": {
+                        "browseEndpoint": { "browseId": "UCuLaLS3QYnCWFT5hd3m2w3w" }
+                      } } } } }
+                    } }
+                  } ] } ] } } }
+                """.trimIndent(),
+            )
+
+        assertNotNull(overlay)
+        assertNull(overlay!!.soundAudioVideoId)
+    }
+
+    /**
+     * A web overlay whose audio pivot panel carries [header] and only a continuation in its grid,
+     * as the live response does for both test Shorts.
+     */
+    private fun audioPivotResponse(header: String) =
+        parse(
+            """
+            { "overlay": { "reelPlayerOverlayRenderer": {
+                "playerOverlay": { "reelPlayerOverlayViewModel": {
+                  "metapanel": { "reelMetapanelViewModel": { "metadataItems": [
+                    { "shortsVideoTitleViewModel": { "text": { "content": "A reel" } } }
+                  ] } },
+                  "actionBar": { "reelActionBarViewModel": { "buttonViewModels": [
+                    { "pivotButtonViewModel": {
+                        "soundAttributionTitle": { "content": "For A Reason" },
+                        "onClickCommand": { "innertubeCommand": { "showEngagementPanelEndpoint": { "identifier": {
+                          "tag": "engagement-panel-shorts-audio-pivot"
+                        } } } }
+                    } }
+                  ] } }
+                } }
+            } },
+              "engagementPanels": [
+                { "engagementPanelSectionListRenderer": {
+                  "targetId": "engagement-panel-shorts-audio-pivot",
+                  "identifier": { "tag": "engagement-panel-shorts-audio-pivot" },
+                  "content": { "richGridRenderer": {
+                    "header": { "pageHeaderViewModel": $header },
+                    "contents": [
+                      { "continuationItemRenderer": { "continuationEndpoint": { "continuationCommand": { "token": "abc" } } } }
+                    ]
+                  } }
+                } }
+              ]
+            }
+            """.trimIndent(),
+        )
 
     @Test
     fun `the audio pivot grid yields its reels when it lists any`() {

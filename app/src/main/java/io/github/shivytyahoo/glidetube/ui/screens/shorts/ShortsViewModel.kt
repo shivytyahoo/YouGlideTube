@@ -499,6 +499,7 @@ class ShortsViewModel
                 soundThumbnailUrl = overlay.soundThumbnailUrl ?: soundThumbnailUrl,
                 soundTarget = overlay.soundTarget ?: soundTarget,
                 soundVideoIds = overlay.soundVideoIds.ifEmpty { soundVideoIds },
+                soundAudioVideoId = overlay.soundAudioVideoId ?: soundAudioVideoId,
                 linkedVideo =
                     overlay.companionVideoId?.let { ShortLinkedVideo(it, overlay.companionVideoTitle) } ?: linkedVideo,
             )

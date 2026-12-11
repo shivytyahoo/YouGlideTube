@@ -28,6 +28,11 @@ data class ReelOverlay(
     val soundTarget: String? = null,
     /** Reels the audio pivot panel already lists; empty when it carries only a continuation. */
     val soundVideoIds: List<String> = emptyList(),
+    /**
+     * The track's own video, from the audio pivot panel header — the sound pill opens the Shorts
+     * player at it. Null for original audio, which has no video of its own.
+     */
+    val soundAudioVideoId: String? = null,
     val isSubscribed: Boolean? = null,
     val companionVideoId: String? = null,
     val companionVideoTitle: String? = null,
@@ -50,6 +55,7 @@ fun JsonObject.toReelOverlay(): ReelOverlay? {
         isSubscribed = merged.isSubscribed ?: subscriptionState(),
         soundTarget = merged.soundTarget ?: audioPivotTarget(),
         soundVideoIds = merged.soundVideoIds.ifEmpty { audioPivotVideoIds() },
+        soundAudioVideoId = merged.soundAudioVideoId ?: audioPivotVideoId(),
     )
 }
 
@@ -67,6 +73,47 @@ private fun JsonObject.audioPivotVideoIds(): List<String> =
         .orEmpty()
         .map { it.id }
         .distinct()
+
+/**
+ * The track's own video, from the audio pivot panel header: the title names it first, the image
+ * second. Read only from those two — the metadata rows below them link to the channel, never to
+ * the track, so a search of the whole header would mistake one for the other.
+ */
+private fun JsonObject.audioPivotVideoId(): String? {
+    val header =
+        audioPivotPanel()
+            ?.get("content")
+            .objectOrNull()
+            ?.get("richGridRenderer")
+            .objectOrNull()
+            ?.get("header")
+            .objectOrNull()
+            ?.get("pageHeaderViewModel")
+            .objectOrNull()
+            ?: return null
+    return header
+        .at(
+            "title",
+            "dynamicTextViewModel",
+            "rendererContext",
+            "commandContext",
+            "onTap",
+            "innertubeCommand",
+            "watchEndpoint",
+            "videoId",
+        ).stringOrNull()
+        ?: header
+            .at(
+                "image",
+                "contentPreviewImageViewModel",
+                "rendererContext",
+                "commandContext",
+                "onTap",
+                "innertubeCommand",
+                "watchEndpoint",
+                "videoId",
+            ).stringOrNull()
+}
 
 private fun JsonObject.audioPivotTarget(): String? =
     this["engagementPanels"]
@@ -97,6 +144,7 @@ private fun ReelOverlay.filledFrom(other: ReelOverlay): ReelOverlay =
         soundThumbnailUrl = soundThumbnailUrl ?: other.soundThumbnailUrl,
         soundTarget = soundTarget ?: other.soundTarget,
         soundVideoIds = soundVideoIds.ifEmpty { other.soundVideoIds },
+        soundAudioVideoId = soundAudioVideoId ?: other.soundAudioVideoId,
         isSubscribed = isSubscribed ?: other.isSubscribed,
         companionVideoId = companionVideoId ?: other.companionVideoId,
         companionVideoTitle = if (companionVideoId != null) companionVideoTitle else other.companionVideoTitle,

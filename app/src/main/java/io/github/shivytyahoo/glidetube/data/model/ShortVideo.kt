@@ -30,6 +30,8 @@ data class ShortVideo(
     val soundThumbnailUrl: String = "",
     val soundTarget: String? = null,
     val soundVideoIds: List<String> = emptyList(),
+    /** The track's own video from the audio pivot panel header; null for original audio. */
+    val soundAudioVideoId: String? = null,
     /** The watch page's description, AI disclosure and music — loaded on demand for the sheet. */
     val descriptionPage: VideoDescriptionPage? = null,
     val playerParams: String? = null,

@@ -55,6 +55,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shorts.rememberShortsSheetI
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrim
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvSheetFocusTrap
 import io.github.shivytyahoo.glidetube.ui.utils.rememberIsOnWifi
+import io.github.shivytyahoo.glidetube.utils.YouTubeLink
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -218,10 +219,14 @@ fun ShortsScreen(
                         showDescriptionSheet = true
                     },
                     onShareClick = { short -> shareVideo(short.id, short.title, true) },
-                    // The pivot panel carries only a continuation token, never the
-                    // reels themselves, so the sound's search page is the destination
-                    // that actually lists videos using it.
-                    onSoundClick = { short -> navigator.openSearch(short.soundTitle) },
+                    // The pivot panel header names the track's own video when the sound
+                    // comes from one, and the pill opens the Shorts player at it. Original
+                    // audio has no video of its own, so search stays the fallback there.
+                    onSoundClick = { short ->
+                        short.soundAudioVideoId
+                            ?.let { navigator.openLink(YouTubeLink.Short(it)) }
+                            ?: navigator.openSearch(short.soundTitle)
+                    },
                 )
             }
         }

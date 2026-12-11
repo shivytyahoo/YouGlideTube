@@ -12,7 +12,7 @@
 - TV glass theme: the TV background now has the same frosted glass look as mobile
 - Playback heals itself after an update: the app now refreshes its YouTube session and clears stale playback data on its own after an update, and after repeated blocks, so videos stay fast without reinstalling the app
 - AI-made videos now say so: when a creator discloses AI use, a "Made with AI" label appears under the title and a "How this was made" section appears in the description, on watch and in Shorts, on phone and TV
-- Music credits are tappable now: the "Music in this video" section opens the song and the artist, and tapping the sound name on a Short searches for that sound
+- Music credits are tappable now: the "Music in this video" section opens the song and the artist, and tapping the sound name on a Short opens the track's own video — original audio still opens search, since it has no video of its own
 - Shorts on TV finally works with the remote: like a Short, open comments, write a comment, reply to a comment, and like a reply — all from the remote, no touch needed
 - HDR badge: HDR videos now show a small "HDR" badge in the top-left corner of the video — "HDR • 60fps" when the video is also 60fps — on phone and TV, only when the screen supports HDR
 - TV resize fixed for real: the resize button is fully visible in the controls row, stays focused when you navigate to it, and each press actually changes the picture — Fit, Zoom to fill and 2x zoom
@@ -178,3 +178,4 @@
 - Live chat: send messages and remove your own.
 - Library and History keep your latest watches and likes on top, across restarts.
 - Sign in with your Google account, with multiple accounts.
+- The AI Filter now hides community posts sharing an AI-made video too — text, image and poll posts keep showing, since they carry no AI signal

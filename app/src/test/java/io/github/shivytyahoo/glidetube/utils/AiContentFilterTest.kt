@@ -2,8 +2,11 @@ package io.github.shivytyahoo.glidetube.utils
 
 import com.google.common.truth.Truth.assertThat
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
+import io.github.shivytyahoo.glidetube.innertube.pages.renderer.PollChoice
+import io.github.shivytyahoo.glidetube.innertube.pages.renderer.PostAttachment
 import org.junit.Test
 
 class AiContentFilterTest {
@@ -38,6 +41,78 @@ class AiContentFilterTest {
     fun `off, everything shows including AI-disclosed videos`() {
         val videos = listOf(video("plain"), video("ai", isAiDisclosed = true))
         assertThat(videos.withoutAiDisclosed(false)).isSameInstanceAs(videos)
+    }
+
+    private fun post(
+        id: String,
+        attachment: PostAttachment? = null,
+    ) = FeedItem.PostItem(
+        CommunityPost(
+            id = id,
+            authorName = "c",
+            authorAvatarUrl = "",
+            text = "t-$id",
+            attachment = attachment,
+            likeCountText = "",
+            commentCountText = "",
+            commentEndpointParams = null,
+            publishedTimeText = "today",
+        ),
+    )
+
+    @Test
+    fun `on, a post sharing an AI-disclosed video is hidden`() {
+        val items =
+            listOf(
+                post("plain"),
+                post("ai", PostAttachment.SharedVideo(video("ai", isAiDisclosed = true))),
+            )
+        assertThat(items.withoutAiDisclosed(true)).containsExactly(post("plain"))
+    }
+
+    @Test
+    fun `on, a text post with no attachment keeps showing`() {
+        val items = listOf(post("text"))
+        assertThat(items.withoutAiDisclosed(true)).containsExactly(post("text"))
+    }
+
+    @Test
+    fun `on, an image post keeps showing`() {
+        val items = listOf(post("image", PostAttachment.Images(listOf("https://example.invalid/i.jpg"))))
+        assertThat(items.withoutAiDisclosed(true)).containsExactly(items.single())
+    }
+
+    @Test
+    fun `on, a poll post keeps showing`() {
+        val poll = PostAttachment.Poll(choices = listOf(PollChoice("a"), PollChoice("b")), totalVotesText = "2 votes")
+        val items = listOf(post("poll", poll))
+        assertThat(items.withoutAiDisclosed(true)).containsExactly(items.single())
+    }
+
+    @Test
+    fun `on, a post sharing a non-AI video keeps showing`() {
+        val items = listOf(post("shared", PostAttachment.SharedVideo(video("v"))))
+        assertThat(items.withoutAiDisclosed(true)).containsExactly(items.single())
+    }
+
+    @Test
+    fun `off, a post sharing an AI-disclosed video shows`() {
+        val items = listOf(post("ai", PostAttachment.SharedVideo(video("ai", isAiDisclosed = true))))
+        assertThat(items.withoutAiDisclosed(false)).isSameInstanceAs(items)
+    }
+
+    @Test
+    fun `on, a shelf left with only an AI post is dropped`() {
+        val shelves =
+            listOf(
+                FeedShelf(
+                    id = "ai-posts",
+                    items = listOf(post("ai", PostAttachment.SharedVideo(video("ai", isAiDisclosed = true)))),
+                ),
+                FeedShelf(id = "kept", items = listOf(post("text"))),
+            )
+        val kept = shelves.withoutAiDisclosed(true)
+        assertThat(kept.map { it.id }).containsExactly("kept")
     }
 
     @Test
