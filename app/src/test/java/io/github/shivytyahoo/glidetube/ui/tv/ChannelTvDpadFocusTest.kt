@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -122,6 +123,14 @@ class ChannelTvDpadFocusTest {
         val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
         val settledTab = tabs.getOrElse(pagerState.settledPage) { tabs.first() }
         val showFilterBar = settledTab in filterTabs
+        // Enter the settled tab's grid from the composition itself, after a frame — the one
+        // focus entry that works under Robolectric (the header entry did the same). A request
+        // driven from the test never lands, on any node.
+        LaunchedEffect(settledTab) {
+            withFrameNanos {}
+            firstItemFocusFor(settledTab.lowercase()).requestFocus()
+        }
+
         focusManager = LocalFocusManager.current
 
         var collapsingHeaderHeightPx by remember { mutableFloatStateOf(0f) }
@@ -270,9 +279,11 @@ class ChannelTvDpadFocusTest {
     ) {
         rule.onNodeWithText(tab).performClick()
         afterClick()
-        rule.runOnUiThread { firstItemFocusFor(tab.lowercase()).requestFocus() }
-        rule.waitForIdle()
         val firstTag = "${tab.lowercase()}_0"
+        rule.onNodeWithTag(firstTag).assertExists()
+        var requested = false
+        rule.runOnUiThread { requested = firstItemFocusFor(tab.lowercase()).requestFocus() }
+        rule.waitForIdle()
         val focusedMatcher =
             SemanticsMatcher("isFocused") { node ->
                 node.config.getOrElse(SemanticsProperties.Focused) { false }
@@ -291,7 +302,9 @@ class ChannelTvDpadFocusTest {
                     "text=[$text] tag=[$tag]"
                 }
             val describe = parts.joinToString("; ").ifEmpty { "<none>" }
-            throw AssertionError("focusFirstItem($tab): first item not focused; focused nodes: $describe")
+            throw AssertionError(
+                "focusFirstItem($tab): first item not focused (test request returned $requested); focused nodes: $describe",
+            )
         }
     }
 
