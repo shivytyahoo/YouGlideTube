@@ -190,6 +190,7 @@ class ChannelTvDpadFocusTest {
                             .fillMaxWidth()
                             .focusRequester(entryFocus)
                             .focusable()
+                            .testTag("channel_header")
                             .onSizeChanged { collapsingHeaderHeightPx = it.height.toFloat() },
                 ) {
                     Text("Channel", modifier = Modifier.padding(16.dp))
@@ -258,8 +259,9 @@ class ChannelTvDpadFocusTest {
         afterClick: () -> Unit = { rule.waitForIdle() },
     ) {
         // Entry focus lands on the header on composition; Down enters the tab row, whose onEnter
-        // hands focus to the selected tab.
-        rule.onNodeWithText("Channel").assertIsFocused()
+        // hands focus to the selected tab. (The "Channel" text is a leaf of the focusable header
+        // box, so the assertion reads the box's tag, not the text.)
+        rule.onNodeWithTag("channel_header").assertIsFocused()
         moveFocus(FocusDirection.Down)
         rule.onNodeWithText("Home").assertIsFocused()
         val steps = tabs.indexOf(targetTab)
