@@ -31,6 +31,10 @@ class QualityManager(
     // The track selector's mime order on TV, so a later quality switch does not silently
     // revert it to the phone order.
     private val tvMimeTypes: Array<String>? = null,
+    // TV-only policy: the initial pick is capped at 1080p, top-rung climbs need sustained
+    // evidence, and a decoder overload lands on a known-good rung. False keeps phones
+    // exactly as they are.
+    private val isTelevision: Boolean = false,
     // Warms a tapped rung's first bytes into the cache before the switch moves to it.
     private val onWarmRung: ((VideoStream, Long) -> Unit)? = null,
 ) {
@@ -201,10 +205,47 @@ class QualityManager(
      */
     fun applyStartLowConstraint(stream: VideoStream?) {
         if (!isAdaptiveQualityEnabled || stream == null) return
-        if (adaptiveLadder(stream).size < 2) return
-        currentVideoStream = stream
-        lastAdaptiveQualityHeight = qualityHeight(stream)
-        switchDashQualitySeamlessly(stream.height, qualityHeight(stream))
+        // On TV the start-low pick is capped at 1080p until sustained evidence exists: a
+        // burst-inflated estimate would otherwise start every video at a 4K rung the link
+        // and the decoder have not proven they can hold.
+        val capped = if (isTelevision) tvInitialCap(stream) else stream
+        if (adaptiveLadder(capped).size < 2) return
+        currentVideoStream = capped
+        lastAdaptiveQualityHeight = qualityHeight(capped)
+        switchDashQualitySeamlessly(capped.height, qualityHeight(capped))
+    }
+
+    /**
+     * The tallest known-good rung at or below the TV initial cap, VP9 first at that height,
+     * or [stream] itself when nothing qualifies — the cap never strands a video with no rung.
+     */
+    private fun tvInitialCap(stream: VideoStream): VideoStream {
+        if (qualityHeight(stream) <= PlayerConfig.TV_INITIAL_MAX_HEIGHT) return stream
+        return getWorkingStreams()
+            .filter { qualityHeight(it) <= PlayerConfig.TV_INITIAL_MAX_HEIGHT }
+            .minWithOrNull(
+                compareByDescending<VideoStream> { qualityHeight(it) }
+                    .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
+                    .thenByDescending { it.bitrate },
+            ) ?: stream
+    }
+
+    /**
+     * Whether a climb to [next] is proven on TV: below 1440p the phone gate is enough, but
+     * a top rung needs a full minute banked and a sustained median from at least five
+     * samples covering the rung's bitrate with headroom. A meter that cannot report
+     * sustained evidence never climbs.
+     */
+    private fun tvTopRungClimbAllowed(
+        next: VideoStream,
+        bufferedAheadMs: Long,
+    ): Boolean {
+        if (qualityHeight(next) < 1440) return true
+        if (bufferedAheadMs < PlayerConfig.TV_TOP_RUNG_MIN_BUFFERED_MS) return false
+        val evidence = bandwidthMeter as? SustainedEvidenceSource ?: return false
+        if (evidence.sustainedSampleCount < PlayerConfig.TV_TOP_RUNG_MIN_SAMPLES) return false
+        val sustained = evidence.sustainedBps ?: return false
+        return sustained >= (next.bitrate.toLong() * PlayerConfig.SUSTAINED_BANDWIDTH_HEADROOM).toLong()
     }
 
     /** The rungs around [anchor] whether a quality is pinned or not. A pinned load plays the
@@ -472,6 +513,7 @@ class QualityManager(
             if (nextHeight == lastAdaptiveQualityHeight) return
             val decoderCap = decoderLimitedMaxHeight
             if (decoderCap != null && nextHeight > decoderCap) return
+            if (isTelevision && !tvTopRungClimbAllowed(next, bufferedAheadMs)) return
             val now = System.currentTimeMillis()
             if (now - lastQualitySwitchTime < MIN_QUALITY_SWITCH_INTERVAL_MS) return
             currentVideoStream = next
@@ -498,6 +540,7 @@ class QualityManager(
             AutoQualityPolicy.stepUp(current, getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder) ?: return
         val decoderCap = decoderLimitedMaxHeight
         if (decoderCap != null && qualityHeight(next) > decoderCap) return
+        if (isTelevision && !tvTopRungClimbAllowed(next, bufferedAheadMs)) return
         Log.d(
             TAG,
             "Adaptive UPGRADE: ${qualityHeight(current)}p -> ${qualityHeight(next)}p (bandwidth: ${estimatedBandwidth / 1_000_000}Mbps)",
@@ -564,7 +607,28 @@ class QualityManager(
         videoId: String?,
         bufferedAheadMs: Long,
     ): Boolean {
-        val before = currentVideoStream?.let(::qualityHeight) ?: return false
+        val current = currentVideoStream ?: return false
+        val before = qualityHeight(current)
+        if (isTelevision) {
+            // A decoder overload is not a bandwidth problem — the link is fine — so the
+            // bandwidth jump-down below would land on the same rung. Step straight to a
+            // known-good rung instead: the tallest VP9/H.264 rung at or below 1080p, or
+            // two rungs down when no such rung exists.
+            val target = tvSafeStepDown(current)
+            if (target != null) {
+                if (isAdaptiveQualityEnabled) {
+                    performAdaptiveQualitySwitch(target, currentPosition, force = true, videoId = videoId)
+                } else {
+                    switchQualityByStreamKey(streamKey(target), currentPosition, videoId)
+                }
+                val after = currentVideoStream?.let(::qualityHeight) ?: return false
+                if (after >= before) return false
+                decoderLimitedMaxHeight = after
+                Log.d(TAG, "Decoder overload (TV): ${before}p -> ${after}p, capped climb at ${after}p")
+                return true
+            }
+            // No safe rung exists: fall through to the stall path below.
+        }
         checkAdaptiveQualityDowngrade(
             forceCheck = true,
             currentPosition = currentPosition,
@@ -575,6 +639,30 @@ class QualityManager(
         if (after >= before) return false
         decoderLimitedMaxHeight = after
         return true
+    }
+
+    /**
+     * The TV safe rung for [current]: the tallest VP9/H.264 rung at or below 1080p other
+     * than the current stream, or two rungs down in the same family when no such rung
+     * exists. Null when even two steps down have nowhere to go.
+     */
+    private fun tvSafeStepDown(current: VideoStream): VideoStream? {
+        val safeFamilies = setOf("vp9", "h264")
+        val currentKey = streamKey(current)
+        val safe =
+            getWorkingStreams()
+                .filter { streamKey(it) != currentKey && qualityHeight(it) <= PlayerConfig.TV_SAFE_MAX_HEIGHT }
+                .filter { VideoCodecUtils.codecKeyFromStream(it) in safeFamilies }
+                .minWithOrNull(
+                    compareByDescending<VideoStream> { qualityHeight(it) }
+                        .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
+                        .thenByDescending { it.bitrate },
+                )
+        if (safe != null) return safe
+        val oneDown =
+            AutoQualityPolicy.stepDown(current, getWorkingStreams(), preferredCodecKey, weakDevice, familyOrder)
+                ?: return null
+        return AutoQualityPolicy.stepDown(oneDown, getWorkingStreams(), preferredCodecKey, weakDevice, familyOrder) ?: oneDown
     }
 
     /**
@@ -668,6 +756,10 @@ class QualityManager(
         // ladder's family, which the current stream still carries.
         val fromStream = currentVideoStream
         val seamless = isRungOfLoadedLadder(targetStream)
+        // An auto switch moves to a rung the viewer did not tap, so its first bytes are
+        // warmed here the way a manual switch warms them — the switch itself still only
+        // constrains the selector or reloads, as before.
+        onWarmRung?.invoke(targetStream, currentPosition)
         currentVideoStream = targetStream
         lastAdaptiveQualityHeight = targetHeight
         lastQualitySwitchTime = now
@@ -754,9 +846,17 @@ class QualityManager(
     }
 
     /**
-     * Check if buffering threshold is reached for quality downgrade.
+     * Check if buffering threshold is reached for quality downgrade. On TV one stall
+     * episode is enough — the stall net is the only thing that steps a 4K rung down while
+     * the buffer stays full — while phones keep the three-episode threshold.
      */
-    fun hasReachedBufferingThreshold(): Boolean = consecutiveBufferingCount >= PlayerConfig.BUFFERING_COUNT_THRESHOLD
+    fun hasReachedBufferingThreshold(): Boolean =
+        consecutiveBufferingCount >=
+            if (isTelevision) {
+                PlayerConfig.TV_BUFFERING_COUNT_THRESHOLD
+            } else {
+                PlayerConfig.BUFFERING_COUNT_THRESHOLD
+            }
 
     /**
      * Update bandwidth check time.

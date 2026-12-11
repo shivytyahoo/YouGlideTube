@@ -42,7 +42,9 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.Page
@@ -176,9 +178,16 @@ class YouTubeRepository
                 }
             }
 
+        /**
+         * Fills in channel id, name and avatar for videos that arrived without
+         * them. [parallelism] bounds how many channel fetches run at once — the
+         * TV batch passes 2, so a page load never fans out four fetches on a
+         * 2 GB box.
+         */
         suspend fun enrichMissingChannelMetadata(
             videos: List<Video>,
             limit: Int = 10,
+            parallelism: Int = 4,
         ): List<Video> =
             supervisorScope {
                 val candidates =
@@ -187,7 +196,7 @@ class YouTubeRepository
                         .take(limit)
                 if (candidates.isEmpty()) return@supervisorScope videos
 
-                val semaphore = kotlinx.coroutines.sync.Semaphore(4)
+                val semaphore = kotlinx.coroutines.sync.Semaphore(parallelism.coerceAtLeast(1))
                 val metadataByVideoId =
                     candidates
                         .map { video ->
@@ -1022,6 +1031,41 @@ class YouTubeRepository
                     .distinctBy { it.id }
             }
 
+        /**
+         * One more page of a video's watch-next feed, following [continuation].
+         *
+         * TV-only paging: the phone's related lane stays one page. With a null [continuation] the
+         * token comes from the watch response already cached for the first page; when that response
+         * carries no token there is no next page and the result is empty. The continuation answer
+         * carries `appendContinuationItemsAction`, not a second watch page, so its items are read
+         * off the raw JSON and mapped through the same mapper as the first page.
+         */
+        suspend fun getMoreRelatedVideos(
+            videoId: String,
+            continuation: String?,
+        ): MoreRelatedVideosPage =
+            withContext(Dispatchers.IO) {
+                val token =
+                    continuation
+                        ?: cachedWatchMetadata(videoId)?.relatedContinuationToken()
+                        ?: return@withContext MoreRelatedVideosPage(emptyList(), null)
+                val root =
+                    YouTube.watchNextContinuationJson(token).getOrNull()
+                        ?: return@withContext MoreRelatedVideosPage(emptyList(), token)
+                val page = parseMoreRelatedVideos(root)
+                val videos =
+                    enrichLikelyCollabAvatarStacks(WatchMetadataVideoMapper.relatedVideos(page.response))
+                        .filter { it.id.isNotBlank() && it.id != videoId }
+                        .distinctBy { it.id }
+                MoreRelatedVideosPage(videos, page.continuationToken)
+            }
+
+        /** One page of the watch-next continuation: its videos and the token for the page after it, if any. */
+        data class MoreRelatedVideosPage(
+            val videos: List<Video>,
+            val continuationToken: String?,
+        )
+
         suspend fun refreshVideoMetadata(video: Video): Video? =
             withContext(Dispatchers.IO) {
                 val response = YouTube.watchMetadataLite(video.id).getOrNull() ?: return@withContext null
@@ -1357,6 +1401,57 @@ private val watchMetadataJson = Json { ignoreUnknownKeys = true }
 /** The watch response as the typed model, or null when the payload no longer matches it. */
 internal fun decodeWatchMetadata(raw: JsonElement): WatchMetadataResponse? =
     runCatching { watchMetadataJson.decodeFromJsonElement(WatchMetadataResponse.serializer(), raw) }.getOrNull()
+
+/** A parsed watch-next continuation answer: its items as a watch-shaped response, and the token for the page after it, if any. */
+internal data class MoreRelatedVideosParse(
+    val response: WatchMetadataResponse,
+    val continuationToken: String?,
+)
+
+/**
+ * The items of a watch-next continuation answer.
+ *
+ * A continuation carries `onResponseReceivedEndpoints[].appendContinuationItemsAction
+ * .continuationItems[]`, each item shaped like a first-page secondary item. A payload that is
+ * instead a full watch page decodes as one, so its related lane and token are read that way.
+ * Anything else parses to an empty response with no token, never a throw.
+ */
+internal fun parseMoreRelatedVideos(root: JsonElement): MoreRelatedVideosParse {
+    val appended =
+        ((root as? JsonObject)?.get("onResponseReceivedEndpoints") as? JsonArray)
+            .orEmpty()
+            .flatMap { endpoint ->
+                (
+                    ((endpoint as? JsonObject)?.get("appendContinuationItemsAction") as? JsonObject)
+                        ?.get("continuationItems") as? JsonArray
+                ).orEmpty()
+            }.mapNotNull { item ->
+                runCatching { watchMetadataJson.decodeFromJsonElement<WatchMetadataResponse.SecondaryItem>(item) }.getOrNull()
+            }
+    if (appended.isNotEmpty()) {
+        return MoreRelatedVideosParse(
+            response =
+                WatchMetadataResponse(
+                    contents =
+                        WatchMetadataResponse.Contents(
+                            twoColumnWatchNextResults =
+                                WatchMetadataResponse.TwoColumn(
+                                    secondaryResults =
+                                        WatchMetadataResponse.SecondaryWrap(
+                                            secondaryResults = WatchMetadataResponse.SecondaryInner(results = appended),
+                                        ),
+                                ),
+                        ),
+                ),
+            continuationToken = appended.firstNotNullOfOrNull { it.continuationToken() },
+        )
+    }
+    val decoded = decodeWatchMetadata(root)
+    return MoreRelatedVideosParse(
+        response = decoded ?: WatchMetadataResponse(contents = null),
+        continuationToken = decoded?.relatedContinuationToken(),
+    )
+}
 
 internal object WatchMetadataVideoMapper {
     fun relatedVideos(resp: WatchMetadataResponse): List<Video> =

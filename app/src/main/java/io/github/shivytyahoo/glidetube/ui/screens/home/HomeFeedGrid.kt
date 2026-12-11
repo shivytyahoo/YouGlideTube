@@ -1,11 +1,19 @@
 package io.github.shivytyahoo.glidetube.ui.screens.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,6 +49,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.feedStripCardWidth
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
+import io.github.shivytyahoo.glidetube.ui.tv.focus.ProvideTvRowPivot
+import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import kotlinx.coroutines.delay
 
 private const val FEED_FOOTER_MIN_VIDEOS = 100
@@ -99,6 +109,33 @@ internal fun HomeFeedGrid(
                 shelves = if (uiState.isGuest) uiState.shelves else emptyList(),
             )
         }
+    // TV renders the same rows as horizontal shelves instead of the phone's vertical grid, so
+    // the remote moves along a shelf and down between shelves. The grid state is shared, and a
+    // shelf's key is its last video's id, so the viewport prefetch and the reselect scroll-to-top
+    // that read video ids off grid items keep working unchanged.
+    if (LocalDpadNavigation.current) {
+        TvHomeShelfGrid(
+            uiState = uiState,
+            rows = rows,
+            feedLayout = feedLayout,
+            gridState = gridState,
+            onVideoClick = onVideoClick,
+            onEnrichChannelMetadata = onEnrichChannelMetadata,
+            onContinueWatchingClick = onContinueWatchingClick,
+            onContinueWatchingRemove = onContinueWatchingRemove,
+            onShortClick = onShortClick,
+            onSeeAllHistory = onSeeAllHistory,
+            onOpenShortsFeed = onOpenShortsFeed,
+            onShortsShown = onShortsShown,
+            onRefresh = onRefresh,
+            onRetryLoadMore = onRetryLoadMore,
+            footerMinVideos = footerMinVideos,
+            channelMemoryReason = channelMemoryReason,
+            onInterestClick = onInterestClick,
+            modifier = modifier,
+        )
+        return
+    }
     val plan =
         rememberFeedGridPlan(
             layout = feedLayout,
@@ -283,6 +320,240 @@ internal fun HomeFeedGrid(
                         onEnrichChannelMetadata = onEnrichChannelMetadata,
                         modifier = Modifier.testTag("home_shelf"),
                     )
+                }
+            }
+        }
+
+        if (uiState.isLoadingMore) {
+            item(
+                key = "loading_indicator",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                GlideFeedProgress()
+            }
+        }
+
+        if (uiState.loadMoreFailed && !uiState.isLoadingMore) {
+            item(
+                key = "load_more_failed",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                HomeLoadMoreFailed(onRetry = onRetryLoadMore)
+            }
+        }
+
+        if (!uiState.hasMorePages && videos.size > footerMinVideos && !uiState.isLoadingMore) {
+            item(
+                key = "feed_footer",
+                span = { GridItemSpan(maxLineSpan) },
+            ) {
+                GlideFeedFooter(
+                    videoCount = videos.size,
+                    onRefresh = onRefresh,
+                )
+            }
+        }
+    }
+}
+
+/** One shelf of the TV home: a run of video cards, or one of the full-width rows. */
+internal sealed interface TvHomeShelfItem {
+    val key: String
+
+    /**
+     * A horizontal row of cards. Its key is its last video's id, so the viewport prefetch that
+     * reads video ids off grid items still sees the furthest video on screen.
+     */
+    data class Videos(
+        val videos: List<Video>,
+        val showTitle: Boolean,
+    ) : TvHomeShelfItem {
+        override val key: String get() = videos.last().id
+    }
+
+    data class Section(
+        val row: HomeFeedRow,
+    ) : TvHomeShelfItem {
+        override val key: String get() = row.key
+    }
+}
+
+/**
+ * Groups the flat feed rows into TV shelves: consecutive video cards chunk into rows of
+ * [cardsPerShelf], and every other row keeps its own shelf. Only the first video shelf carries
+ * a title — the flat list has no per-chunk meaning beyond "Recommended".
+ */
+internal fun tvHomeShelfItems(
+    rows: List<HomeFeedRow>,
+    cardsPerShelf: Int,
+): List<TvHomeShelfItem> {
+    val perShelf = cardsPerShelf.coerceAtLeast(1)
+    var firstVideos = true
+    return buildList {
+        var run = mutableListOf<Video>()
+
+        fun flush() {
+            if (run.isEmpty()) return
+            run.chunked(perShelf).forEach { chunk ->
+                add(TvHomeShelfItem.Videos(chunk, showTitle = firstVideos))
+                firstVideos = false
+            }
+            run = mutableListOf()
+        }
+        rows.forEach { row ->
+            if (row is HomeFeedRow.VideoCard) {
+                run.add(row.video)
+            } else {
+                flush()
+                add(TvHomeShelfItem.Section(row))
+            }
+        }
+        flush()
+    }
+}
+
+private val TvShelfSpacing = 24.dp
+private val TvShelfTitleSpacing = 12.dp
+
+/** TV home: the same feed as vertical shelves of horizontal card rows, with pivot scrolling. */
+@Composable
+private fun TvHomeShelfGrid(
+    uiState: HomeUiState,
+    rows: List<HomeFeedRow>,
+    feedLayout: FeedGridLayout,
+    gridState: LazyGridState,
+    onVideoClick: (Video) -> Unit,
+    onEnrichChannelMetadata: (Video) -> Unit,
+    onContinueWatchingClick: (VideoHistoryEntry) -> Unit,
+    onContinueWatchingRemove: (String) -> Unit,
+    onShortClick: (List<Video>, Video) -> Unit,
+    onSeeAllHistory: () -> Unit,
+    onOpenShortsFeed: () -> Unit,
+    onShortsShown: (ids: List<String>) -> Unit,
+    onRefresh: () -> Unit,
+    onRetryLoadMore: () -> Unit,
+    footerMinVideos: Int,
+    channelMemoryReason: String,
+    onInterestClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dimens = LocalTvDimens.current
+    val items = remember(rows, dimens.shelfCardsPerRow) { tvHomeShelfItems(rows, dimens.shelfCardsPerRow) }
+    val cardWidth =
+        (feedLayout.rowWidth - dimens.shelfCardSpacing * (dimens.shelfCardsPerRow - 1)) / dimens.shelfCardsPerRow
+    val stripCardWidth = feedStripCardWidth(feedLayout.rowWidth, ContinueWatchingShelfDefaults.CardWidth)
+    val videos = uiState.videos
+
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(1),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .dpadFocusGroup()
+                .testTag("home_feed"),
+        state = gridState,
+        contentPadding = PaddingValues(top = FeedTopPadding, bottom = flowBottomContentPadding()),
+        verticalArrangement = Arrangement.spacedBy(TvShelfSpacing),
+    ) {
+        itemsIndexed(
+            items = items,
+            key = { _, item -> item.key },
+            contentType = { _, item -> item::class },
+        ) { _, item ->
+            when (item) {
+                is TvHomeShelfItem.Videos -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(TvShelfTitleSpacing)) {
+                        if (item.showTitle) {
+                            Text(
+                                text = stringResource(R.string.section_recommended),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        ProvideTvRowPivot {
+                            LazyRow(
+                                modifier = Modifier.fillMaxWidth().dpadFocusGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(dimens.shelfCardSpacing),
+                            ) {
+                                items(item.videos, key = { video -> video.id }) { video ->
+                                    LaunchedEffect(video.id, video.channelId, video.channelThumbnailUrl) {
+                                        onEnrichChannelMetadata(video)
+                                    }
+                                    val reason =
+                                        channelMemoryReason.takeIf {
+                                            uiState.origins[video.id]?.kind == HomeCardOrigin.Kind.CHANNEL_MEMORY
+                                        }
+                                    MediaVideoCard(
+                                        video = video,
+                                        layout = VideoCardLayout.Stacked,
+                                        onClick = { onVideoClick(video) },
+                                        useInternalPadding = false,
+                                        reason = reason,
+                                        whyShown = uiState.origins[video.id]?.label(),
+                                        modifier = Modifier.width(cardWidth).testTag("home_video_card"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is TvHomeShelfItem.Section -> {
+                    when (val row = item.row) {
+                        is HomeFeedRow.VideoCard -> {
+                            Unit
+                        }
+
+                        HomeFeedRow.ContinueWatching -> {
+                            ContinueWatchingShelf(
+                                entries = uiState.continueWatchingVideos,
+                                onVideoClick = { videoId ->
+                                    uiState.continueWatchingVideos
+                                        .find { it.videoId == videoId }
+                                        ?.let(onContinueWatchingClick)
+                                },
+                                onRemove = onContinueWatchingRemove,
+                                onSeeAllClick = onSeeAllHistory,
+                                cardWidth = stripCardWidth,
+                                modifier = Modifier.testTag("home_continue_watching_shelf"),
+                            )
+                        }
+
+                        HomeFeedRow.Shorts -> {
+                            MediaShortsShelf(
+                                shorts = uiState.shorts,
+                                onShortClick = onShortClick,
+                                onSeeAllClick = onOpenShortsFeed,
+                                onShortsShown = onShortsShown,
+                                modifier = Modifier.testTag("home_shorts_shelf"),
+                            )
+                        }
+
+                        is HomeFeedRow.Greeting -> {
+                            HomeGreeting(
+                                minutesToday = row.minutesToday,
+                                modifier = Modifier.testTag("home_greeting"),
+                            )
+                        }
+
+                        is HomeFeedRow.Interests -> {
+                            HomeInterests(
+                                words = row.words,
+                                onInterestClick = onInterestClick,
+                                modifier = Modifier.testTag("home_interests"),
+                            )
+                        }
+
+                        is HomeFeedRow.Shelf -> {
+                            HomeShelfRow(
+                                shelf = row.shelf,
+                                cardWidth = feedStripCardWidth(feedLayout.rowWidth, 260.dp),
+                                onVideoClick = onVideoClick,
+                                onEnrichChannelMetadata = onEnrichChannelMetadata,
+                                modifier = Modifier.testTag("home_shelf"),
+                            )
+                        }
+                    }
                 }
             }
         }

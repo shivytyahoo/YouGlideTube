@@ -101,6 +101,89 @@ object DeviceCapabilities {
             !name.startsWith("omx.google.") && !name.startsWith("c2.android.") && !name.contains(".sw.")
         }
 
+    /**
+     * A codec family's hardware claim at 2160p, for the TV order: whether a hardware decoder
+     * plays 2160p at 60 and at 30 fps, and the tallest height it decodes at all. A family
+     * with no hardware decode at any height reports 0 and is left out of the order.
+     */
+    data class CodecFamilyProbe(
+        val decodes2160p60: Boolean,
+        val decodes2160p30: Boolean,
+        val maxHeight: Int,
+    )
+
+    private val TV_CODEC_KEYS = listOf("vp9", "h264", "av1", "hevc", "vp8")
+
+    private val MIME_TYPE_BY_CODEC_KEY =
+        mapOf(
+            "h264" to MediaFormat.MIMETYPE_VIDEO_AVC,
+            "vp9" to MediaFormat.MIMETYPE_VIDEO_VP9,
+            "vp8" to "video/x-vnd.on2.vp8",
+            "hevc" to MediaFormat.MIMETYPE_VIDEO_HEVC,
+            "av1" to MediaFormat.MIMETYPE_VIDEO_AV1,
+        )
+
+    /**
+     * The TV codec order, most-trusted first, from hardware probes alone. Families a hardware
+     * decoder sustains at 2160p60 lead; among them VP9 leads H.264 leads AV1, so a TV whose
+     * AV1 decoder only manages 2160p30 never anchors a 4K ladder on AV1. A family that fails
+     * 2160p60 but passes 2160p30 still ranks above one that fails both, and a family that
+     * decodes nothing is left out. Pure over [CodecFamilyProbe], so the ranking is unit-testable
+     * without a codec list.
+     */
+    internal fun orderCodecFamilies(probes: Map<String, CodecFamilyProbe>): List<String> =
+        TV_CODEC_KEYS
+            .mapNotNull { key -> probes[key]?.let { key to it } }
+            .filter { it.second.maxHeight > 0 }
+            .sortedWith(
+                compareByDescending<Pair<String, CodecFamilyProbe>> { it.second.decodes2160p60 }
+                    .thenByDescending { it.second.decodes2160p30 }
+                    .thenByDescending { it.second.maxHeight }
+                    .thenBy { TV_CODEC_KEYS.indexOf(it.first) },
+            ).map { it.first }
+
+    /** The TV codec order from this device's hardware probes, or empty when nothing decodes. */
+    fun tvCodecOrder(): List<String> {
+        val probes =
+            TV_CODEC_KEYS.associateWith { key ->
+                val mime = MIME_TYPE_BY_CODEC_KEY.getValue(key)
+                CodecFamilyProbe(
+                    decodes2160p60 = decodes(mime, PlayerConfig.MAX_VIDEO_WIDTH, PlayerConfig.MAX_VIDEO_HEIGHT, 60),
+                    decodes2160p30 = decodes(mime, PlayerConfig.MAX_VIDEO_WIDTH, PlayerConfig.MAX_VIDEO_HEIGHT, PROBE_FRAME_RATE),
+                    maxHeight = maxDecodableHeight(mime),
+                )
+            }
+        return orderCodecFamilies(probes)
+    }
+
+    /** The track selector's mime order on TV: the hardware-probed family order, then the rest. */
+    fun tvOrderedMimeTypes(): Array<String> {
+        val ordered = tvCodecOrder().mapNotNull { MIME_TYPE_BY_CODEC_KEY[it] }
+        val defaults =
+            listOf(
+                MediaFormat.MIMETYPE_VIDEO_AV1,
+                MediaFormat.MIMETYPE_VIDEO_VP9,
+                MediaFormat.MIMETYPE_VIDEO_AVC,
+                MediaFormat.MIMETYPE_VIDEO_HEVC,
+                "video/x-vnd.on2.vp8",
+            )
+        if (ordered.isEmpty()) return defaults.toTypedArray()
+        return (ordered + defaults.filterNot { it in ordered }).toTypedArray()
+    }
+
+    /**
+     * Whether a hardware decoder on this device plays this rung at the TV frame rate: a rung
+     * whose frame rate is unknown is judged at 60 fps on TV, never by size alone — a
+     * 2160p30-only decoder must not pass for a 60 fps video. [decodes] keeps its size-only
+     * fallback for phones.
+     */
+    fun decodesTv(
+        mimeType: String,
+        width: Int,
+        height: Int,
+        frameRate: Int,
+    ): Boolean = decodes(mimeType, width, height, if (frameRate > 0) frameRate else 60)
+
     /** The tallest standard height this device decodes for [mimeType], or 0 when it decodes none of them. */
     fun maxDecodableHeight(mimeType: String): Int =
         maxHeightCache.getOrPut(mimeType) {
@@ -111,6 +194,12 @@ object DeviceCapabilities {
             }.getOrDefault(0)
         }
 
+    /**
+     * Whether any decoder on this device plays this size at this frame rate. Hardware only:
+     * a software decoder's size claim used to satisfy this check, so the 8K cap and the TV
+     * mime order could be led by a decoder that plays 8K as a slideshow. Shares [decodes]'s
+     * hardware gate; the only difference is that this answers a size question, not a rung.
+     */
     private fun supportsSize(
         mimeType: String,
         width: Int,
@@ -121,6 +210,7 @@ object DeviceCapabilities {
             runCatching { MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos }.getOrDefault(emptyArray())
         return codecs.any { info ->
             !info.isEncoder &&
+                isHardwareAccelerated(info) &&
                 info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) } &&
                 runCatching {
                     info

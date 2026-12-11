@@ -15,8 +15,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
-import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
+import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.data.local.WatchProgress
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.model.VideoCollaborator
@@ -25,6 +25,7 @@ import io.github.shivytyahoo.glidetube.data.repository.OriginalTitleRepository
 import io.github.shivytyahoo.glidetube.ui.components.LocalDeArrow
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.MediaNavigator
 import io.github.shivytyahoo.glidetube.ui.components.rememberDeArrowResult
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalThumbnailQuality
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
@@ -243,9 +244,14 @@ internal class VideoCardState(
 @Composable
 internal fun rememberVideoCardState(video: Video): VideoCardState {
     val preferences = LocalVideoCardPreferences.current
-    val deArrow = rememberDeArrowResult(video, preferences.deArrowEnabled, preferences.deArrowRandomFrame)
-    val originalTitle = rememberOriginalTitle(video.id, preferences.originalTitlesEnabled && deArrow?.title == null)
-    val collaborators = rememberCollaboratorItems(video)
+    // TV shows the flat tile: the raw title and channel name, with no DeArrow, original-title or
+    // collaborator lookups. The lookups are gated, not deleted: the phone card still resolves them.
+    // The branch reads a CompositionLocal fixed for the process (a D-pad is a device property), so
+    // the set of remembered values below never changes under a live card.
+    val isTv = LocalDpadNavigation.current
+    val deArrow = rememberDeArrowResult(video, preferences.deArrowEnabled && !isTv, preferences.deArrowRandomFrame)
+    val originalTitle = rememberOriginalTitle(video.id, !isTv && preferences.originalTitlesEnabled && deArrow?.title == null)
+    val collaborators = if (isTv) emptyList() else rememberCollaboratorItems(video)
     val channelName = rememberCollaboratorChannelDisplayName(video.channelName, collaborators)
     val watchProgress = rememberWatchProgress(video.id)
     val sheets = remember { VideoCardSheetState() }

@@ -1,0 +1,126 @@
+package io.github.shivytyahoo.glidetube.player
+
+import com.google.common.truth.Truth.assertThat
+import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
+import org.junit.Test
+
+class TvMemoryPolicyTest {
+    @Test
+    fun `shorts pool is two players on TV and three on mobile`() {
+        assertThat(TvMemoryPolicy.shortsPoolSize(isTv = true)).isEqualTo(2)
+        assertThat(TvMemoryPolicy.shortsPoolSize(isTv = false)).isEqualTo(3)
+    }
+
+    @Test
+    fun `shorts prefetch is four ahead on TV and twelve on mobile`() {
+        assertThat(TvMemoryPolicy.shortsPrefetchAhead(isTv = true)).isEqualTo(4)
+        assertThat(TvMemoryPolicy.shortsPrefetchTrigger(isTv = true)).isEqualTo(2)
+        assertThat(TvMemoryPolicy.shortsPrefetchAhead(isTv = false)).isEqualTo(12)
+        assertThat(TvMemoryPolicy.shortsPrefetchTrigger(isTv = false)).isEqualTo(6)
+    }
+
+    @Test
+    fun `disk read-ahead is off by default on TV and on on mobile`() {
+        assertThat(TvMemoryPolicy.readAheadEnabledByDefault(isTv = true)).isFalse()
+        assertThat(TvMemoryPolicy.readAheadEnabledByDefault(isTv = false)).isTrue()
+    }
+
+    @Test
+    fun `long buffer never engages on a 2GB TV but is untouched elsewhere`() {
+        assertThat(TvMemoryPolicy.longBufferAllowed(isTv = true, memoryClassMb = 256)).isFalse()
+        assertThat(TvMemoryPolicy.longBufferAllowed(isTv = true, memoryClassMb = 512)).isFalse()
+        assertThat(TvMemoryPolicy.longBufferAllowed(isTv = true, memoryClassMb = 1024)).isTrue()
+        assertThat(TvMemoryPolicy.longBufferAllowed(isTv = false, memoryClassMb = 256)).isTrue()
+    }
+
+    @Test
+    fun `sabr prewarm is skipped only on a low-RAM TV`() {
+        assertThat(TvMemoryPolicy.skipSabrPrewarm(isTv = true, memoryClassMb = 256)).isTrue()
+        assertThat(TvMemoryPolicy.skipSabrPrewarm(isTv = true, memoryClassMb = 512)).isTrue()
+        assertThat(TvMemoryPolicy.skipSabrPrewarm(isTv = true, memoryClassMb = 1024)).isFalse()
+        assertThat(TvMemoryPolicy.skipSabrPrewarm(isTv = false, memoryClassMb = 256)).isFalse()
+    }
+
+    @Test
+    fun `background sabr upgrade is gated on a low-RAM TV only`() {
+        assertThat(TvMemoryPolicy.backgroundSabrUpgradeAllowed(isTv = true, memoryClassMb = 256)).isFalse()
+        assertThat(TvMemoryPolicy.backgroundSabrUpgradeAllowed(isTv = true, memoryClassMb = 1024)).isTrue()
+        assertThat(TvMemoryPolicy.backgroundSabrUpgradeAllowed(isTv = false, memoryClassMb = 256)).isTrue()
+    }
+
+    @Test
+    fun `no background checks are scheduled on TV`() {
+        assertThat(TvMemoryPolicy.scheduleBackgroundChecks(isTv = true)).isFalse()
+        assertThat(TvMemoryPolicy.scheduleBackgroundChecks(isTv = false)).isTrue()
+    }
+
+    @Test
+    fun `TV thumbnails drop HIGH to MEDIUM and leave the rest alone`() {
+        assertThat(TvMemoryPolicy.thumbnailQualityForTv(ThumbnailQuality.HIGH)).isEqualTo(ThumbnailQuality.MEDIUM)
+        assertThat(TvMemoryPolicy.thumbnailQualityForTv(ThumbnailQuality.MEDIUM)).isEqualTo(ThumbnailQuality.MEDIUM)
+        assertThat(TvMemoryPolicy.thumbnailQualityForTv(ThumbnailQuality.LOW)).isEqualTo(ThumbnailQuality.LOW)
+        assertThat(TvMemoryPolicy.thumbnailQualityForTv(ThumbnailQuality.OFF)).isEqualTo(ThumbnailQuality.OFF)
+    }
+
+    @Test
+    fun `guest fan-out is cut on TV`() {
+        assertThat(TvMemoryPolicy.guestHistorySeeds(isTv = true)).isEqualTo(6)
+        assertThat(TvMemoryPolicy.guestHistorySeeds(isTv = false)).isEqualTo(20)
+        assertThat(TvMemoryPolicy.guestLikedChannels(isTv = true)).isEqualTo(2)
+        assertThat(TvMemoryPolicy.guestLikedChannels(isTv = false)).isEqualTo(4)
+        assertThat(TvMemoryPolicy.guestKeywords(isTv = true)).isEqualTo(2)
+        assertThat(TvMemoryPolicy.guestKeywords(isTv = false)).isEqualTo(5)
+        assertThat(TvMemoryPolicy.guestTimeKeywords(isTv = true)).isEqualTo(1)
+        assertThat(TvMemoryPolicy.guestStarterSeeds(isTv = true)).isEqualTo(2)
+        assertThat(TvMemoryPolicy.guestStarterSeeds(isTv = false)).isEqualTo(4)
+    }
+
+    @Test
+    fun `haze is off on a low-RAM TV or under battery saver`() {
+        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = false, isLowRamTv = false)).isTrue()
+        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = false, isLowRamTv = true)).isFalse()
+        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = true, isLowRamTv = false)).isFalse()
+        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = true, isLowRamTv = true)).isFalse()
+    }
+
+    @Test
+    fun `feed trim keeps the look-back rows above the viewport and caps the rest`() {
+        val videos = (0 until 150).map { it }
+        val trimmed = TvMemoryPolicy.trimFeedForTv(videos, lastVisibleIndex = 130)
+        assertThat(trimmed).containsExactlyElementsIn((110 until 150).toList()).inOrder()
+        assertThat(trimmed).hasSize(40)
+    }
+
+    @Test
+    fun `feed trim drops rows far above the viewport once the feed passes the cap`() {
+        val videos = (0 until 150).map { it }
+        val trimmed = TvMemoryPolicy.trimFeedForTv(videos, lastVisibleIndex = 50)
+        assertThat(trimmed).containsExactlyElementsIn((30 until 150).toList()).inOrder()
+        assertThat(trimmed).hasSize(120)
+    }
+
+    @Test
+    fun `feed trim does nothing when nothing is far above the viewport`() {
+        val videos = (0 until 150).map { it }
+        assertThat(TvMemoryPolicy.trimFeedForTv(videos, lastVisibleIndex = 10)).isSameInstanceAs(videos)
+        assertThat(TvMemoryPolicy.trimFeedForTv(videos, lastVisibleIndex = -1)).isSameInstanceAs(videos)
+        val short = (0 until 100).map { it }
+        assertThat(TvMemoryPolicy.trimFeedForTv(short, lastVisibleIndex = 90)).isSameInstanceAs(short)
+    }
+
+    @Test
+    fun `feed trim returns a copy, not a view of the dropped rows`() {
+        val videos = (0 until 150).map { it }.toMutableList()
+        val trimmed = TvMemoryPolicy.trimFeedForTv(videos, lastVisibleIndex = 130)
+        videos[0] = -1
+        assertThat(trimmed.first()).isEqualTo(110)
+    }
+
+    @Test
+    fun `feed cap drops the tail past 120 videos`() {
+        val videos = (0 until 150).map { it }
+        assertThat(TvMemoryPolicy.capFeedForTv(videos)).containsExactlyElementsIn((0 until 120).toList()).inOrder()
+        val short = (0 until 100).map { it }
+        assertThat(TvMemoryPolicy.capFeedForTv(short)).isSameInstanceAs(short)
+    }
+}

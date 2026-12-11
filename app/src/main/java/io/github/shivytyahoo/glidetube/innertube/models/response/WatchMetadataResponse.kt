@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.innertube.models.response
 
 import io.github.shivytyahoo.glidetube.data.model.VideoCollaborator
+import io.github.shivytyahoo.glidetube.innertube.models.ContinuationItemRenderer
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.collaboratorDialog
 import io.github.shivytyahoo.glidetube.utils.relativedate.RelativeUploadDateParser
 import kotlinx.serialization.Serializable
@@ -97,6 +98,8 @@ data class WatchMetadataResponse(
         val compactAutoplayRenderer: CompactAutoplay? = null,
         val itemSectionRenderer: ItemSection? = null,
         val lockupViewModel: LockupViewModel? = null,
+        /** The token that opens the next page of the watch-next feed, when YouTube ends the list with one. */
+        val continuationItemRenderer: ContinuationItemRenderer? = null,
     ) {
         fun videos(hl: String? = null): List<CompactVideo> =
             buildList {
@@ -105,6 +108,12 @@ data class WatchMetadataResponse(
                 itemSectionRenderer?.contents?.flatMapTo(this) { it.videos(hl) }
                 lockupViewModel?.toCompactVideo(hl)?.let(::add)
             }
+
+        fun continuationToken(): String? =
+            continuationItemRenderer
+                ?.continuationEndpoint
+                ?.continuationCommand
+                ?.token
     }
 
     @Serializable
@@ -575,6 +584,15 @@ data class WatchMetadataResponse(
             ?.secondaryResults
             ?.results
             ?.size ?: 0
+
+    /** The token that opens the next page of the watch-next feed, or null when the first page is the whole list. */
+    fun relatedContinuationToken(): String? =
+        contents
+            ?.twoColumnWatchNextResults
+            ?.secondaryResults
+            ?.secondaryResults
+            ?.results
+            ?.firstNotNullOfOrNull { it.continuationToken() }
 
     /**
      * Not private. A private companion makes the generated `serializer()` private with it, and

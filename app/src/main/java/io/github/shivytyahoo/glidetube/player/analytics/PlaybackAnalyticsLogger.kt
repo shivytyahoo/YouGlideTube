@@ -15,11 +15,14 @@ class PlaybackAnalyticsLogger(
     // Fires once per format when the decoder cannot sustain the rung; null leaves the
     // logger as a reporter only, which is what the Shorts pool uses.
     private val onDecoderOverload: (() -> Unit)? = null,
+    // TV decoders trip the overload line at 20 dropped frames, not 30 (see
+    // DecoderOverloadPolicy); the Shorts pool leaves this false and only reports.
+    private val isTelevision: Boolean = false,
 ) : AnalyticsListener {
     private var activeDecoderName: String? = null
     private var activeFormatSummary: String = "unknown"
     private var droppedFramesSinceFormatChange: Int = 0
-    private val overloadPolicy = DecoderOverloadPolicy()
+    private val overloadPolicy = DecoderOverloadPolicy(isTelevision)
 
     override fun onVideoInputFormatChanged(
         eventTime: AnalyticsListener.EventTime,

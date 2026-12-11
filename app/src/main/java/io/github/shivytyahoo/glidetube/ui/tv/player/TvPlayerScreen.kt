@@ -4,7 +4,9 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
@@ -14,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,6 +32,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
@@ -40,8 +45,11 @@ import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.player.subtitle.SubtitleChoice
 import io.github.shivytyahoo.glidetube.ui.components.shared.HdrBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.SaveVideoSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.VideoPlayerSurface
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
+import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.ScrimEdge
+import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.playerEdgeScrim
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.AutoplayCountdownOverlay
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.SponsorBlockSkipButton
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.subtitle.Media3SubtitleOverlay
@@ -53,14 +61,21 @@ import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerSheet
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.rememberPlayerCommentsUiState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.rememberPlayerScreenState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.rememberVideoPlayerPreferences
+import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
+import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContentSecondary
+import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimEdgeGradient
 import io.github.shivytyahoo.glidetube.ui.tv.input.TvPlayerAction
 import io.github.shivytyahoo.glidetube.ui.tv.player.state.TvOverlayMode
 import io.github.shivytyahoo.glidetube.ui.tv.player.state.TvPlayerOverlayController
 import io.github.shivytyahoo.glidetube.ui.tv.player.state.TvScrubController
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
+import io.github.shivytyahoo.glidetube.utils.formatLikeCount
 import kotlinx.coroutines.delay
 
 private const val MEDIA_KEY_SEEK_MS = 10_000L
+
+/** Room between the HDR badge and the top-left title, so the two never overlap. */
+private val TvTitleBadgeClearance = 40.dp
 
 /**
  * Full-screen TV player: the phone player's surface, captions, seek bar, transport, skip button,
@@ -109,6 +124,26 @@ fun TvPlayerScreen(
     val sponsorSegments by manager.sponsorSegments.collectAsStateWithLifecycle()
     val queueVideos by manager.queueVideos.collectAsStateWithLifecycle()
     val currentQueueIndex by manager.currentQueueIndexState.collectAsStateWithLifecycle()
+
+    // Stable position lambdas: fresh lambdas here used to make the controls an unstable-param
+    // recomposition on every 250 ms position tick. These instances never change — they read the
+    // screen state when called — so the controls only recompose when their own inputs change.
+    val positionMs = remember(screenState) { { screenState.currentPosition } }
+    val durationMs = remember(screenState) { { screenState.duration } }
+    // SponsorBlock only needs whole seconds: coarsening here drops this screen's recompositions
+    // from four per second to one, while the skip button stays correct to the second.
+    val sponsorBlockPositionMs by remember(screenState) {
+        derivedStateOf { (screenState.currentPosition / 1_000L) * 1_000L }
+    }
+    // The like count the phone's like pill shows: the cached video's count (backfilled from the
+    // dislike-counts service) plus the viewer's own tap since load. Zero shows no count.
+    val likeCount =
+        (
+            (uiState.cachedVideo?.takeIf { it.id == video.id }?.likeCount ?: video.likeCount) +
+                uiState.likeCountDelta
+        ).coerceAtLeast(0L)
+    val likeCountText =
+        likeCount.takeIf { it > 0L }?.let { formatLikeCount(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) }
 
     PositionTrackingEffect(
         isPlaying = playerState.isPlaying,
@@ -284,6 +319,13 @@ fun TvPlayerScreen(
     LaunchedEffect(video.id) {
         rootFocusRequester.requestFocus()
     }
+    // TV grows Up Next eagerly: one continuation page once the first page lands, so the rail
+    // already holds more than the first page when the remote opens it. The loader drops the
+    // call while a page is in flight or before the first page's token exists.
+    val relatedLoaded = uiState.relatedVideos.isNotEmpty()
+    LaunchedEffect(video.id, relatedLoaded) {
+        if (relatedLoaded) viewModel.loadMoreRelatedTv()
+    }
     LaunchedEffect(upNextShown) {
         if (upNextShown && overlayController.state.value.mode == TvOverlayMode.TRANSPORT) upNextFocusRequester.requestFocus()
     }
@@ -378,6 +420,48 @@ fun TvPlayerScreen(
                     ),
         )
 
+        // The title moves out of the bottom controls to the top-left, over the top scrim, below
+        // the HDR badge so the two never overlap. Non-clickable, and shown only with the
+        // controls, so a clean frame stays clean when they hide.
+        if (overlayState.mode == TvOverlayMode.TRANSPORT || overlayState.mode == TvOverlayMode.SEEK) {
+            Column(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .playerEdgeScrim(ScrimEdge.Top, PlayerScrimEdgeGradient)
+                        .padding(
+                            start = LocalTvDimens.current.overscanHorizontal,
+                            end = LocalTvDimens.current.overscanHorizontal,
+                            top = LocalTvDimens.current.overscanVertical + TvTitleBadgeClearance,
+                            bottom = 12.dp,
+                        ),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = PlayerScrimContent,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text =
+                        if (playerState.isLive) {
+                            listOf(video.channelName, stringResource(R.string.status_live))
+                                .filter(String::isNotBlank)
+                                .joinToString(" • ")
+                        } else {
+                            videoMetadataLine(video = video, isUpcoming = false, includeChannel = true)
+                        },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PlayerScrimContentSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
         TvPlayerControls(
             visible = overlayState.mode == TvOverlayMode.TRANSPORT || overlayState.mode == TvOverlayMode.SEEK,
             seekOnly = overlayState.mode == TvOverlayMode.SEEK,
@@ -387,8 +471,8 @@ fun TvPlayerScreen(
             isLive = playerState.isLive,
             subtitlesAvailable = playerState.availableSubtitles.isNotEmpty(),
             subtitlesOn = playerState.selectedSubtitleUrl != null,
-            positionMs = { screenState.currentPosition },
-            durationMs = { screenState.duration },
+            positionMs = positionMs,
+            durationMs = durationMs,
             scrubTargetMs = scrubUiState.takeIf { it.isScrubbing }?.targetMs,
             bufferedFraction = playerState.bufferedPercentage / 100f,
             chapters = uiState.chapters,
@@ -431,6 +515,8 @@ fun TvPlayerScreen(
                     isDisliked = uiState.likeState == "DISLIKED",
                     onResize = screenState::cycleResizeMode,
                     resizeMode = screenState.resizeMode,
+                    onSubscribe = { viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl) },
+                    isSubscribed = uiState.isSubscribed,
                 ),
             seekBarFocusRequester = seekBarFocusRequester,
             playPauseFocusRequester = playPauseFocusRequester,
@@ -443,14 +529,16 @@ fun TvPlayerScreen(
                     relatedVideos = uiState.relatedVideos,
                     onVideoClick = ::playFromPlayer,
                     firstItemFocusRequester = upNextFocusRequester,
+                    onLoadMoreRelated = viewModel::loadMoreRelatedTv,
                 )
             },
             onChannelClick = { onOpenChannel(video.channelId) },
+            likeCountText = likeCountText,
         )
 
         SponsorBlockSkipButton(
             sponsorSegments = sponsorSegments,
-            currentPositionMs = (screenState.currentPosition / 1_000L) * 1_000L,
+            currentPositionMs = sponsorBlockPositionMs,
             categoryActions = manager.sbCategoryActions,
             controlsVisible = overlayState.mode != TvOverlayMode.HIDDEN,
             playbackEnded = playerState.hasEnded,

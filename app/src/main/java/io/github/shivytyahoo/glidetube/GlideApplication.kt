@@ -20,8 +20,10 @@ import io.github.shivytyahoo.glidetube.notification.BackgroundCheckScheduler
 import io.github.shivytyahoo.glidetube.notification.NotificationHelper
 import io.github.shivytyahoo.glidetube.player.PlaybackShutdown
 import io.github.shivytyahoo.glidetube.player.SleepTimerManager
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.stream.PlaybackPrefetcher
 import io.github.shivytyahoo.glidetube.player.stream.StaleStateSelfHeal
+import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedCache
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedLocaleReset
 import io.github.shivytyahoo.glidetube.utils.AppLanguageManager
 import io.github.shivytyahoo.glidetube.utils.GlideCrashHandler
@@ -307,17 +309,29 @@ class GlideApplication :
         super.onTrimMemory(level)
         GlideCrashHandler.recordPhase("memory", "GlideApplication.onTrimMemory level=$level")
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            releaseVolatileMemory()
+            releaseVolatileMemory(level)
         }
     }
 
-    private fun releaseVolatileMemory() {
+    private fun releaseVolatileMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
         if (::imageLoader.isInitialized) {
             imageLoader.memoryCache?.clear()
         }
         if (::okHttpClient.isInitialized) {
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 okHttpClient.connectionPool.evictAll()
+            }
+        }
+        // On TV the Home feed cache is a second retained copy of the whole
+        // feed, so under pressure its tail past the retained cap is dropped.
+        // The live feed trims the same way from the viewport; this covers the
+        // copy the ViewModel is not holding. At critical levels the whole
+        // cached feed goes — the next Home open refetches it.
+        if (TvMemoryPolicy.isTv(this)) {
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+                HomeFeedCache.clear()
+            } else {
+                HomeFeedCache.trimForTv()
             }
         }
     }

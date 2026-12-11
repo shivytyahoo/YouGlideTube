@@ -11,11 +11,18 @@ package io.github.shivytyahoo.glidetube.player.quality
  * gets its own window. A format change resets both, so stepping down re-arms the policy
  * for the rung that replaces it.
  */
-internal class DecoderOverloadPolicy {
+internal class DecoderOverloadPolicy(
+    // A TV decoder that drops ~20 frames in 10 s already stutters visibly while the buffer
+    // stays full, so the TV line is drawn there; a phone keeps the 30-frame line it has today.
+    private val isTelevision: Boolean = false,
+) {
     companion object {
         const val OVERLOAD_DROPPED_FRAMES = 30
+        const val TV_OVERLOAD_DROPPED_FRAMES = 20
         const val OVERLOAD_WINDOW_MS = 10_000L
     }
+
+    private val overloadDroppedFrames = if (isTelevision) TV_OVERLOAD_DROPPED_FRAMES else OVERLOAD_DROPPED_FRAMES
 
     private val batches = ArrayDeque<Pair<Int, Long>>()
     private var windowMs = 0L
@@ -42,7 +49,7 @@ internal class DecoderOverloadPolicy {
         while (windowMs > OVERLOAD_WINDOW_MS && batches.isNotEmpty()) {
             windowMs -= batches.removeFirst().second
         }
-        if (batches.sumOf { it.first } < OVERLOAD_DROPPED_FRAMES) return false
+        if (batches.sumOf { it.first } < overloadDroppedFrames) return false
         overloadReported = true
         return true
     }

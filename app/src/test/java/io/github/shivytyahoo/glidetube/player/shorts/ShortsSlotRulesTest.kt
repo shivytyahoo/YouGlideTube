@@ -31,6 +31,25 @@ class ShortsSlotRulesTest {
         assertEquals(0, ShortsSlotRules.slotFor(3, poolSize))
     }
 
+    @Test
+    fun `two adjacent pages never share a slot in the TV pool`() {
+        // The TV pool has 2 players: the current reel and one neighbour, so any
+        // two adjacent pages must map to distinct players or two pages would
+        // fight over one.
+        val tvPoolSize = 2
+        for (current in 1..40) {
+            val slots =
+                setOf(
+                    ShortsSlotRules.slotFor(current - 1, tvPoolSize),
+                    ShortsSlotRules.slotFor(current, tvPoolSize),
+                )
+            assertEquals("indices ${current - 1}..$current collided", 2, slots.size)
+        }
+        assertEquals(0, ShortsSlotRules.slotFor(0, tvPoolSize))
+        assertEquals(1, ShortsSlotRules.slotFor(1, tvPoolSize))
+        assertEquals(0, ShortsSlotRules.slotFor(2, tvPoolSize))
+    }
+
     // canAttach — the surface has to bind before media loads, but not to someone else's short.
 
     @Test

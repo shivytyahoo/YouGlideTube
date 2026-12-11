@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalBatterySaver
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -51,6 +52,9 @@ import kotlinx.coroutines.launch
 internal fun YouGlideTubeLaunchIntro(modifier: Modifier = Modifier) {
     // Battery saver: the intro is a brand animation — skip it and open straight into the app.
     if (LocalBatterySaver.current) return
+    // TV: the same — the per-letter animation and its ~1.7 s overlay run over the first feed
+    // composition on a low-RAM TV, so the remote opens straight into the feed instead.
+    if (LocalDpadNavigation.current) return
     var dismissed by remember { mutableStateOf(false) }
     var appeared by remember { mutableStateOf(false) }
     var fading by remember { mutableStateOf(false) }

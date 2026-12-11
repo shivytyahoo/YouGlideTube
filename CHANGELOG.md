@@ -21,6 +21,11 @@
 - Channel pages on TV scroll fully now: the Videos and Playlists tabs can be scrolled all the way down with the remote, so every video and playlist below Latest/Popular is reachable
 - AI Filter: a new switch in Settings → Content hides every AI-made video and Short across the whole app — Home, search, Shorts, Explore, Subscriptions and Up Next. Off by default
 - Auto-dubbed has its own label now: videos with automatically generated audio tracks show "Auto-dubbed" instead of being called AI — and when a video is both AI-made and auto-dubbed, both labels show. The AI Filter still hides only AI-made content
+- TV is lightweight now: on 2GB TVs the app uses far less memory — smaller image and feed budgets, no background checks or heavy startup work on TV — so it stops hanging and flows smoothly
+- 4K on TV plays without buffering now: the player checks what the TV's hardware decoder can really play before a video starts and picks a codec and quality it can sustain, with a deeper buffer, so 1080p and 4K play smoothly like the official app
+- TV home looks like YouTube TV now: videos sit in horizontal shelves with large flat cards in rows, with a bolder focus highlight, instead of the old grid
+- TV watch page redesigned: the title sits at the top-left, the controls are grouped below the video — channel, description and subscribe on the left, transport in the middle, like, comment and settings on the right — with like counts shown
+- Up Next on TV is full now: suggestions below a video keep loading more as you scroll, instead of ending after a few videos, and they show next to the queue instead of hiding behind it
 
 ## 1.1.5 — 2026-11-28
 

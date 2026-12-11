@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.screens.home
 
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 
 /**
  * Process-lifetime in-memory cache for the Home feed.
@@ -37,6 +38,16 @@ internal object HomeFeedCache {
         videos = emptyList()
         shorts = emptyList()
         timestamp = 0L
+    }
+
+    /**
+     * The memory-pressure shed: on TV the cache is a second retained copy of
+     * the whole feed, so the tail past [TvMemoryPolicy.TV_MAX_RETAINED_VIDEOS]
+     * is dropped. The live feed trims the same way from the viewport; this
+     * covers the copy the ViewModel is not holding. No-op on a short feed.
+     */
+    fun trimForTv() {
+        videos = TvMemoryPolicy.capFeedForTv(videos)
     }
 
     /**

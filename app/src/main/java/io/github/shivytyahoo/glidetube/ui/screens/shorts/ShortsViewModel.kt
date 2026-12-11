@@ -37,6 +37,7 @@ import io.github.shivytyahoo.glidetube.data.shorts.queue.openAtVideoId
 import io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoCommentSort
 import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelOverlay
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.stream.StreamSizeEstimator
 import io.github.shivytyahoo.glidetube.utils.OriginalTextPolicy
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
@@ -86,11 +87,38 @@ class ShortsViewModel
          */
         private val aiDroppedShorts = LinkedHashMap<String, ShortVideo>()
 
-        private val prefetch =
+        /**
+         * Whether this session pages like a TV: detected from the form factor,
+         * and the TV Shorts screen may also set it explicitly through
+         * [setTvMode] with its D-pad flag. On TV the queue pages 4 reels
+         * ahead instead of 12, so the pager never holds a dozen resolved
+         * streams on a 2 GB box.
+         */
+        private var tvMode: Boolean = TvMemoryPolicy.isTv(context)
+
+        private var prefetch =
             FeedPrefetchQueue(
-                prefetchAheadItemCount = PREFETCH_AHEAD_REELS,
-                triggerRemainingItems = PREFETCH_TRIGGER_REMAINING,
+                prefetchAheadItemCount = TvMemoryPolicy.shortsPrefetchAhead(tvMode),
+                triggerRemainingItems = TvMemoryPolicy.shortsPrefetchTrigger(tvMode),
             )
+
+        /**
+         * Lets the screen state the mode outright — the TV Shorts screen
+         * passes its D-pad paging flag. Rebuilding the queue drops any
+         * in-flight target, which the next viewport report re-arms.
+         */
+        fun setTvMode(enabled: Boolean) {
+            if (enabled == tvMode) return
+            tvMode = enabled
+            prefetch =
+                FeedPrefetchQueue(
+                    prefetchAheadItemCount = TvMemoryPolicy.shortsPrefetchAhead(tvMode),
+                    triggerRemainingItems = TvMemoryPolicy.shortsPrefetchTrigger(tvMode),
+                )
+        }
+
+        /** Whether this session pages with the TV numbers (4 ahead, trigger 2). */
+        fun isTvMode(): Boolean = tvMode
 
         private val comments =
             CommentsPager(
@@ -670,10 +698,6 @@ class ShortsViewModel
 
         companion object {
             private const val TAG = "ShortsViewModel"
-
-            /** Reels kept loaded past the one on screen, and how few remaining arm the next page. */
-            private const val PREFETCH_AHEAD_REELS = 12
-            private const val PREFETCH_TRIGGER_REMAINING = 6
 
             private const val COMMENTS_FETCH_TIMEOUT_MS = 10_000L
 

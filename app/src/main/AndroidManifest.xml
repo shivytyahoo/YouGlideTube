@@ -67,9 +67,13 @@
         </intent>
     </queries>
 
+    <!-- largeHeap: a 2 GB TV reports a 256 MB memory class, and the heap is shared
+         with the leanback UI — the larger heap keeps playback alive instead of
+         letting the player, the feed and the image cache fight over 256 MB. -->
     <application
         android:name=".GlideApplication"
         android:allowBackup="true"
+        android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:fullBackupOnly="true"

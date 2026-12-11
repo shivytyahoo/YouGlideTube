@@ -17,4 +17,10 @@ class BackgroundCheckSchedulerTest {
         assertThat(BackgroundCheckScheduler.updateCheckWanted(notificationsEnabled = true, updatesEnabled = false)).isFalse()
         assertThat(BackgroundCheckScheduler.updateCheckWanted(notificationsEnabled = false, updatesEnabled = true)).isFalse()
     }
+
+    @Test
+    fun `no background check is scheduled on TV`() {
+        assertThat(BackgroundCheckScheduler.backgroundChecksWanted(isTv = true)).isFalse()
+        assertThat(BackgroundCheckScheduler.backgroundChecksWanted(isTv = false)).isTrue()
+    }
 }

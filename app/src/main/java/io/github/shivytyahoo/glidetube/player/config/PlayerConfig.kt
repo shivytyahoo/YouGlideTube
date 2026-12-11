@@ -252,4 +252,40 @@ object PlayerConfig {
 
     /** Byte budget a long buffer holds ahead on TV, where the heap is shared with the leanback UI. */
     const val LONG_BUFFER_TARGET_BUFFER_BYTES_TV = 150 * 1024 * 1024
+
+    // ===== TV Playback Policy ("TV-gated": mobile behaviour is untouched) =====
+
+    /**
+     * Byte budget for the main player's read-ahead on TV. 144 MB banks ~60 s at 1080p but
+     * only ~30 s at 2160p VP9, so the buffer drains before the ABR can react; 256 MB banks
+     * a full 60 s at 2160p. Applied only when the heap allows it (see LoadControlFactory),
+     * so a small-heap TV keeps the phone budgets.
+     */
+    const val TV_TARGET_BUFFER_BYTES = 256 * 1024 * 1024
+
+    /**
+     * Media3 holds the current quality while more than this is buffered. At the phone value
+     * (25 s) a collapsed link drains a full buffer for minutes before stepping down; on TV
+     * 10 s steps down while there is still buffer to play through the switch.
+     */
+    const val TV_ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS = 10_000
+
+    /**
+     * Buffer that must be ahead before Auto climbs to a top rung (1440p/2160p) on TV: the
+     * link must have banked a full minute at the current rung before the climb is trusted.
+     * Lower rungs keep the phone gate ([ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS]).
+     */
+    const val TV_TOP_RUNG_MIN_BUFFERED_MS = 60_000
+
+    /** Buffering episodes before a forced downgrade on TV: one stall is ground truth there. */
+    const val TV_BUFFERING_COUNT_THRESHOLD = 1
+
+    /** Sustained-throughput samples required before a TV climb to 1440p/2160p is trusted. */
+    const val TV_TOP_RUNG_MIN_SAMPLES = 5
+
+    /** Tallest rung Auto may start on TV before sustained evidence exists. */
+    const val TV_INITIAL_MAX_HEIGHT = 1080
+
+    /** Tallest rung a TV decoder-overload step-down lands on. */
+    const val TV_SAFE_MAX_HEIGHT = 1080
 }

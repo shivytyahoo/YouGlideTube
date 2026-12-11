@@ -142,16 +142,76 @@ internal class PlayerSecondaryMetadataLoader(
 
     private val channelLoad = ConcurrentLoad()
     private val relatedLoad = ConcurrentLoad()
+    private val moreRelatedLoad = ConcurrentLoad()
     private val liveWatchLoad = ConcurrentLoad()
     private val categoryLoad = ConcurrentLoad()
     private val heatmapLoad = ConcurrentLoad()
     private val chaptersLoad = ConcurrentLoad()
     private val watchInfoLoad = ConcurrentLoad()
 
+    /**
+     * TV-only continuation paging for Up Next. The first page's token comes from the watch
+     * response already cached for it; each page hands the loader the next token, and a page with
+     * no next token ends the lane. A call while a page is in flight is dropped, and a call for a
+     * new video or a new load re-arms from the first page's token. The combined list is published
+     * through the existing related channel, so the screen, the autoplay candidates and the AI
+     * Filter stash all see the same list the first page produced — only longer.
+     */
+    private var moreRelatedVideoId: String? = null
+    private var moreRelatedLoadToken: Long = -1L
+    private var moreRelatedContinuation: String? = null
+    private var moreRelatedExhausted: Boolean = false
+
+    fun loadMoreRelated(
+        videoId: String,
+        loadToken: Long,
+    ) {
+        if (moreRelatedVideoId != videoId || moreRelatedLoadToken != loadToken) {
+            moreRelatedVideoId = videoId
+            moreRelatedLoadToken = loadToken
+            moreRelatedContinuation = null
+            moreRelatedExhausted = false
+        }
+        if (moreRelatedExhausted) return
+        if (!moreRelatedLoad.claim(videoId, loadToken)) return
+
+        moreRelatedLoad.job =
+            scope.launch(networkDispatcher) {
+                if (!isPlaybackCurrent(loadToken)) return@launch
+                val requestedContinuation = moreRelatedContinuation
+                val current = relatedVideosFor(videoId)
+                val page =
+                    withTimeoutOrNull(MORE_RELATED_TIMEOUT_MS) {
+                        repository.getMoreRelatedVideos(videoId, requestedContinuation)
+                    } ?: return@launch
+                if (!isPlaybackCurrent(loadToken) || !moreRelatedLoad.holds(videoId, loadToken)) return@launch
+                moreRelatedContinuation = page.continuationToken
+                // No token was known and none came back with no videos: the first page had not
+                // landed yet, so the lane is not exhausted — a later call retries. A token that
+                // was followed to a page with no next token ends the lane, videos or not.
+                if (page.continuationToken == null && (requestedContinuation != null || page.videos.isNotEmpty())) {
+                    moreRelatedExhausted = true
+                }
+                val combined =
+                    PlayerRelatedVideosPolicy.appendMore(
+                        videoId = videoId,
+                        current = current,
+                        fresh = page.videos,
+                        shortsEnabled = shortsEnabled(),
+                        exclusions = exclusions(),
+                        aiFilterEnabled = aiFilterEnabled(),
+                    )
+                if (combined.size > current.size) {
+                    publish(videoId, combined, loadToken)
+                }
+            }
+    }
+
     /** Drops every fetch in flight; the next load re-arms the ones it needs. */
     fun cancel() {
         channelLoad.cancel()
         relatedLoad.cancel()
+        moreRelatedLoad.cancel()
         categoryLoad.cancel()
         heatmapLoad.cancel()
         chaptersLoad.cancel()
@@ -488,6 +548,7 @@ internal class PlayerSecondaryMetadataLoader(
         const val PLAYBACK_STARTED_TIMEOUT_MS = 15_000L
         const val CHANNEL_INFO_TIMEOUT_MS = 8_000L
         const val RELATED_FALLBACK_TIMEOUT_MS = 10_000L
+        const val MORE_RELATED_TIMEOUT_MS = 10_000L
         const val LIVE_NEWPIPE_METADATA_TIMEOUT_MS = 12_000L
         const val LIVE_INNERTUBE_METADATA_TIMEOUT_MS = 8_000L
         const val LIVE_RELATED_SEARCH_TIMEOUT_MS = 8_000L

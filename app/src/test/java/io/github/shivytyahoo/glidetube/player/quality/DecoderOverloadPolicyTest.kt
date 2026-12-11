@@ -53,4 +53,30 @@ class DecoderOverloadPolicyTest {
         assertThat(policy.onDroppedFrames(-5, 1_000L)).isFalse()
         assertThat(policy.onDroppedFrames(30, 1_000L)).isTrue()
     }
+
+    @Test
+    fun `on TV twenty dropped frames inside the window report overload`() {
+        val policy = DecoderOverloadPolicy(isTelevision = true)
+
+        assertThat(policy.onDroppedFrames(19, 1_000L)).isFalse()
+        assertThat(policy.onDroppedFrames(1, 1_000L)).isTrue()
+    }
+
+    @Test
+    fun `on TV the lower line still fires only once per format`() {
+        val policy = DecoderOverloadPolicy(isTelevision = true)
+
+        assertThat(policy.onDroppedFrames(20, 1_000L)).isTrue()
+        assertThat(policy.onDroppedFrames(50, 1_000L)).isFalse()
+        policy.onFormatChanged()
+        assertThat(policy.onDroppedFrames(20, 1_000L)).isTrue()
+    }
+
+    @Test
+    fun `a phone still needs thirty dropped frames`() {
+        val policy = DecoderOverloadPolicy(isTelevision = false)
+
+        assertThat(policy.onDroppedFrames(20, 1_000L)).isFalse()
+        assertThat(policy.onDroppedFrames(10, 1_000L)).isTrue()
+    }
 }

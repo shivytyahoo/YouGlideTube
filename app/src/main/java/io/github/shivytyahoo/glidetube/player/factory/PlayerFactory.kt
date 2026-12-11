@@ -23,10 +23,10 @@ import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.platform.DeviceFormFactor
 import io.github.shivytyahoo.glidetube.platform.DeviceFormFactorDetector
 import io.github.shivytyahoo.glidetube.player.audio.shouldHandleAudioFocus
+import io.github.shivytyahoo.glidetube.player.config.DeviceCapabilities
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
 import io.github.shivytyahoo.glidetube.player.renderer.CustomRenderersFactory
-import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
 import io.github.shivytyahoo.glidetube.player.subtitle.SubtitleDelay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -104,29 +104,34 @@ class PlayerFactory {
                 .setInitialBitrateEstimate(seeded ?: PlayerConfig.INITIAL_BANDWIDTH_ESTIMATE)
                 .setResetOnNetworkTypeChange(true)
                 .build()
-        return CappedBandwidthMeter(delegate)
+        // TV climbs to the top rungs need five sustained samples before the median is trusted.
+        val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
+        return CappedBandwidthMeter(delegate, isTelevision = isTv)
     }
 
     fun createTrackSelector(
         context: Context,
         videoSizeCap: VideoSizeCap,
     ): DefaultTrackSelector {
+        val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
         val trackSelectionFactory =
             AdaptiveTrackSelection.Factory(
                 PlayerConfig.ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS,
-                PlayerConfig.ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS,
+                // On TV a collapsed link steps down while 10 s are buffered instead of
+                // draining a full buffer for minutes at the top rung first.
+                if (isTv) PlayerConfig.TV_ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS else PlayerConfig.ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS,
                 AdaptiveTrackSelection.DEFAULT_MIN_DURATION_TO_RETAIN_AFTER_DISCARD_MS,
                 PlayerConfig.AUTO_BANDWIDTH_FRACTION,
             )
         val prefs = ensurePrefs(context)
 
         return DefaultTrackSelector(context, trackSelectionFactory).apply {
-            // On TV the codec families run by the tallest height they decode, not the
-            // phone order — a TV whose H.264 tops out at 1080p should not lead with it
-            // while VP9 decodes 2160p.
+            // On TV the codec families run by what a hardware decoder sustains at 2160p,
+            // not the phone order — a TV whose AV1 decoder only manages 2160p30 should
+            // not lead with it while VP9 decodes 2160p60.
             val mimeTypes =
-                if (DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV) {
-                    VideoCodecUtils.tvOrderedVideoMimeTypes()
+                if (isTv) {
+                    DeviceCapabilities.tvOrderedMimeTypes()
                 } else {
                     PlayerConfig.PREFERRED_VIDEO_MIME_TYPES
                 }

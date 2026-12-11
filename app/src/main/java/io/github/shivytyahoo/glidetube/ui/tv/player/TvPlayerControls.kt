@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +36,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,7 +48,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaPlaybackControls
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSeekBar
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
-import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.ScrimEdge
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.playerEdgeScrim
@@ -60,7 +62,7 @@ private val AvatarSize = 28.dp
 private val ChannelNameMaxWidth = 240.dp
 private val ChannelButtonPadding = PaddingValues(start = 6.dp, end = 16.dp)
 private val TransportWidth = 320.dp
-private val ScrimLeadIn = 120.dp
+private val ScrimLeadIn = 48.dp
 private val UpNextLeadIn = 48.dp
 private val SeekLeadIn = 64.dp
 
@@ -80,6 +82,8 @@ internal class TvPlayerUtilityActions(
     val onResize: () -> Unit = {},
     /** The phone player's mode: 0 fit, 1 zoom to fill, 2 two-x. */
     val resizeMode: Int = 0,
+    val onSubscribe: () -> Unit = {},
+    val isSubscribed: Boolean = false,
 )
 
 /**
@@ -112,6 +116,8 @@ internal fun BoxScope.TvPlayerControls(
     upNextShown: Boolean,
     upNext: @Composable () -> Unit,
     onChannelClick: () -> Unit,
+    /** The Like button's count, as the phone's like pill shows it; null hides the count. */
+    likeCountText: String? = null,
 ) {
     val dimens = LocalTvDimens.current
     val channelFocusRequester = remember { FocusRequester() }
@@ -145,20 +151,9 @@ internal fun BoxScope.TvPlayerControls(
                     ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!upNextShown) {
-                AnimatedVisibility(
-                    visible = !seekOnly,
-                    enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
-                    exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec()),
-                ) {
-                    TvPlayerTitle(
-                        video = video,
-                        isLive = isLive,
-                        onChannelClick = onChannelClick.takeIf { channelLinked },
-                        channelFocusRequester = channelFocusRequester,
-                    )
-                }
-            }
+            // The title lives in the top-left overlay now; the controls below the scrubber are
+            // three groups: channel, description and subscribe on the left, transport in the
+            // centre, and the actions on the right.
             val displayedPositionMs = { scrubTargetMs ?: positionMs() }
             val chapterTitle by remember(chapters) {
                 derivedStateOf {
@@ -207,6 +202,33 @@ internal fun BoxScope.TvPlayerControls(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (channelLinked) {
+                                TvPlayerChannelButton(video = video, onClick = onChannelClick, focusRequester = channelFocusRequester)
+                                TvPlayerTextButton(
+                                    text = stringResource(R.string.description),
+                                    icon = Icons.Outlined.Info,
+                                    onClick = utilityActions.onInfo,
+                                )
+                                TvPlayerTextButton(
+                                    text =
+                                        stringResource(
+                                            if (utilityActions.isSubscribed) R.string.subscribed else R.string.subscribe,
+                                        ),
+                                    onClick = utilityActions.onSubscribe,
+                                )
+                            } else {
+                                TvPlayerTextButton(
+                                    text = stringResource(R.string.description),
+                                    icon = Icons.Outlined.Info,
+                                    onClick = utilityActions.onInfo,
+                                )
+                            }
+                        }
                         MediaPlaybackControls(
                             isPlaying = isPlaying,
                             isBuffering = isBuffering,
@@ -221,6 +243,7 @@ internal fun BoxScope.TvPlayerControls(
                             subtitlesAvailable = subtitlesAvailable,
                             subtitlesOn = subtitlesOn,
                             actions = utilityActions,
+                            likeCountText = likeCountText,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -240,49 +263,33 @@ internal fun BoxScope.TvPlayerControls(
     }
 }
 
-/**
- * The title, then the channel as one button (OK opens its page) beside the views and date. Until the
- * video's details name its channel, the channel is plain text in that line instead.
- */
+/** A labelled tonal button in the left control group, such as Description or Subscribe. */
 @Composable
-private fun TvPlayerTitle(
-    video: Video,
-    isLive: Boolean,
-    onChannelClick: (() -> Unit)?,
-    channelFocusRequester: FocusRequester,
+private fun TvPlayerTextButton(
+    text: String,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val interactionSource = remember { MutableInteractionSource() }
+    FilledTonalButton(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
+    ) {
+        icon?.let {
+            Icon(
+                imageVector = it,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp).padding(end = 8.dp),
+            )
+        }
         Text(
-            text = video.title,
-            style = MaterialTheme.typography.titleLarge,
-            color = PlayerScrimContent,
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val showsChannel = onChannelClick == null
-            if (onChannelClick != null) {
-                TvPlayerChannelButton(video = video, onClick = onChannelClick, focusRequester = channelFocusRequester)
-            }
-            Text(
-                text =
-                    if (isLive) {
-                        listOf(video.channelName.takeIf { showsChannel }.orEmpty(), stringResource(R.string.status_live))
-                            .filter(String::isNotBlank)
-                            .joinToString(" • ")
-                    } else {
-                        videoMetadataLine(video = video, isUpcoming = false, includeChannel = showsChannel)
-                    },
-                style = MaterialTheme.typography.bodyMedium,
-                color = PlayerScrimContentSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-        }
     }
 }
 

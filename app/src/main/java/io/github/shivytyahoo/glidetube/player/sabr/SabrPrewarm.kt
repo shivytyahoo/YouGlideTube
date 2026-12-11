@@ -1,6 +1,8 @@
 package io.github.shivytyahoo.glidetube.player.sabr
 
+import android.content.Context
 import android.util.Log
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.potoken.WebPoTokenSession
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,8 +32,22 @@ object SabrPrewarm {
     @Volatile
     private var lastWarmMs = 0L
 
+    /**
+     * Whether the background SABR upgrade after a direct extraction may run on
+     * this device. Callers in the extractor check this before upgrading: on a
+     * 2 GB TV the upgrade's attestation work runs after every direct
+     * extraction, and the direct streams already play. This gates only the
+     * upgrade — when direct extraction fails, the ladder still tries the SABR
+     * clients on its own (the wall fallback), which this never touches.
+     */
+    fun backgroundUpgradeAllowed(context: Context): Boolean = TvMemoryPolicy.backgroundSabrUpgradeAllowed(context)
+
     /** Fire-and-forget: mints a token for the probe video unless one was warmed recently. */
-    fun warmInBackground() {
+    fun warmInBackground(context: Context? = null) {
+        if (context != null && TvMemoryPolicy.skipSabrPrewarm(context)) {
+            Log.d(TAG, "Prewarm deferred on low-RAM TV until the first video that needs it")
+            return
+        }
         if (System.currentTimeMillis() - lastWarmMs < WARM_VALID_MS) return
         if (!warming.compareAndSet(false, true)) return
         scope.launch {

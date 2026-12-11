@@ -92,9 +92,11 @@ internal class StartupWarmups(
             identityRestored.await()
             // The streaming engine starts cold on demand, and its first attestation builds the
             // WebView session — so warm it a few seconds after start, while the user is still
-            // looking at the home feed, instead of on the first video that needs it.
+            // looking at the home feed, instead of on the first video that needs it. On a
+            // 2 GB TV the warm is deferred to the first video that needs it instead: building
+            // the WebView/BotGuard session at startup costs RAM the feed needs.
             delay(5_000)
-            SabrPrewarm.warmInBackground()
+            SabrPrewarm.warmInBackground(application)
         }
     }
 

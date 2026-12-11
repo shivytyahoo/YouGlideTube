@@ -32,6 +32,7 @@ import androidx.media3.session.MediaSession
 import dagger.hilt.android.EntryPointAccessors
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.ShortVideo
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.analytics.PlaybackAnalyticsLogger
 import io.github.shivytyahoo.glidetube.player.audio.AudioEffectsEntryPoint
 import io.github.shivytyahoo.glidetube.player.audio.AudioSessionAnnouncer
@@ -56,10 +57,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * ShortsPlayerPool — 3-player pool for instant swipe transitions.
+ * ShortsPlayerPool — player pool for instant swipe transitions: 3 players on
+ * mobile, 2 on TV.
  *
  * Architecture:
- * - 3 ExoPlayer instances with roles: PREVIOUS, CURRENT, NEXT
+ * - ExoPlayer instances with roles: PREVIOUS, CURRENT, NEXT (mobile) — on TV
+ *   the pool is CURRENT plus one neighbour, because a third 8 MB player on a
+ *   2 GB box is RAM the feed and the leanback UI need more.
  * - Aggressive buffer settings (2.5s min / 15s max / 500ms playback / 1.5s rebuffer)
  * - REPEAT_MODE_ONE for looping shorts
  * - RESIZE_MODE_ZOOM for full-screen display
@@ -92,6 +96,16 @@ class ShortsPlayerPool private constructor() {
 
     private val players = arrayOfNulls<ExoPlayer>(POOL_SIZE)
     private val playerVideoIds = arrayOfNulls<String>(POOL_SIZE)
+
+    /**
+     * How many of the three slots this session uses: 2 on TV, 3 elsewhere.
+     * The arrays stay sized for 3 — only the live count changes, so the slot
+     * math below reads this instead of [POOL_SIZE].
+     */
+    private var effectivePoolSize: Int = POOL_SIZE
+
+    /** The live pool size for this session: 2 on TV, 3 on mobile. */
+    fun poolSize(): Int = effectivePoolSize
 
     // Tracks which content index (absolute position in the list) currently owns this player slot
     private val playerOwnerIndices = arrayOfNulls<Int>(POOL_SIZE)
@@ -202,11 +216,22 @@ class ShortsPlayerPool private constructor() {
             ?.let { it.width.toFloat() / it.height.toFloat() }
 
     // INITIALIZATION
-    fun initialize(context: Context) {
+
+    /**
+     * Creates the pool: 2 players on TV, 3 elsewhere. [tvMode] forces the
+     * choice — the TV Shorts screen passes its D-pad flag — and null (the
+     * default) detects the form factor from [context], so existing callers
+     * need no change.
+     */
+    fun initialize(
+        context: Context,
+        tvMode: Boolean? = null,
+    ) {
         if (isInitialized) return
 
+        effectivePoolSize = TvMemoryPolicy.shortsPoolSize(tvMode ?: TvMemoryPolicy.isTv(context))
         val appContext = context.applicationContext
-        Log.d(TAG, "Initializing 3-player pool for Shorts")
+        Log.d(TAG, "Initializing $effectivePoolSize-player pool for Shorts")
         dataSourceFactory = DefaultDataSource.Factory(appContext, YouTubeHttpDataSource.Factory())
         attachSharedCache(appContext)
         val preferences = PlayerPreferences(appContext)
@@ -238,7 +263,7 @@ class ShortsPlayerPool private constructor() {
             }
 
         try {
-            for (i in 0 until POOL_SIZE) {
+            for (i in 0 until effectivePoolSize) {
                 val equalizer = EqualizerAudioProcessor().also { it.setSpec(equalizerSpec.value) }
                 equalizers[i] = equalizer
                 players[i] =
@@ -252,7 +277,7 @@ class ShortsPlayerPool private constructor() {
             }
             mediaSession = createMediaSession(appContext, players[0]!!)
             isInitialized = true
-            Log.d(TAG, "Player pool initialized with $POOL_SIZE players")
+            Log.d(TAG, "Player pool initialized with $effectivePoolSize players")
         } catch (error: Throwable) {
             release()
             throw error
@@ -454,7 +479,7 @@ class ShortsPlayerPool private constructor() {
         videoId: String,
     ): ExoPlayer? {
         if (!isInitialized || index < 0) return null
-        val slot = ShortsSlotRules.slotFor(index, POOL_SIZE)
+        val slot = ShortsSlotRules.slotFor(index, effectivePoolSize)
         if (!ShortsSlotRules.canAttach(playerOwnerIndices[slot], playerVideoIds[slot], index, videoId)) return null
         return players[slot]
     }
@@ -469,7 +494,7 @@ class ShortsPlayerPool private constructor() {
         videoId: String?,
     ): ExoPlayer? {
         if (!isInitialized || index < 0 || videoId == null) return null
-        val slot = ShortsSlotRules.slotFor(index, POOL_SIZE)
+        val slot = ShortsSlotRules.slotFor(index, effectivePoolSize)
         if (!ShortsSlotRules.isOwnedBy(playerOwnerIndices[slot], playerVideoIds[slot], index, videoId)) return null
         return players[slot]
     }
@@ -479,7 +504,7 @@ class ShortsPlayerPool private constructor() {
         videoId: String,
     ): String? {
         if (ownedPlayer(index, videoId) == null) return null
-        return playerVideoUrls[ShortsSlotRules.slotFor(index, POOL_SIZE)]
+        return playerVideoUrls[ShortsSlotRules.slotFor(index, effectivePoolSize)]
     }
 
     fun getCurrentVideoId(): String? = _currentVideoId.value
@@ -501,7 +526,7 @@ class ShortsPlayerPool private constructor() {
         audioDashManifest: String? = null,
     ) {
         if (!isInitialized || index < 0) return
-        val slot = index % POOL_SIZE
+        val slot = index % effectivePoolSize
         val player = players[slot] ?: return
 
         val isSameVideo = playerVideoIds[slot] == videoId && playerOwnerIndices[slot] == index
@@ -571,12 +596,12 @@ class ShortsPlayerPool private constructor() {
         videoId: String,
     ) {
         if (!isInitialized) return
-        val activeSlot = index % POOL_SIZE
+        val activeSlot = index % effectivePoolSize
 
         activeIndex = index
         activeVideoId = videoId
 
-        for (i in 0 until POOL_SIZE) {
+        for (i in 0 until effectivePoolSize) {
             val player = players[i] ?: continue
             val isTarget = (i == activeSlot)
 
@@ -618,7 +643,7 @@ class ShortsPlayerPool private constructor() {
         if (!isInitialized) return
 
         var released = false
-        for (i in 0 until POOL_SIZE) {
+        for (i in 0 until effectivePoolSize) {
             val ownerIndex = playerOwnerIndices[i] ?: continue
             if (ShortsSlotRules.shouldRelease(ownerIndex, currentIndex)) {
                 Log.d(TAG, "Releasing stale player slot $i (owned by index $ownerIndex, current is $currentIndex)")
@@ -648,7 +673,7 @@ class ShortsPlayerPool private constructor() {
         newAudioDashManifest: String? = null,
     ) {
         if (!isInitialized || index < 0) return
-        val slot = index % POOL_SIZE
+        val slot = index % effectivePoolSize
         val player = players[slot] ?: return
         if (playerOwnerIndices[slot] != index || playerVideoIds[slot] != videoId) return
 
@@ -677,7 +702,7 @@ class ShortsPlayerPool private constructor() {
         newVideoDashManifest: String? = null,
     ) {
         if (!isInitialized || index < 0) return
-        val slot = index % POOL_SIZE
+        val slot = index % effectivePoolSize
         val player = players[slot] ?: return
         if (playerOwnerIndices[slot] != index || playerVideoIds[slot] != videoId) return
 
@@ -807,7 +832,7 @@ class ShortsPlayerPool private constructor() {
 
     /** Pause ALL players */
     fun pauseAll() {
-        for (i in 0 until POOL_SIZE) {
+        for (i in 0 until effectivePoolSize) {
             players[i]?.playWhenReady = false
         }
     }
@@ -827,7 +852,7 @@ class ShortsPlayerPool private constructor() {
         mediaSession = null
         equalizerScope?.cancel()
         equalizerScope = null
-        for (i in 0 until POOL_SIZE) {
+        for (i in 0 until effectivePoolSize) {
             audioSessionAnnouncers[i]?.detach()
             audioSessionAnnouncers[i] = null
             equalizers[i] = null
@@ -842,6 +867,7 @@ class ShortsPlayerPool private constructor() {
             playerAudioManifests[i] = null
         }
         dataSourceFactory = null
+        effectivePoolSize = POOL_SIZE
         isInitialized = false
         activeIndex = -1
         activeVideoId = null

@@ -60,6 +60,12 @@ import kotlinx.coroutines.launch
 /** How long a press must be held still before the card warms the video behind it. */
 private const val STILL_PRESS_WARM_MS = 90L
 
+/** TV focus scale: the remote's pointer needs a bolder step than the phone card's 1.05x. */
+private const val TV_FOCUS_SCALE = 1.10f
+
+/** TV focus ring width, in our primary colour: thicker than the phone card's 2dp so it reads across a room. */
+private val TvFocusRingWidth = 3.dp
+
 internal fun Video.channelAvatarUrls(collaborators: List<VideoCollaborator> = emptyList()): List<String> {
     if (collaborators.size <= 1) {
         return (listOf(channelThumbnailUrl) + channelThumbnailUrls)
@@ -164,7 +170,7 @@ internal fun Modifier.videoCardClickable(
         }
     }
     return pressScale(interactionSource)
-        .focusLift(interactionSource)
+        .focusLift(interactionSource, if (isDpad) TV_FOCUS_SCALE else FocusLiftDefaults.CARD_SCALE)
         // The lift alone is too quiet across a room: on TV the focused card also gets a
         // primary-colour ring, so the remote's pointer is unmistakable. The ring is drawn,
         // not composed: swapping a border modifier in composition re-laid out the card on
@@ -175,7 +181,7 @@ internal fun Modifier.videoCardClickable(
         .drawWithContent {
             drawContent()
             if (isFocused && isDpad) {
-                val strokeWidth = 2.dp.toPx()
+                val strokeWidth = TvFocusRingWidth.toPx()
                 inset(strokeWidth / 2) {
                     drawOutline(
                         outline = ringShape.createOutline(size, layoutDirection, this),

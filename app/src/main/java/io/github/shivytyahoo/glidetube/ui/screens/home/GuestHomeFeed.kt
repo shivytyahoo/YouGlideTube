@@ -8,6 +8,7 @@ import io.github.shivytyahoo.glidetube.data.local.VideoHistoryEntry
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.ConcurrentHashMap
@@ -104,6 +105,7 @@ class GuestHomeFeed
             history: List<VideoHistoryEntry> = emptyList(),
             subscribed: Set<String> = emptySet(),
             filters: suspend () -> HomeFeedCacheFilters = { HomeFeedCacheFilters() },
+            lightMode: Boolean = false,
         ): GuestFeedResult =
             coroutineScope {
                 val taste = tasteStore.snapshot()
@@ -112,9 +114,14 @@ class GuestHomeFeed
                 val cacheFilters = filters()
 
                 val relatedBySeed = ConcurrentHashMap<String, List<Video>>()
-                val relatedJob =
-                    async {
-                        val seeds = history.filter { !it.isShort }.take(20)
+
+                // One stage each, so the TV path can run them one after another
+                // instead of fanning out dozens of fetches at once. The inner
+                // fan-out of a stage stays, but it is bounded by the light
+                // counts below.
+                suspend fun loadRelated(): List<Video> =
+                    coroutineScope {
+                        val seeds = history.filter { !it.isShort }.take(TvMemoryPolicy.guestHistorySeeds(lightMode))
                         val lists =
                             seeds.map { entry ->
                                 async {
@@ -125,10 +132,12 @@ class GuestHomeFeed
                             }
                         lists.map { it.await() }.flatten()
                     }
+
                 val likedChannels =
-                    tasteStore.likedChannels(4).filter { it.first !in subscribed }
-                val channelJob =
-                    async {
+                    tasteStore.likedChannels(TvMemoryPolicy.guestLikedChannels(lightMode)).filter { it.first !in subscribed }
+
+                suspend fun loadChannels(): List<Cand> =
+                    coroutineScope {
                         likedChannels
                             .map { (channelId, name) ->
                                 async {
@@ -146,6 +155,7 @@ class GuestHomeFeed
                             }.map { it.await() }
                             .flatten()
                     }
+
                 val topKeywords =
                     taste.kw.entries
                         .filter { it.value > 0.5 }
@@ -153,7 +163,7 @@ class GuestHomeFeed
                         .take(15)
                         .toMutableList()
                 val drawn = ArrayList<String>()
-                while (drawn.size < 5 && topKeywords.isNotEmpty()) {
+                while (drawn.size < TvMemoryPolicy.guestKeywords(lightMode) && topKeywords.isNotEmpty()) {
                     var roll = random.nextDouble() * topKeywords.sumOf { sqrt(it.value) }
                     val index =
                         topKeywords
@@ -169,11 +179,12 @@ class GuestHomeFeed
                         .entries
                         .filter { it.value > 0.8 && it.key !in drawn }
                         .sortedByDescending { it.value }
-                        .take(2)
+                        .take(TvMemoryPolicy.guestTimeKeywords(lightMode))
                         .map { it.key }
                 val likedWords = drawn + timeKeywords
-                val keywordJob =
-                    async {
+
+                suspend fun loadKeywords(): List<Cand> =
+                    coroutineScope {
                         likedWords
                             .map { word ->
                                 async {
@@ -185,13 +196,9 @@ class GuestHomeFeed
                             .flatten()
                     }
 
-                val relatedVideos = relatedJob.await()
-                val relatedCands = relatedVideos.filter { !it.isShort }.map { Cand(it, FeedSource.RELATED) }
-                val neighbourChannels =
-                    neighbourChannels(historyById, relatedBySeed, taste, subscribed, likedChannels.map { it.first }.toSet())
-                val neighbourJob =
-                    async {
-                        neighbourChannels
+                suspend fun loadNeighbours(neighbours: List<Pair<String, List<String>>>): List<Cand> =
+                    coroutineScope {
+                        neighbours
                             .map { (channelId, _) ->
                                 async {
                                     pool("near:$channelId", POOL_TTL_SEC) {
@@ -209,13 +216,44 @@ class GuestHomeFeed
                             .flatten()
                     }
 
+                val relatedVideos: List<Video>
+                val channelCands: List<Cand>
+                val keywordCands: List<Cand>
+                val neighbourCands: List<Cand>
+                if (lightMode) {
+                    // Sequential batches on TV: related, then channels, then
+                    // keywords — and no neighbour crawl at all. The pool cache
+                    // still serves repeats, so a later batch is usually cheap.
+                    relatedVideos = loadRelated()
+                    channelCands = loadChannels()
+                    keywordCands = loadKeywords()
+                    neighbourCands = emptyList()
+                } else {
+                    val relatedDeferred = async { loadRelated() }
+                    val channelDeferred = async { loadChannels() }
+                    val keywordDeferred = async { loadKeywords() }
+                    relatedVideos = relatedDeferred.await()
+                    channelCands = channelDeferred.await()
+                    keywordCands = keywordDeferred.await()
+                    val neighbourChannels =
+                        neighbourChannels(historyById, relatedBySeed, taste, subscribed, likedChannels.map { it.first }.toSet())
+                    neighbourCands = async { loadNeighbours(neighbourChannels) }.await()
+                }
+
+                val relatedCands = relatedVideos.filter { !it.isShort }.map { Cand(it, FeedSource.RELATED) }
                 val candidates = ArrayList<Cand>()
                 candidates += relatedCands
-                candidates += channelJob.await()
-                candidates += keywordJob.await()
-                candidates += neighbourJob.await()
+                candidates += channelCands
+                candidates += keywordCands
+                candidates += neighbourCands
                 if (candidates.size < 30) {
-                    val seeds = (likedWords + GuestTaste.starterTopics.shuffled(random)).distinct().take(4)
+                    val seeds =
+                        (
+                            likedWords +
+                                GuestTaste.starterTopics.shuffled(
+                                    random,
+                                )
+                        ).distinct().take(TvMemoryPolicy.guestStarterSeeds(lightMode))
                     candidates +=
                         seeds
                             .map { query ->

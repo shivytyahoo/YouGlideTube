@@ -19,6 +19,16 @@ internal object DiskReadAheadPolicy {
     const val DEFAULT_MINUTES = 10
 
     /**
+     * The window on a low-RAM TV: five minutes ahead is half the disk churn of
+     * the phone default, on a box whose storage and SoC feel every write.
+     * [defaultMinutes] is the one to read; [DEFAULT_MINUTES] stays the phone value.
+     */
+    const val DEFAULT_MINUTES_TV = 5
+
+    /** The read-ahead window for the device: the shorter TV window on TV, the phone window elsewhere. */
+    fun defaultMinutes(isTv: Boolean): Int = if (isTv) DEFAULT_MINUTES_TV else DEFAULT_MINUTES
+
+    /**
      * Media time left to the player past its own buffer, so the writer never locks a span the
      * player is about to load. The player would then fetch that span a second time, uncached.
      */

@@ -8,6 +8,7 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.quality.SustainedBandwidth
+import io.github.shivytyahoo.glidetube.player.quality.SustainedEvidenceSource
 
 /**
  * A [BandwidthMeter] that never reports more than the link has sustained: the delegate meter's
@@ -19,8 +20,28 @@ import io.github.shivytyahoo.glidetube.player.quality.SustainedBandwidth
 @UnstableApi
 internal class CappedBandwidthMeter(
     private val delegate: DefaultBandwidthMeter,
-) : BandwidthMeter {
-    private val sustained = SustainedBandwidth()
+    // On TV the sustained median needs five samples before it is trusted for a 4K climb;
+    // phones keep the three-sample window they have today.
+    isTelevision: Boolean = false,
+) : BandwidthMeter,
+    SustainedEvidenceSource {
+    private val sustained =
+        SustainedBandwidth(
+            minSamples =
+                if (isTelevision) {
+                    PlayerConfig.TV_TOP_RUNG_MIN_SAMPLES
+                } else {
+                    PlayerConfig.SUSTAINED_BANDWIDTH_MIN_SAMPLES
+                },
+        )
+
+    /** Samples the sustained median rests on; the TV climb gate requires five. */
+    override val sustainedSampleCount: Int
+        get() = sustained.sampleCount
+
+    /** Median throughput of the recent transfers, or null until enough samples exist. */
+    override val sustainedBps: Long?
+        get() = sustained.sustainedBps
 
     init {
         delegate.addEventListener(

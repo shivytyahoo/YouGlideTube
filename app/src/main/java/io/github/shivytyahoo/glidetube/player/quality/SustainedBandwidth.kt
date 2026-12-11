@@ -10,8 +10,17 @@ import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
  * or slower link within a few transfers. Null until enough samples exist, so an early pick
  * never trusts a half-formed window.
  */
-internal class SustainedBandwidth {
+internal class SustainedBandwidth(
+    // TV climbs to the top rungs need five samples before the median is trusted; phones
+    // keep the three-sample window they have today.
+    private val minSamples: Int = PlayerConfig.SUSTAINED_BANDWIDTH_MIN_SAMPLES,
+) {
     private val samples = ArrayDeque<Long>()
+
+    /** How many samples the window holds: the TV climb gate reads this, not just the median. */
+    @get:Synchronized
+    val sampleCount: Int
+        get() = samples.size
 
     /** One completed transfer: [bytesTransferred] bytes in [elapsedMs] milliseconds. */
     @Synchronized
@@ -29,7 +38,7 @@ internal class SustainedBandwidth {
     @get:Synchronized
     val sustainedBps: Long?
         get() {
-            if (samples.size < PlayerConfig.SUSTAINED_BANDWIDTH_MIN_SAMPLES) return null
+            if (samples.size < minSamples) return null
             val sorted = samples.sorted()
             return sorted[sorted.size / 2]
         }

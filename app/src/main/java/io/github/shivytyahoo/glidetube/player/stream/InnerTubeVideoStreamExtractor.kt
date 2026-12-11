@@ -73,6 +73,33 @@ object InnerTubeVideoStreamExtractor {
      */
     const val WEB_TRACKING_DEFERRED = "deferred"
 
+    /**
+     * Whether this device is a TV. Set once by the player at initialisation; the ladder
+     * reads it, never the UI mode directly, so extraction stays testable without a Context.
+     * On TV the ladder tries the TV client before the web fallbacks and the SABR upgrade
+     * floor is raised — the fast clients are cut off ~60 s in, so a TV must not depend
+     * on them past the first minute. Phones never set it and keep the ladder as-is.
+     */
+    @Volatile
+    var tvPreferred: Boolean = false
+
+    /**
+     * Whether the background SABR upgrade after a direct extraction may run: the player
+     * clears it on low-RAM TVs, where the extra extraction costs more than it saves.
+     * The ladder's explicit SABR fallback (direct failed) is unaffected.
+     */
+    @Volatile
+    var backgroundSabrUpgradeAllowed: Boolean = true
+
+    /**
+     * The direct-ladder ceiling below which a TV extraction attempts the SABR upgrade:
+     * 1440p, not the phone 720p floor. A TV direct ladder capped below 4K is worth the
+     * 3 s upgrade budget because the unattested clients behind it are cut off mid-video;
+     * a 2160p direct ladder is accepted as-is. The upgrade still only replaces direct
+     * when SABR beats it.
+     */
+    private const val TV_SABR_UPGRADE_FLOOR = 1440
+
     // A cached extraction stays usable this long: far inside a freshly minted URL's
     // life, so a cached entry cannot be the thing a URL_EXPIRED denial fires on.
     private const val EXTRACTION_CACHE_TTL_MS = 5 * 60 * 1000L
@@ -477,6 +504,17 @@ object InnerTubeVideoStreamExtractor {
             }
         }
 
+        // On TV the TV client leads the fallback: it is the client measured to keep
+        // serving past the one-minute wall, so a TV whose fast race failed should not
+        // spend its fallback on KIDS/SABR round-trips first. Phones keep the old order.
+        if (tvPreferred && !liveDetected[0]) {
+            TizenStreamResolver.resolve(videoId, failureReasons)?.let {
+                Log.w(TAG, "Extraction OK for $videoId via TV_TIZEN (mode=DIRECT/tv-first)")
+                PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via TV_TIZEN mode=DIRECT/tv-first")
+                return it
+            }
+        }
+
         // 2) KIDS → SABR → TV, in that order. ANDROID_KIDS is a separate app client: when the
         // fast race was bot-walled it can still serve the video, and it is the only app client
         // that serves kids videos the fast race refused as UNPLAYABLE — so it leads the
@@ -506,8 +544,9 @@ object InnerTubeVideoStreamExtractor {
         }
         // Label and kids videos are UNPLAYABLE on the app clients, so once the web clients
         // fail this is their only source (#1292). The gated clients below stop at a minute and
-        // swap to it mid-playback anyway.
-        if (!liveDetected[0]) {
+        // swap to it mid-playback anyway. Skipped on TV: the TV-first attempt above already
+        // tried it, and a second attempt would pay the resolve cost twice for the same answer.
+        if (!liveDetected[0] && !tvPreferred) {
             TizenStreamResolver.resolve(videoId, failureReasons)?.let {
                 Log.w(TAG, "Extraction OK for $videoId via TV_TIZEN (mode=DIRECT/web-fallback)")
                 PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via TV_TIZEN mode=DIRECT/web-fallback")
@@ -729,9 +768,17 @@ object InnerTubeVideoStreamExtractor {
         failureReasons: MutableList<String>,
     ): VideoExtractionResult {
         if (direct.isLive || direct.sabrInfo != null) return direct
+        if (!backgroundSabrUpgradeAllowed) return direct
 
         val directMaxHeight = direct.videoFormats.maxOfOrNull { it.height ?: 0 } ?: 0
-        if (!SabrRoutingPolicy.shouldAttemptSabrUpgrade(directMaxHeight)) return direct
+        // On TV the upgrade floor is 1440p, not the phone 720p: a direct ladder capped
+        // below 4K is worth the upgrade budget there, because the unattested clients
+        // behind it are cut off ~60 s in. The upgrade still only replaces direct when
+        // SABR beats it, so a TV that plays today can never regress.
+        val upgradeWorthTrying =
+            SabrRoutingPolicy.shouldAttemptSabrUpgrade(directMaxHeight) ||
+                (tvPreferred && directMaxHeight < TV_SABR_UPGRADE_FLOOR)
+        if (!upgradeWorthTrying) return direct
 
         Log.w(
             TAG,

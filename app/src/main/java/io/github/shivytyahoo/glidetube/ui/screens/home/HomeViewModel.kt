@@ -27,6 +27,7 @@ import io.github.shivytyahoo.glidetube.data.shorts.ShortsFeedRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.ServerFeedPage
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.ChipFeedContext
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipFeeds
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipsState
@@ -142,6 +143,13 @@ class HomeViewModel
             private const val SERVER_FEED_TIMEOUT_MS = 20_000L
             private const val TV_PREFETCH_AHEAD_VIDEO_COUNT = 12
             private const val TV_PREFETCH_TRIGGER_REMAINING_VIDEOS = 5
+
+            // Channel-metadata enrichment of a freshly loaded page: how many
+            // cards a batch covers, and how many fetches run at once.
+            private const val ENRICH_BATCH_LIMIT = 10
+            private const val ENRICH_PARALLELISM = 4
+            private const val TV_ENRICH_BATCH_LIMIT = 4
+            private const val TV_ENRICH_PARALLELISM = 2
         }
 
         private val channelMetadataEnrichmentInFlight =
@@ -456,6 +464,7 @@ class HomeViewModel
 
         fun onHomeViewportChanged(lastVisibleVideoIndex: Int) {
             this.lastVisibleVideoIndex = lastVisibleVideoIndex
+            trimRetainedFeedIfTv(lastVisibleVideoIndex)
             val state = _uiState.value
             if (!state.isReadyForPrefetch()) return
             startHomePrefetch(
@@ -464,6 +473,32 @@ class HomeViewModel
                     lastVisibleItemIndex = lastVisibleVideoIndex,
                 ),
             )
+        }
+
+        /**
+         * The TV feed cap: an endless feed is an unbounded list, and on a
+         * 2 GB TV that list is RAM the player needs. Rows far above the
+         * viewport are dropped once the feed passes
+         * [TvMemoryPolicy.TV_MAX_RETAINED_VIDEOS]; the look-back rows stay so
+         * scrolling back still works, and load-more refetches the tail.
+         */
+        private fun trimRetainedFeedIfTv(lastVisibleVideoIndex: Int) {
+            if (!isTvDevice) return
+            val current = _uiState.value
+            val trimmed = TvMemoryPolicy.trimFeedForTv(current.videos, lastVisibleVideoIndex)
+            if (trimmed === current.videos) return
+            val keptIds = trimmed.mapTo(HashSet()) { it.id }
+            _uiState.update { state ->
+                if (state.videos === current.videos) {
+                    HomeFeedCache.update(trimmed, state.shorts)
+                    state.copy(
+                        videos = trimmed,
+                        origins = state.origins.filterKeys { it in keptIds },
+                    )
+                } else {
+                    state
+                }
+            }
         }
 
         private fun HomeUiState.isReadyForPrefetch(): Boolean = videos.isNotEmpty() && !isLoading && isFlowFeed && hasMorePages
@@ -765,6 +800,7 @@ class HomeViewModel
                                         skip = previousFeedIds,
                                         history = latestHistory,
                                         filters = { cacheFilters() },
+                                        lightMode = isTvDevice,
                                     )
                                 }
                             val engineVideos =
@@ -958,6 +994,7 @@ class HomeViewModel
                                 skip = _uiState.value.videos.mapTo(HashSet()) { it.id },
                                 history = latestHistory,
                                 filters = { cacheFilters() },
+                                lightMode = isTvDevice,
                             )
                         }
                     val videos = page?.videos.orEmpty().filterWatched(watchedVideoIds.value)
@@ -1064,14 +1101,17 @@ class HomeViewModel
                         .filterNot { it.id in existingVideoIds || exclusions.hidesFromRecommendations(it) }
                 if (appendedPage.isEmpty()) return@update state
                 // The page joins exactly as YouTube sent it: no local re-ordering of any kind.
-                val updated = state.videos + appendedPage
+                // On TV the joined list is capped: the tail past the retained cap is
+                // below the viewport, and load-more refetches it.
+                val updated = TvMemoryPolicy.capFeedForTv(state.videos + appendedPage)
+                val keptIds = updated.mapTo(HashSet()) { it.id }
                 updatedSnapshot = updated
                 HomeFeedCache.update(updated, state.shorts)
                 val appendedIds = appendedPage.mapTo(HashSet()) { it.id }
                 state.copy(
                     videos = updated,
                     hasMorePages = true,
-                    origins = state.origins + origins.filterKeys { it in appendedIds },
+                    origins = (state.origins + origins.filterKeys { it in appendedIds }).filterKeys { it in keptIds },
                 )
             }
             if (appendedPage.isEmpty()) return null
@@ -1080,7 +1120,15 @@ class HomeViewModel
         }
 
         private suspend fun enrichVisibleChannelMetadata(videos: List<Video>): List<Video>? {
-            val enriched = repository.enrichMissingChannelMetadata(videos)
+            // On TV the batch is smaller and less parallel: the page just loaded
+            // is the only enrichment that runs there, and avatars otherwise come
+            // from the feed payload.
+            val enriched =
+                repository.enrichMissingChannelMetadata(
+                    videos,
+                    limit = if (isTvDevice) TV_ENRICH_BATCH_LIMIT else ENRICH_BATCH_LIMIT,
+                    parallelism = if (isTvDevice) TV_ENRICH_PARALLELISM else ENRICH_PARALLELISM,
+                )
             if (enriched == videos) return null
 
             val originalById = videos.associateBy { it.id }
@@ -1090,10 +1138,7 @@ class HomeViewModel
                     .associateBy { it.id }
             var updatedSnapshot: List<Video>? = null
             _uiState.update { state ->
-                val updated =
-                    state.videos.map { current ->
-                        updates[current.id]?.let(current::withChannelMetadataFrom) ?: current
-                    }
+                val updated = state.videos.withEnrichmentUpdates(updates)
                 if (updated == state.videos) return@update state
                 updatedSnapshot = updated
                 HomeFeedCache.update(updated, state.shorts)
@@ -1102,7 +1147,31 @@ class HomeViewModel
             return updatedSnapshot
         }
 
+        /**
+         * Applies enrichment by index instead of mapping the whole list: a
+         * per-card enrichment used to copy every row and compare every card,
+         * so a long feed paid the full list on every single avatar.
+         */
+        private fun List<Video>.withEnrichmentUpdates(updates: Map<String, Video>): List<Video> {
+            if (updates.isEmpty()) return this
+            val indexById = HashMap<String, Int>(size)
+            forEachIndexed { index, video -> indexById[video.id] = index }
+            var result: MutableList<Video>? = null
+            for ((id, enriched) in updates) {
+                val index = indexById[id] ?: continue
+                val current = result?.get(index) ?: this[index]
+                if (current == enriched) continue
+                if (result == null) result = toMutableList()
+                result[index] = current.withChannelMetadataFrom(enriched)
+            }
+            return result ?: this
+        }
+
         fun enrichChannelMetadataIfMissing(video: Video) {
+            // On TV there is no per-card enrichment at all: every composed card
+            // used to fire its own fetch, and the feed payload already carries
+            // the avatar. The load-more batch above is the only TV enrichment.
+            if (isTvDevice) return
             val videoId = video.id
             if (!video.needsChannelMetadata() || !channelMetadataEnrichmentInFlight.add(videoId)) return
 
@@ -1116,14 +1185,7 @@ class HomeViewModel
                     if (enriched == video) return@launch
 
                     _uiState.update { state ->
-                        val updated =
-                            state.videos.map { current ->
-                                if (current.id != videoId) {
-                                    current
-                                } else {
-                                    current.withChannelMetadataFrom(enriched)
-                                }
-                            }
+                        val updated = state.videos.withEnrichmentUpdates(mapOf(videoId to enriched))
                         if (updated == state.videos) {
                             state
                         } else {

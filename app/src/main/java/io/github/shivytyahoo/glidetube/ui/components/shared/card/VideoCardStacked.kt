@@ -3,6 +3,8 @@ package io.github.shivytyahoo.glidetube.ui.components.shared.card
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -12,9 +14,8 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -25,10 +26,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarStack
-import io.github.shivytyahoo.glidetube.ui.components.shared.rememberMediaPalette
-import io.github.shivytyahoo.glidetube.ui.theme.videoCardGradient
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberMediaPalette
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
+import io.github.shivytyahoo.glidetube.ui.theme.videoCardGradient
 
 /** The thumbnail across the full width with the details beneath: feeds and grids. */
 @Composable
@@ -42,6 +43,21 @@ internal fun VideoCardStacked(
     modifier: Modifier = Modifier,
     previewContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
+    // TV renders the flat tile below: a bare 16:9 thumbnail and text, no shadow, gradient,
+    // border, palette fetch, avatar image or per-card lookups. The branch runs before any
+    // remembered state, so the phone card's hooks never run on TV and vice versa.
+    if (LocalDpadNavigation.current) {
+        TvFlatVideoCard(
+            video = video,
+            onClick = onClick,
+            showChannel = showChannel,
+            useInternalPadding = useInternalPadding,
+            reason = reason,
+            whyShown = whyShown,
+            modifier = modifier,
+        )
+        return
+    }
     val state = rememberVideoCardState(video)
     val cardPreferences = LocalVideoCardPreferences.current
     val actions = LocalVideoCardActions.current
@@ -79,8 +95,7 @@ internal fun VideoCardStacked(
                         } else {
                             Modifier.background(cardScheme.surfaceContainerHigh, MaterialTheme.shapes.largeIncreased)
                         },
-                    )
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), MaterialTheme.shapes.largeIncreased)
+                    ).border(1.dp, Color.White.copy(alpha = 0.12f), MaterialTheme.shapes.largeIncreased)
                     .videoCardClickable(state, onClick),
         ) {
             Column {
@@ -194,6 +209,104 @@ internal fun VideoCardStacked(
                     )
                 }
             }
+        }
+    }
+
+    VideoCardSheets(state = state, showChannel = showChannel, whyShown = whyShown)
+}
+
+/**
+ * The TV tile: a flat 16:9 thumbnail, the title, the channel name and the views and age — no
+ * shadow, gradient, border, palette fetch or avatar image. The channel name stays a focus stop
+ * of its own (the avatar's job on the phone card), so the remote can still reach the channel,
+ * and the Menu key still opens the quick actions through [videoCardClickable].
+ */
+@Composable
+private fun TvFlatVideoCard(
+    video: Video,
+    onClick: () -> Unit,
+    showChannel: Boolean,
+    useInternalPadding: Boolean,
+    reason: String?,
+    whyShown: String?,
+    modifier: Modifier = Modifier,
+) {
+    val watchProgress = rememberWatchProgress(video.id)
+    val sheets = remember { VideoCardSheetState() }
+    val preferences = LocalVideoCardPreferences.current
+    val state =
+        remember(video, watchProgress, sheets) {
+            VideoCardState(
+                video = video,
+                title = video.title,
+                thumbnailUrl = video.thumbnailUrl,
+                deArrowTitle = false,
+                deArrowFrameUrl = null,
+                deArrowBadgeEnabled = false,
+                channelName = video.channelName,
+                collaborators = emptyList(),
+                watchProgress = watchProgress,
+                showReminderBadge = video.isUpcoming && video.id in preferences.upcomingReminderIds,
+                sheets = sheets,
+            )
+        }
+
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(if (useInternalPadding) Modifier.padding(horizontal = VideoCardDefaults.Inset) else Modifier),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .videoCardClickable(state, onClick),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            VideoCardThumbnail(
+                state = state,
+                isUpcoming = video.isUpcoming,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = state.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showChannel) {
+                Text(
+                    text = state.channelName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.videoCardChannelClickable(state),
+                )
+            }
+            Text(
+                text =
+                    videoMetadataLine(
+                        video = video,
+                        isUpcoming = video.isUpcoming,
+                        channelName = state.channelName,
+                        includeChannel = false,
+                    ),
+                style = MaterialTheme.typography.bodySmall,
+                color =
+                    if (video.isUpcoming) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            MembersOnlyLabel(video)
+            reason?.let { CardReasonLabel(it) }
         }
     }
 

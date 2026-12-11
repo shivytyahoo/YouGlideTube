@@ -3226,6 +3226,26 @@ object YouTube {
             Json.parseToJsonElement(innerTube.nextWatch(videoId = videoId).bodyAsText())
         }
 
+    /**
+     * The next page of a watch-next feed, following [continuation].
+     *
+     * Same lineage rule as [comments]: signed in, the continuation is followed as the account
+     * (a token grown from the guest watch response is one the account's session cannot resolve);
+     * signed out, as the guest. The response carries `appendContinuationItemsAction`, not a
+     * second watch page, so callers read its continuation items rather than decoding it as a
+     * [WatchMetadataResponse].
+     */
+    suspend fun watchNextContinuationJson(continuation: String): Result<JsonElement> =
+        runCatching {
+            val response =
+                if (isSignedIn()) {
+                    innerTube.nextWatchAuthed(continuation = continuation)
+                } else {
+                    innerTube.nextWatch(continuation = continuation)
+                }
+            Json.parseToJsonElement(response.bodyAsText())
+        }
+
     /** The description, its typed spans and the figures beside it, from an already-fetched watch response. */
     fun videoDescription(
         watchNext: JsonElement,

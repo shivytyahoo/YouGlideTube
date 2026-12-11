@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -64,6 +65,8 @@ internal fun TvPlayerUtilities(
     subtitlesOn: Boolean,
     actions: TvPlayerUtilityActions,
     modifier: Modifier = Modifier,
+    /** The Like button's count, as the phone's like pill shows it; null hides the count. */
+    likeCountText: String? = null,
 ) {
     // The phone player's mode names, as its top bar reads them out.
     val resizeModes =
@@ -74,7 +77,15 @@ internal fun TvPlayerUtilities(
         )
     val utilities =
         buildList {
-            add(TvPlayerUtility(Icons.Outlined.ThumbUp, stringResource(R.string.like), actions.onLike, actions.isLiked))
+            add(
+                TvPlayerUtility(
+                    Icons.Outlined.ThumbUp,
+                    stringResource(R.string.like),
+                    actions.onLike,
+                    actions.isLiked,
+                    likeCountText,
+                ),
+            )
             add(TvPlayerUtility(Icons.Outlined.ThumbDown, stringResource(R.string.dislike), actions.onDislike, actions.isDisliked))
             if (subtitlesAvailable) {
                 add(
@@ -159,6 +170,8 @@ private class TvPlayerUtility(
     val label: String,
     val onClick: () -> Unit,
     val checked: Boolean = false,
+    /** Text beside the icon, such as the Like button's count; null shows the icon alone. */
+    val countText: String? = null,
 )
 
 /** One button of the group, icon only; the group names the focused one on its shared line below. */
@@ -184,6 +197,20 @@ private fun TvPlayerUtilityButton(
                 .height(UtilityButtonHeight)
                 .onFocusChanged { onFocusChanged(label, it.isFocused) },
     ) {
-        Icon(imageVector = utility.icon, contentDescription = label, modifier = Modifier.size(UtilityIconSize))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(imageVector = utility.icon, contentDescription = label, modifier = Modifier.size(UtilityIconSize))
+            utility.countText?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = PlayerScrimContent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }

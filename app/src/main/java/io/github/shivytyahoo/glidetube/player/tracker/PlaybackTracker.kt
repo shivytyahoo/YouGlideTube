@@ -24,6 +24,10 @@ class PlaybackTracker(
     private val onBandwidthCheckNeeded: () -> Unit,
     private val onLivePlaybackTick: (ExoPlayer) -> Unit = {},
     private val onNearEndTick: (Long, Long) -> Unit = { _, _ -> },
+    // On TV a stall is reported after one stuck second instead of two: the stall net is
+    // the only thing that steps a 4K rung down while the buffer stays full, so it must
+    // fire before the buffer drains. Phones keep the two-tick threshold.
+    private val isTelevision: Boolean = false,
 ) {
     companion object {
         private const val TAG = "PlaybackTracker"
@@ -120,7 +124,7 @@ class PlaybackTracker(
                 if (currentPos == lastCheckedPosition && player.playWhenReady) {
                     stuckCount++
                     // Only log if actually stuck for more than 1 second
-                    if (stuckCount >= PlayerConfig.STUCK_DETECTION_THRESHOLD) {
+                    if (stuckCount >= if (isTelevision) 1 else PlayerConfig.STUCK_DETECTION_THRESHOLD) {
                         val bufferAhead = bufferedPos - currentPos
                         Log.d(
                             TAG,

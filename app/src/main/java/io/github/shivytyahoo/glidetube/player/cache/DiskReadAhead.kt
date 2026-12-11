@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -128,7 +129,7 @@ internal class DiskReadAhead(
             scope.launch(PerformanceDispatcher.networkIO) {
                 if (!preferences.diskReadAheadEnabled.first()) return@launch
                 if (preferences.batterySaverEnabled.first()) return@launch
-                val minutes = DiskReadAheadPolicy.DEFAULT_MINUTES
+                val minutes = DiskReadAheadPolicy.defaultMinutes(TvMemoryPolicy.isTv(context))
                 if (!DiskReadAheadPolicy.needsTopUp(minutes, positionMs, coveredUntilMs, durationMs)) return@launch
                 val window = DiskReadAheadPolicy.plan(minutes, positionMs, bufferedMs, durationMs) ?: return@launch
                 Log.d(TAG, "Read-ahead from ${window.first / 1000}s to ${(window.last + 1) / 1000}s")

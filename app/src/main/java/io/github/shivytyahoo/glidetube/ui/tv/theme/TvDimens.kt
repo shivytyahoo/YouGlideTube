@@ -14,9 +14,12 @@ data class TvDimens(
     val overscanHorizontal: Dp = 48.dp,
     val overscanVertical: Dp = 27.dp,
     val railCollapsedWidth: Dp = 96.dp,
-    val feedCardMinWidth: Dp = 184.dp,
-    val feedMaxColumns: Int = 3,
+    val feedCardMinWidth: Dp = 196.dp,
+    val feedMaxColumns: Int = 4,
     val sidePanelWidth: Dp = 400.dp,
+    /** Cards across one home shelf, and the gutter between them. */
+    val shelfCardsPerRow: Int = 4,
+    val shelfCardSpacing: Dp = 20.dp,
 )
 
 val LocalTvDimens = staticCompositionLocalOf { TvDimens() }

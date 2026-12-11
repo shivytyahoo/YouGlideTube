@@ -498,6 +498,16 @@ class VideoPlayerViewModel
             }
         }
 
+        /**
+         * TV-only: fetches the next page of Up Next for the video on screen. The phone never
+         * calls it, so its related lane stays one page. Safe to call before the first page
+         * lands — the loader drops the call until the watch response carries a token.
+         */
+        fun loadMoreRelatedTv() {
+            val videoId = _uiState.value.cachedVideo?.id ?: return
+            collaborators.secondaryMetadata.loadMoreRelated(videoId, loads.token)
+        }
+
         /** Loads [videoId]'s streams; see [PlaybackLoadController.load]. */
         fun loadVideoInfo(
             videoId: String,

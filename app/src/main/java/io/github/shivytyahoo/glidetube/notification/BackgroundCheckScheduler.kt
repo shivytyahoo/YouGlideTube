@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.notification
 import android.content.Context
 import io.github.shivytyahoo.glidetube.BuildConfig
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectIndexed
 import kotlinx.coroutines.flow.combine
@@ -31,10 +32,34 @@ internal object BackgroundCheckScheduler {
     ): Boolean = notificationsEnabled && commentInteractionsEnabled
 
     /**
+     * Whether any background check is scheduled at all. Never on TV: a check
+     * can fire while the user is watching, and each run starts the full
+     * process plus a subscriptions-feed fetch on a box that is already short
+     * on RAM. A TV never misses them — there is no notification shade to
+     * deliver to — so any schedule a previous version left is cancelled too.
+     */
+    fun backgroundChecksWanted(isTv: Boolean): Boolean = TvMemoryPolicy.scheduleBackgroundChecks(isTv)
+
+    /**
      * Runs for the life of the process. The first value only confirms the schedule a previous
      * process left (KEEP, so its timer is not reset); later changes replace it.
      */
     suspend fun follow(
+        context: Context,
+        preferences: PlayerPreferences,
+    ) {
+        if (!backgroundChecksWanted(TvMemoryPolicy.isTv(context))) {
+            if (BuildConfig.UPDATER_ENABLED) {
+                UpdateCheckWorker.cancelScheduledChecks(context)
+            }
+            SubscriptionCheckWorker.cancelScheduledChecks(context)
+            CommentInteractionCheckWorker.cancelScheduledChecks(context)
+            return
+        }
+        followChecks(context, preferences)
+    }
+
+    private suspend fun followChecks(
         context: Context,
         preferences: PlayerPreferences,
     ) = coroutineScope {

@@ -45,4 +45,25 @@ object PlayerRelatedVideosPolicy {
         source: FeedExclusionsSource?,
         aiFilterEnabled: Boolean = false,
     ): List<Video> = sanitize(videoId, candidates, exclusions = source?.current() ?: FeedExclusions.NONE, aiFilterEnabled = aiFilterEnabled)
+
+    /**
+     * A continuation page folded onto the list already on screen: the fresh videos are sanitized
+     * exactly like the first page, then anything already showing (or the video itself) is dropped,
+     * so a page that repeats the first page's tail never doubles a card. The current list keeps
+     * its order; fresh videos append after it.
+     */
+    fun appendMore(
+        videoId: String,
+        current: List<Video>,
+        fresh: List<Video>,
+        shortsEnabled: Boolean = true,
+        exclusions: FeedExclusions = FeedExclusions.NONE,
+        aiFilterEnabled: Boolean = false,
+    ): List<Video> {
+        val seen = current.map { it.id }.toSet()
+        val appended =
+            sanitize(videoId, fresh, shortsEnabled, exclusions, aiFilterEnabled)
+                .filterNot { it.id in seen }
+        return current + appended
+    }
 }

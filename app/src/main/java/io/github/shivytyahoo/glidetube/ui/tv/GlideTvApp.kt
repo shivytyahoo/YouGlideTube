@@ -27,6 +27,7 @@ import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.YouGlideTubeLaunchIntro
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.LocalMediaNavigator
 import io.github.shivytyahoo.glidetube.ui.components.music.common.ProvideMusicPlaybackState
@@ -77,8 +78,12 @@ fun GlideTvApp(
     // The glass blur's source: the frozen background layers only, never the scrolling
     // feed — the blur then renders once over static content instead of re-blurring
     // every scroll frame on weak TV chips. Battery saver: no blur at all, as on mobile.
+    // A low-RAM TV gets no blur either: the per-frame full-screen blur costs frames
+    // the feed needs, and the surfaces underneath are opaque already.
     val backgroundHaze = rememberHazeState()
-    val hazeState: HazeState? = if (batterySaver) null else backgroundHaze
+    val isLowRamTv = remember(context) { TvMemoryPolicy.isWeakTv(context) }
+    val hazeEnabled = TvMemoryPolicy.hazeEnabled(batterySaver, isLowRamTv)
+    val hazeState: HazeState? = if (hazeEnabled) backgroundHaze else null
     var needsOnboarding by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
         needsOnboarding = !preferences.onboardingDone.first()
@@ -210,7 +215,7 @@ fun GlideTvApp(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .then(if (batterySaver) Modifier else Modifier.hazeSource(backgroundHaze)),
+                                .then(if (hazeEnabled) Modifier.hazeSource(backgroundHaze) else Modifier),
                     ) {
                         MorpheCirclesBackground(
                             modifier = Modifier.fillMaxSize(),

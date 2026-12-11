@@ -72,9 +72,19 @@ object LoadControlFactory {
         val targetBufferBytes =
             when {
                 longBufferActive && isTv -> minOf(PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES_TV, heapThirdBytes)
+
                 longBufferActive -> minOf(PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES, heapThirdBytes)
+
                 isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAIN_TARGET_BUFFER_BYTES
+
+                // TV banks a full minute at 2160p VP9: 144 MB caps the buffer near 30 s at
+                // that bitrate, so the buffer drains before the ABR can react. Only when
+                // the heap allows it — the third-of-heap cap above still bounds it — and
+                // never on a low-memory device, which keeps the 4 MB budget.
+                isTv -> minOf(PlayerConfig.TV_TARGET_BUFFER_BYTES, heapThirdBytes)
+
                 isConstrainedHeap -> PlayerConfig.MID_MEMORY_MAIN_TARGET_BUFFER_BYTES
+
                 else -> PlayerConfig.MAIN_TARGET_BUFFER_BYTES
             }
         val backBufferMs =

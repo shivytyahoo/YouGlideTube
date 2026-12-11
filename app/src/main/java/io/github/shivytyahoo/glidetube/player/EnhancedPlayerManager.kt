@@ -65,6 +65,7 @@ import io.github.shivytyahoo.glidetube.player.quality.QualityManager
 import io.github.shivytyahoo.glidetube.player.recovery.ClearedMediaRecoveryState
 import io.github.shivytyahoo.glidetube.player.recovery.StreamDenialReloader
 import io.github.shivytyahoo.glidetube.player.resolver.AdaptiveDashManifest
+import io.github.shivytyahoo.glidetube.player.sabr.SabrPrewarm
 import io.github.shivytyahoo.glidetube.player.sabr.integration.SabrStreamInfo
 import io.github.shivytyahoo.glidetube.player.sabr.integration.SabrUrlResolver
 import io.github.shivytyahoo.glidetube.player.service.BackgroundServiceManager
@@ -334,7 +335,7 @@ class EnhancedPlayerManager private constructor() {
             currentVideoId = { currentVideoId },
             positionMs = { player?.currentPosition ?: 0L },
             playDownload = ::playDownloadAfterDenial,
-            extract = { videoId -> withTimeoutOrNull(DENIAL_RELOAD_TIMEOUT_MS) { InnerTubeVideoStreamExtractor.extract(videoId) } },
+            extract = { videoId -> withTimeoutOrNull(DENIAL_RELOAD_TIMEOUT_MS) { extractForDenialReload(videoId) } },
             prepare = { videoId, extraction, startPositionMs ->
                 val resume = player?.playWhenReady ?: true
                 prepareExtractedStreams(videoId, extraction, startPositionMs, keepAudioOnly = audioOnlyMode.isActive)
@@ -350,6 +351,19 @@ class EnhancedPlayerManager private constructor() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingReloadJob: Job? = null
     private var advanceWakeLock: PowerManager.WakeLock? = null
+
+    /**
+     * The extraction a denied-stream reload replays with. On TV the reload targets SABR
+     * first — the attested path that cannot be cut off mid-video the way the unattested
+     * fast clients are — and only falls back to the plain ladder when SABR resolves
+     * nothing, so a video is never abandoned for a SABR outage. Phones re-race the
+     * ladder exactly as before.
+     */
+    private suspend fun extractForDenialReload(videoId: String): InnerTubeVideoStreamExtractor.VideoExtractionResult? {
+        if (!isTelevision()) return InnerTubeVideoStreamExtractor.extract(videoId)
+        return InnerTubeVideoStreamExtractor.extract(videoId, forceSabr = true)
+            ?: InnerTubeVideoStreamExtractor.extract(videoId)
+    }
 
     private fun isOnMainThread(): Boolean = Looper.myLooper() == Looper.getMainLooper()
 
@@ -656,7 +670,8 @@ class EnhancedPlayerManager private constructor() {
      * The ladder filter for Auto: a rung is out when its short side is taller than the
      * screen's short side, or when no hardware decoder plays it at its size and frame rate.
      * A rung without dimensions to judge by is kept — the manifest builder drops it anyway
-     * when it cannot be described.
+     * when it cannot be described. On TV a rung whose frame rate is unknown is judged at
+     * 60 fps, never by size alone: a 2160p30-only decoder must not pass for a 60 fps video.
      */
     private fun buildDecodesPredicate(context: Context): (VideoStream) -> Boolean {
         val displaySize =
@@ -668,6 +683,7 @@ class EnhancedPlayerManager private constructor() {
             } else {
                 0
             }
+        val isTv = isTelevision()
         return { stream ->
             val itag = stream.itagItem
             val width = itag?.width ?: 0
@@ -678,8 +694,13 @@ class EnhancedPlayerManager private constructor() {
                 false
             } else {
                 val mime = VideoCodecUtils.mimeTypeForCodecKey(VideoCodecUtils.codecKeyFromStream(stream))
+                val frameRate = VideoCodecUtils.frameRateFromStream(stream)
                 mime == null ||
-                    DeviceCapabilities.decodes(mime, width, height, VideoCodecUtils.frameRateFromStream(stream))
+                    if (isTv) {
+                        DeviceCapabilities.decodesTv(mime, width, height, frameRate)
+                    } else {
+                        DeviceCapabilities.decodes(mime, width, height, frameRate)
+                    }
             }
         }
     }
@@ -703,8 +724,17 @@ class EnhancedPlayerManager private constructor() {
         weakDevice = DeviceCapabilities.isWeakDevice(context)
         decodesRung = buildDecodesPredicate(context)
         if (isTelevision()) {
-            tvCodecOrder = VideoCodecUtils.codecFamilyOrderByDecodableHeight()
-            tvMimeTypes = VideoCodecUtils.tvOrderedVideoMimeTypes()
+            // The TV codec order comes from hardware probes, not from the tallest height a
+            // decoder merely claims: a family whose hardware decoder only manages 2160p30
+            // never anchors a 4K ladder, and VP9 leads where every family manages 2160p60.
+            // The extractor is told too, so its ladder prefers the TV client on this device.
+            tvCodecOrder = DeviceCapabilities.tvCodecOrder()
+            tvMimeTypes = DeviceCapabilities.tvOrderedMimeTypes()
+            io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor.tvPreferred = true
+            // On a low-RAM TV the background SABR upgrade after every direct extraction
+            // costs more than it saves; the ladder's explicit SABR fallback is untouched.
+            io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor.backgroundSabrUpgradeAllowed =
+                SabrPrewarm.backgroundUpgradeAllowed(context)
         }
         trackSelector = playerFactory.createTrackSelector(context, videoSizeCap)
 
@@ -751,6 +781,7 @@ class EnhancedPlayerManager private constructor() {
                 weakDevice = weakDevice,
                 familyOrder = tvCodecOrder,
                 tvMimeTypes = tvMimeTypes,
+                isTelevision = isTelevision(),
                 onWarmRung = { stream, position -> qualityRungWarmer?.warm(stream, position) },
             )
 
@@ -843,6 +874,7 @@ class EnhancedPlayerManager private constructor() {
                     }
                 },
                 onNearEndTick = { positionMs, durationMs -> maybePrefetchNearEnd(positionMs, durationMs) },
+                isTelevision = isTelevision(),
             )
     }
 
@@ -894,6 +926,7 @@ class EnhancedPlayerManager private constructor() {
                     } else {
                         null
                     },
+                isTelevision = isTelevision(),
             ),
         )
         diskReadAhead =
@@ -2436,7 +2469,11 @@ class EnhancedPlayerManager private constructor() {
                         translateTo = preferredSubtitleLanguage,
                     ),
             durationSeconds = InnerTubeVideoMapper.durationSeconds(extraction),
-            dashManifestUrl = extraction.liveDashUrl,
+            // The player response's own DASH manifest, as the preload path already passes
+            // it: the main VOD path used to hand the resolver only the live manifest URL
+            // (null for VOD), so every normal video fell back to the generated ladder and
+            // Media3 never saw YouTube's own multi-family manifest.
+            dashManifestUrl = extraction.dashManifestUrl ?: extraction.liveDashUrl,
             hlsUrl = extraction.liveHlsUrl,
             streamType = InnerTubeVideoMapper.streamType(extraction),
             startPosition = startPositionMs,

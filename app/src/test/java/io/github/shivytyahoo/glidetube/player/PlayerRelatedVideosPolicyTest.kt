@@ -44,6 +44,44 @@ class PlayerRelatedVideosPolicyTest {
     }
 
     @Test
+    fun `appendMore appends fresh videos after the current list`() {
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = listOf(video("a"), video("b")),
+                fresh = listOf(video("c"), video("d")),
+            )
+
+        assertThat(combined.map { it.id }).containsExactly("a", "b", "c", "d").inOrder()
+    }
+
+    @Test
+    fun `appendMore drops repeats of the current list and the playing video`() {
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = listOf(video("a"), video("b")),
+                fresh = listOf(video("b"), video("now"), video("c")),
+            )
+
+        assertThat(combined.map { it.id }).containsExactly("a", "b", "c").inOrder()
+    }
+
+    @Test
+    fun `appendMore sanitizes the fresh page like the first one`() {
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = listOf(video("a")),
+                fresh = listOf(video("ai", isAiDisclosed = true), video("short", isShort = true), video("b")),
+                shortsEnabled = false,
+                aiFilterEnabled = true,
+            )
+
+        assertThat(combined.map { it.id }).containsExactly("a", "b").inOrder()
+    }
+
+    @Test
     fun `on, select falls back to the next list when the first is all AI`() {
         val primary = listOf(video("ai", isAiDisclosed = true))
         val fallback = listOf(video("fb"))

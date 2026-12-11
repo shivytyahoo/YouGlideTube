@@ -12,6 +12,7 @@ import io.github.shivytyahoo.glidetube.data.video.storage.DownloadLocation
 import io.github.shivytyahoo.glidetube.network.AppProxyConfig
 import io.github.shivytyahoo.glidetube.network.AppProxyType
 import io.github.shivytyahoo.glidetube.notification.InboxNotification
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.stream.CaptionTrackResolver
 import io.github.shivytyahoo.glidetube.player.stream.PlaybackMethod
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.subtitle.SubtitleEdgeType
@@ -3304,10 +3305,14 @@ class PlayerPreferences(
         }
     }
 
-    // Read-ahead: write the playing video ahead into the disk cache (default on)
+    // Read-ahead: write the playing video ahead into the disk cache. Off by
+    // default on TV — a 2 GB box pays for the sustained network and disk I/O
+    // with stutter — on everywhere else, as before. The user can still turn it on.
     val diskReadAheadEnabled: Flow<Boolean> =
         context.playerPreferencesDataStore.data
-            .map { preferences -> preferences[Keys.DISK_READ_AHEAD_ENABLED] ?: true }
+            .map { preferences ->
+                preferences[Keys.DISK_READ_AHEAD_ENABLED] ?: TvMemoryPolicy.readAheadEnabledByDefault(isTvDevice)
+            }
 
     suspend fun setDiskReadAheadEnabled(enabled: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
@@ -3335,11 +3340,16 @@ class PlayerPreferences(
     /**
      * Buffer further ahead: a much longer window and byte budget for the main player, so 8K
      * and slow links stall less. Off is today's behaviour exactly. Only read when the player
-     * is created, like the other buffer preferences.
+     * is created, like the other buffer preferences. On a 2 GB TV it never engages even
+     * when switched on: its 150 MB TV target is a quarter of the box's RAM, and the
+     * plain buffer already stays below it.
      */
     val longBufferEnabled: Flow<Boolean> =
         context.playerPreferencesDataStore.data
-            .map { preferences -> preferences[Keys.LONG_BUFFER_ENABLED] ?: false }
+            .map { preferences ->
+                val stored = preferences[Keys.LONG_BUFFER_ENABLED] ?: false
+                stored && TvMemoryPolicy.longBufferAllowed(isTvDevice, memoryClassMb)
+            }
 
     suspend fun setLongBufferEnabled(enabled: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
@@ -3397,6 +3407,8 @@ class PlayerPreferences(
         io.github.shivytyahoo.glidetube.platform.DeviceFormFactorDetector
             .detect(context) == io.github.shivytyahoo.glidetube.platform.DeviceFormFactor.TV
     }
+
+    private val memoryClassMb: Int by lazy { TvMemoryPolicy.memoryClassMb(context) }
 
     // Buffer Preferences - Optimized for fast startup while maintaining stability
     // These are the defaults that balance quick playback start with smooth streaming
@@ -3483,7 +3495,16 @@ class PlayerPreferences(
             .map { preferences ->
                 val profile = BufferProfile.fromString(preferences[Keys.BUFFER_PROFILE] ?: "STABLE")
                 if (profile != BufferProfile.CUSTOM) {
-                    BufferDurations(profile.minBuffer, profile.maxBuffer, profile.playbackBuffer, profile.rebufferBuffer)
+                    // TV defaults were unreachable here: the non-custom branch always returned
+                    // the profile values, so a TV with no stored profile got the phone STABLE
+                    // window (60 s min / 300 s max) instead of its own deeper one. A TV on
+                    // the default STABLE profile now gets the TV window and a 5 s rebuffer
+                    // threshold, so playback resumes with real buffer behind it.
+                    if (isTvDevice && profile == BufferProfile.STABLE) {
+                        BufferDurations(TV_MIN_BUFFER_MS, TV_MAX_BUFFER_MS, BufferProfile.STABLE.playbackBuffer, TV_REBUFFER_MS)
+                    } else {
+                        BufferDurations(profile.minBuffer, profile.maxBuffer, profile.playbackBuffer, profile.rebufferBuffer)
+                    }
                 } else {
                     BufferDurations(
                         minMs =
@@ -3493,7 +3514,9 @@ class PlayerPreferences(
                             preferences[Keys.MAX_BUFFER_MS]
                                 ?: if (isTvDevice) TV_MAX_BUFFER_MS else BufferProfile.STABLE.maxBuffer,
                         playbackMs = preferences[Keys.BUFFER_FOR_PLAYBACK_MS] ?: BufferProfile.STABLE.playbackBuffer,
-                        rebufferMs = preferences[Keys.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS] ?: BufferProfile.STABLE.rebufferBuffer,
+                        rebufferMs =
+                            preferences[Keys.BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS]
+                                ?: if (isTvDevice) TV_REBUFFER_MS else BufferProfile.STABLE.rebufferBuffer,
                     )
                 }
             }
@@ -4438,6 +4461,9 @@ enum class SponsorBlockAction(
 /** Default buffer depths on TV when the user has not chosen a profile or custom values. */
 private const val TV_MIN_BUFFER_MS = 45_000
 private const val TV_MAX_BUFFER_MS = 90_000
+
+/** Buffer that must be banked before TV playback resumes after a rebuffer. */
+private const val TV_REBUFFER_MS = 5_000
 
 enum class BufferProfile(
     val label: String,

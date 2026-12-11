@@ -224,7 +224,9 @@ private fun TvRailNowPlayingItem(
         expanded = expanded,
         onClick = onClick,
     ) {
-        PlayingWaveform(color = MaterialTheme.colorScheme.primary, animate = LocalMusicNowPlayingAnimates.current)
+        // The bars animate only while the rail is open: collapsed, the item is a 64 dp icon
+        // and the infinite transition would keep producing frames under every scroll.
+        PlayingWaveform(color = MaterialTheme.colorScheme.primary, animate = expanded && LocalMusicNowPlayingAnimates.current)
     }
 }
 

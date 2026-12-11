@@ -20,6 +20,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 
 /**
@@ -42,15 +43,24 @@ fun VideoThumbnailImage(
     onModelLoaded: ((Any) -> Unit)? = null,
 ) {
     val quality = LocalThumbnailQuality.current
+    // On TV the HIGH tier is wasted pixels: a TV card is about 576 px wide,
+    // so MEDIUM (sddefault, 640x360) already covers it with roughly four
+    // times fewer pixels to decode per scroll frame, and more bitmaps fit the
+    // same memory cache. Mobile keeps exactly the quality it chose.
+    val context = LocalPlatformContext.current
+    val effectiveQuality =
+        remember(quality, context) {
+            quality?.let { if (TvMemoryPolicy.isTv(context)) TvMemoryPolicy.thumbnailQualityForTv(it) else it }
+        }
     val models =
-        remember(videoId, model, quality, portrait) {
+        remember(videoId, model, effectiveQuality, portrait) {
             when {
-                quality == null -> {
+                effectiveQuality == null -> {
                     emptyList()
                 }
 
                 model is String || model == null -> {
-                    ThumbnailUrlResolver.resolveVideoThumbnailCandidates(videoId, model as? String, quality, portrait)
+                    ThumbnailUrlResolver.resolveVideoThumbnailCandidates(videoId, model as? String, effectiveQuality, portrait)
                 }
 
                 else -> {
@@ -60,7 +70,7 @@ fun VideoThumbnailImage(
         }
 
     // Off draws nothing rather than the fallback fill, so the card's own container and badges show.
-    if (models.isEmpty() && quality == ThumbnailQuality.OFF) return
+    if (models.isEmpty() && effectiveQuality == ThumbnailQuality.OFF) return
     SafeAsyncImage(
         models = models,
         contentDescription = contentDescription,
