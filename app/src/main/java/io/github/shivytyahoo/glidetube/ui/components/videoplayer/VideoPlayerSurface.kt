@@ -267,12 +267,16 @@ fun VideoPlayerSurface(
                     }
                 }
 
-                // 1 is zoom-to-fill (crop); the old Fill stretched the picture to the frame and
-                // broke its aspect ratio, which is why fullscreen zoom never fit. 2x zooms on
-                // the fit frame through the pinch transform, so the surface itself stays Fit.
+                // 1 is zoom-to-fill (crop); 2x zooms on the fit frame through the pinch
+                // transform, so the surface itself stays Fit. On TV the screen lays out its
+                // own frame per mode — fit, cover, 2x, stretch — so the surface must stay
+                // Fit there too and never crop a second time; only Stretch distorts, which
+                // is PlayerView's Fill, and only the TV offers it.
                 val desiredResizeMode =
-                    when (resizeMode) {
-                        1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    when {
+                        isTelevision && resizeMode == 3 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                        isTelevision -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                        resizeMode == 1 -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
                     }
                 if (view.resizeMode != desiredResizeMode) {

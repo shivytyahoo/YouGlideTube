@@ -55,6 +55,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -118,7 +119,7 @@ class ChannelTvDpadFocusTest {
                     .coerceAtLeast(stickySectionHeightPx)
                     .toDp()
             }
-        val headerMeasured by remember { collapsingHeaderHeightPx > 0f }
+        val headerMeasured = collapsingHeaderHeightPx > 0f
         if (useFold) {
             LaunchedEffect(contentHasFocus, collapsingHeaderHeightPx) {
                 val target = if (contentHasFocus) -collapsingHeaderHeightPx else 0f

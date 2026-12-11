@@ -62,7 +62,7 @@ class PlayerScreenState {
     var selectedTranscriptUrl by mutableStateOf<String?>(null)
 
     // Video Display
-    var resizeMode by mutableIntStateOf(0) // 0=Fit (1x), 1=Zoom to fill, 2=2x
+    var resizeMode by mutableIntStateOf(0) // 0=Fit (1x), 1=Zoom to fill, 2=2x, 3=Stretch (TV only)
 
     // Pinch-to-Zoom State
     var zoomScale by mutableFloatStateOf(1f)
@@ -142,6 +142,21 @@ class PlayerScreenState {
      */
     fun cycleResizeMode() {
         resizeMode = (resizeMode + 1) % 3
+        zoomScale = if (resizeMode == 2) 2f else 1f
+        zoomOffsetX = 0f
+        zoomOffsetY = 0f
+        showZoomIndicator = true
+        zoomIndicatorSequence += 1
+    }
+
+    /**
+     * The TV button's cycle: Fit -> Zoom to fill -> 2x -> Stretch -> Fit. The phone's
+     * [cycleResizeMode] stops at 2x — Stretch distorts the picture to fill the screen, which
+     * the phone deliberately does not offer. The TV frame does the cropping and magnifying,
+     * so the pinch scale only ever reads 2x in the 2x step.
+     */
+    fun cycleResizeModeTv() {
+        resizeMode = (resizeMode + 1) % 4
         zoomScale = if (resizeMode == 2) 2f else 1f
         zoomOffsetX = 0f
         zoomOffsetY = 0f

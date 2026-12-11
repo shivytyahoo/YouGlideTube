@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,12 +30,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -111,6 +114,8 @@ fun TvPlayerScreen(
     var scrubUiState by remember { mutableStateOf(TvScrubController.ScrubState()) }
     var showSave by remember { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
+    // The decoded aspect ratio, for the resize frame: 16:9 until the player reports the real one.
+    var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
 
     val rootFocusRequester = remember { FocusRequester() }
     val seekBarFocusRequester = remember { FocusRequester() }
@@ -362,49 +367,53 @@ fun TvPlayerScreen(
                     input.onKey(event.type, event.nativeKeyEvent.keyCode, event.nativeKeyEvent.repeatCount)
                 },
     ) {
-        // The zoomable layer: video and captions scale together, as the phone player's stage
-        // draws it — but not with one graphicsLayer transform. The phone renders on a
-        // TextureView, which follows its parent's transform; the TV renders on a SurfaceView,
-        // whose separate surface ignores ancestor transforms, so the 2x mode left the picture
-        // unscaled while the captions alone grew. The video therefore zooms by layout — a
-        // 2x frame centred in the clipped screen, which the surface follows — and only the
-        // Compose-drawn captions keep the graphicsLayer scale. Mode 1 needs neither: the
-        // surface itself stays Fit and PlayerView crops it to fill.
-        Box(
+        // The video frame is computed from the resize mode and the decoded aspect ratio, and
+        // laid out at exactly that size: fillMaxSize(fraction) can only shrink to the screen —
+        // its fraction is clamped to 0..1 — so the old 2x frame never grew past it, and the
+        // PlayerView's own zoom is bypassed (the surface stays Fit on TV), so the picture
+        // follows the mode on every surface type instead of only on a TextureView. The frame
+        // is centred, and the clipped screen shows its middle, which is the crop. Captions
+        // sit inside the frame, so they track the picture in every mode.
+        BoxWithConstraints(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .clipToBounds(),
         ) {
+            val frame =
+                tvResizeFrame(
+                    screenState.resizeMode,
+                    videoAspectRatio,
+                    constraints.maxWidth,
+                    constraints.maxHeight,
+                )
             Box(
                 modifier =
                     Modifier
                         .align(Alignment.Center)
-                        .fillMaxSize(screenState.zoomScale),
+                        .layout { measurable, _ ->
+                            val placeable = measurable.measure(Constraints.fixed(frame.width, frame.height))
+                            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                        },
             ) {
                 VideoPlayerSurface(
                     video = video,
                     resizeMode = screenState.resizeMode,
+                    onVideoAspectRatioChanged = { videoAspectRatio = it },
                     modifier = Modifier.fillMaxSize(),
                     ambientMode = prefs.ambientModeEnabled,
                 )
+                Media3SubtitleOverlay(
+                    enabled = playerState.selectedSubtitleUrl != null,
+                    isAutoGenerated =
+                        playerState.availableSubtitles
+                            .firstOrNull { it.url == playerState.selectedSubtitleUrl }
+                            ?.isAutoGenerated == true,
+                    style = prefs.savedSubtitleStyle,
+                    resizeMode = screenState.resizeMode,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
-            Media3SubtitleOverlay(
-                enabled = playerState.selectedSubtitleUrl != null,
-                isAutoGenerated =
-                    playerState.availableSubtitles
-                        .firstOrNull { it.url == playerState.selectedSubtitleUrl }
-                        ?.isAutoGenerated == true,
-                style = prefs.savedSubtitleStyle,
-                resizeMode = screenState.resizeMode,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = screenState.zoomScale
-                            scaleY = screenState.zoomScale
-                        },
-            )
         }
 
         // The HDR badge in the video's top-left corner, under the controls layer: the TV
@@ -514,7 +523,7 @@ fun TvPlayerScreen(
                     },
                     isLiked = uiState.likeState == "LIKED",
                     isDisliked = uiState.likeState == "DISLIKED",
-                    onResize = screenState::cycleResizeMode,
+                    onResize = screenState::cycleResizeModeTv,
                     resizeMode = screenState.resizeMode,
                     onSubscribe = { viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl) },
                     isSubscribed = uiState.isSubscribed,

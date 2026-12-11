@@ -68,12 +68,14 @@ internal fun TvPlayerUtilities(
     /** The Like button's count, as the phone's like pill shows it; null hides the count. */
     likeCountText: String? = null,
 ) {
-    // The phone player's mode names, as its top bar reads them out.
+    // The phone player's mode names, as its top bar reads them out, plus the stretch mode
+    // the TV button cycles as its fourth step.
     val resizeModes =
         listOf(
             stringResource(R.string.resize_fit),
             stringResource(R.string.resize_zoom_fill),
             stringResource(R.string.resize_zoom_2x),
+            stringResource(R.string.resize_fill),
         )
     val utilities =
         buildList {

@@ -316,6 +316,31 @@ class PlayerScreenStateTest {
     }
 
     @Test
+    fun `cycleResizeModeTv adds stretch as a fourth step and leaves the phone cycle alone`() {
+        val state =
+            PlayerScreenState().apply {
+                zoomScale = 3.5f
+                zoomOffsetX = 40f
+                zoomOffsetY = -40f
+            }
+
+        val modes = mutableListOf(state.resizeMode)
+        val scales = mutableListOf(state.zoomScale)
+        repeat(4) {
+            state.cycleResizeModeTv()
+            modes += state.resizeMode
+            scales += state.zoomScale
+        }
+
+        assertThat(modes).containsExactly(0, 1, 2, 3, 0).inOrder()
+        assertThat(scales).containsExactly(3.5f, 1f, 2f, 1f, 1f).inOrder()
+        assertThat(state.zoomOffsetX).isEqualTo(0f)
+        assertThat(state.zoomOffsetY).isEqualTo(0f)
+        assertThat(state.showZoomIndicator).isTrue()
+        assertThat(state.zoomIndicatorSequence).isEqualTo(4)
+    }
+
+    @Test
     fun `toggleFullscreen flips the flag and always leaves portrait fullscreen`() {
         val state = PlayerScreenState().apply { isFullscreenPortrait = true }
 

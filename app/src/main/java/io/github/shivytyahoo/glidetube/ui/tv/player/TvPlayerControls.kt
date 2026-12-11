@@ -81,7 +81,7 @@ internal class TvPlayerUtilityActions(
     val isLiked: Boolean = false,
     val isDisliked: Boolean = false,
     val onResize: () -> Unit = {},
-    /** The phone player's mode: 0 fit, 1 zoom to fill, 2 two-x. */
+    /** The phone player's mode, plus the TV-only stretch mode: 0 fit, 1 zoom to fill, 2 two-x, 3 stretch. */
     val resizeMode: Int = 0,
     val onSubscribe: () -> Unit = {},
     val isSubscribed: Boolean = false,

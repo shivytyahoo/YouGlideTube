@@ -25,3 +25,4 @@ DATE: 2026-12-01
 • 📺 TV watch page redesigned: the title sits at the top-left, the controls are grouped below the video — channel, description and subscribe on the left, transport in the middle, like, comment and settings on the right — with like counts shown
 • 📺 Up Next on TV is full now: suggestions below a video keep loading more as you scroll, instead of ending after a few videos, and they show next to the queue instead of hiding behind it
 • 📺 Channel Videos and Playlists tabs scroll on TV now: pressing Down from the sort bar reaches the first video and walks all the way down, and Up returns to the sort bar — the previous fix sent focus to the wrong tab
+• 📺 TV video resize works now: Fit, Zoom to fill, 2x zoom and Stretch each change the picture for real on TV — the 2x mode never magnified anything before — and the video fills the fullscreen properly in every ratio, like on mobile
