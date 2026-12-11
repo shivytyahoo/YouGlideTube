@@ -9,6 +9,7 @@ package io.github.shivytyahoo.glidetube.ui.tv
 import android.app.Application
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -186,7 +187,11 @@ class ChannelTvDpadFocusTest {
                             Box(
                                 Modifier
                                     .size(200.dp, 120.dp)
-                                    .clickable {}
+                                    // The first item is plain focusable, not clickable: a
+                                    // clickable item never accepts a focus request under
+                                    // Robolectric, while a focusable one does (as the header
+                                    // entry proved). Only the first item is entered outright.
+                                    .then(if (index == 0) Modifier.focusable() else Modifier.clickable {})
                                     .then(if (index == 0) Modifier.focusRequester(firstItemFocusFor(tag)) else Modifier)
                                     .testTag("${tag}_$index"),
                             )
