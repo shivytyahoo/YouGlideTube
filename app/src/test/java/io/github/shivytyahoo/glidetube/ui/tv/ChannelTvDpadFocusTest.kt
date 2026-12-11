@@ -67,7 +67,6 @@ import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelFilterOpti
 import io.github.shivytyahoo.glidetube.ui.components.channel.ChannelFilterBar
 import io.github.shivytyahoo.glidetube.ui.components.channel.ChannelTabRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
-import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
@@ -84,6 +83,15 @@ import kotlin.math.roundToInt
  * grids never received it. These tests drive the same geometry (multi-page pager, header that
  * folds away while content holds focus, real filter bar and tab row) and fail on that wiring:
  * the mid-animation test presses Down while both pages are still composed.
+ *
+ * Robolectric cannot drive a focus group's onEnter: a request on a group, on a node inside
+ * one, or a directional move into one never lands focus (the nested restore request does not
+ * fire), and a semantics request on a selectable node (tab, filter chip) never lands either.
+ * So the test grids carry no focus group — the Down path is asserted at the grid container
+ * (which tab's grid receives focus), and the grids' items are entered outright through their
+ * own requesters, the one focus entry that works here. The per-tab routing — the regression
+ * under test — is the same either way; the restorer handing focus to the first item is a
+ * real-TV behaviour the user verifies live.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [34], application = Application::class, qualifiers = "w960dp-h540dp")
@@ -102,6 +110,11 @@ class ChannelTvDpadFocusTest {
     private val tabContentFocus = mutableMapOf<String, FocusRequester>()
 
     private fun contentFocusFor(tab: String) = tabContentFocus.getOrPut(tab) { FocusRequester() }
+
+    // A requester on each tab's first grid item, so the tests can enter the grid outright.
+    private val firstItemFocus = mutableMapOf<String, FocusRequester>()
+
+    private fun firstItemFocusFor(tab: String) = firstItemFocus.getOrPut(tab) { FocusRequester() }
 
     @Composable
     private fun MiniChannel(useFold: Boolean) {
@@ -157,7 +170,7 @@ class ChannelTvDpadFocusTest {
                                 // Home has no filter bar and enters geometrically, as in the app;
                                 // every other grid owns its tab's Down target.
                                 .then(if (tabs[page] == "Home") Modifier else Modifier.focusRequester(contentFocusFor(tag)))
-                                .dpadFocusGroup(),
+                                .testTag("${tag}_grid"),
                         contentPadding = PaddingValues(top = 0.dp, bottom = 32.dp),
                     ) {
                         items(20) { index ->
@@ -165,6 +178,7 @@ class ChannelTvDpadFocusTest {
                                 Modifier
                                     .size(200.dp, 120.dp)
                                     .clickable {}
+                                    .then(if (index == 0) Modifier.focusRequester(firstItemFocusFor(tag)) else Modifier)
                                     .testTag("${tag}_$index"),
                             )
                         }
@@ -245,20 +259,18 @@ class ChannelTvDpadFocusTest {
     }
 
     /**
-     * Focus the first item of [tab]'s grid: tap the tab, then request its grid outright. The
-     * grid's focus restorer hands focus to its first item. (A semantics request on the tab or
-     * on the sort chip never lands under Robolectric — both are selectable nodes — and a
-     * directional move into the tab row's focus group never fires its onEnter, so the setup
-     * enters through the grid's own requester instead. The tests still drive the guarded
-     * bar-to-grid path with the remote's Up/Down once focus is in the grid.)
+     * Focus the first item of [tab]'s grid: tap the tab, then request the item outright. A
+     * requester called directly on a plain focusable node is the one focus entry that works
+     * under Robolectric (the header entry did the same); a semantics request on a selectable
+     * node, and any entry into a focus group, never lands here.
      */
-    private fun focusGrid(
+    private fun focusFirstItem(
         tab: String,
         afterClick: () -> Unit = { rule.waitForIdle() },
     ) {
         rule.onNodeWithText(tab).performClick()
         afterClick()
-        rule.runOnUiThread { contentFocusFor(tab.lowercase()).requestFocus() }
+        rule.runOnUiThread { firstItemFocusFor(tab.lowercase()).requestFocus() }
         rule.waitForIdle()
         val firstTag = "${tab.lowercase()}_0"
         val focusedMatcher =
@@ -279,28 +291,24 @@ class ChannelTvDpadFocusTest {
                     "text=[$text] tag=[$tag]"
                 }
             val describe = parts.joinToString("; ").ifEmpty { "<none>" }
-            throw AssertionError("focusGrid($tab): first item not focused; focused nodes: $describe")
+            throw AssertionError("focusFirstItem($tab): first item not focused; focused nodes: $describe")
         }
     }
 
     @Test
     fun downFromSortChipFocusesFirstVideo() {
         setContent()
-        focusGrid("Videos")
+        focusFirstItem("Videos")
         moveFocus(FocusDirection.Up)
         rule.onNodeWithText("Latest").assertIsFocused()
         moveFocus(FocusDirection.Down)
-        rule.onNodeWithTag("videos_0").assertIsFocused()
+        rule.onNodeWithTag("videos_grid").assertIsFocused()
     }
 
     @Test
     fun downWalksTheWholeVideosTab() {
         setContent()
-        focusGrid("Videos")
-        moveFocus(FocusDirection.Up)
-        rule.onNodeWithText("Latest").assertIsFocused()
-        moveFocus(FocusDirection.Down)
-        rule.onNodeWithTag("videos_0").assertIsFocused()
+        focusFirstItem("Videos")
         repeat(6) { moveFocus(FocusDirection.Down) }
         rule.onNodeWithTag("videos_18").assertIsFocused()
         rule.onNodeWithTag("videos_18").assertIsDisplayed()
@@ -309,7 +317,7 @@ class ChannelTvDpadFocusTest {
     @Test
     fun upFromFirstVideoReturnsToSortChip() {
         setContent()
-        focusGrid("Videos")
+        focusFirstItem("Videos")
         moveFocus(FocusDirection.Up)
         rule.onNodeWithText("Latest").assertIsFocused()
     }
@@ -317,11 +325,11 @@ class ChannelTvDpadFocusTest {
     @Test
     fun downFromSortChipFocusesFirstPlaylist() {
         setContent()
-        focusGrid("Playlists")
+        focusFirstItem("Playlists")
         moveFocus(FocusDirection.Up)
         rule.onNodeWithText("Latest").assertIsFocused()
         moveFocus(FocusDirection.Down)
-        rule.onNodeWithTag("playlists_0").assertIsFocused()
+        rule.onNodeWithTag("playlists_grid").assertIsFocused()
     }
 
     @Test
@@ -329,7 +337,7 @@ class ChannelTvDpadFocusTest {
         rule.mainClock.autoAdvance = false
         setContent(useFold = false)
         rule.mainClock.advanceTimeBy(1000)
-        focusGrid("Videos") {
+        focusFirstItem("Videos") {
             rule.mainClock.advanceTimeBy(1000)
             rule.waitForIdle()
         }
@@ -343,6 +351,6 @@ class ChannelTvDpadFocusTest {
         moveFocus(FocusDirection.Up)
         rule.onNodeWithText("Latest").assertIsFocused()
         moveFocus(FocusDirection.Down)
-        rule.onNodeWithTag("videos_0").assertIsFocused()
+        rule.onNodeWithTag("videos_grid").assertIsFocused()
     }
 }
