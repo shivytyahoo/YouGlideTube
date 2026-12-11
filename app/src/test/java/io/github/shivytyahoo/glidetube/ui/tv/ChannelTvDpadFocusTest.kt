@@ -49,11 +49,14 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.WindowSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -253,6 +256,29 @@ class ChannelTvDpadFocusTest {
         rule.waitForIdle()
     }
 
+    /** Diagnostic: names every focused node after a Down move, in the failure message. */
+    private fun dumpFocusAfterDown(context: String) {
+        val focusedMatcher =
+            SemanticsMatcher("isFocused") { node ->
+                node.config.getOrElse(SemanticsProperties.Focused) { false }
+            }
+        val focused = rule.onAllNodes(focusedMatcher).fetchSemanticsNodes()
+        val homeFocused =
+            focused.any { node ->
+                node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == "Home" }
+            }
+        if (!homeFocused) {
+            val describe =
+                focused.joinToString("; ") { node ->
+                    val text =
+                        node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString(",") { it.text }
+                    val tag = node.config.getOrElse(SemanticsProperties.TestTag) { "?" }
+                    "text=[$text] tag=[$tag] bounds=${node.boundsInRoot}"
+                }
+            throw AssertionError("$context: Down did not reach Home; focused nodes: $describe")
+        }
+    }
+
     /** Focus the Home tab, move to [targetTab] and open it, then Down onto the sort chip. */
     private fun focusSortChip(
         targetTab: String,
@@ -263,6 +289,7 @@ class ChannelTvDpadFocusTest {
         // box, so the assertion reads the box's tag, not the text.)
         rule.onNodeWithTag("channel_header").assertIsFocused()
         moveFocus(FocusDirection.Down)
+        dumpFocusAfterDown("focusSortChip")
         rule.onNodeWithText("Home").assertIsFocused()
         val steps = tabs.indexOf(targetTab)
         repeat(steps) { moveFocus(FocusDirection.Right) }
