@@ -59,7 +59,7 @@ internal fun ChannelFilterBar(
     onFilterSelected: (groupIndex: Int, optionIndex: Int) -> Unit,
     onSearchToggle: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
-    /** The tab content below the bar, for routing Down from the bar's controls on a D-pad. */
+    /** This tab's own grid, for routing Down from the bar's controls on a D-pad. */
     contentFocus: FocusRequester,
 ) {
     // The bar is laid over the pager's scrolling content, so on a D-pad Down from its

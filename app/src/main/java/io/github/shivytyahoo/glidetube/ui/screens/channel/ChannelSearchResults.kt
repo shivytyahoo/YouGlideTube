@@ -16,6 +16,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -25,6 +27,7 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
@@ -38,6 +41,8 @@ internal fun ChannelSearchResults(
     topInset: Dp,
     isGridView: Boolean,
     columnPreference: HomeFeedColumns,
+    /** The Videos tab's own Down target, owned by ChannelContent — never the pager's. */
+    contentFocus: FocusRequester,
     onVideoClick: (Video) -> Unit,
     onRetry: () -> Unit,
 ) {
@@ -103,7 +108,14 @@ internal fun ChannelSearchResults(
                 LazyVerticalGrid(
                     columns = plan.cells,
                     state = listState,
-                    modifier = Modifier.fillMaxSize().dpadFocusGroup(),
+                    // Same per-tab Down target as the tab grid: the search branch replaces it
+                    // while a search is active, so the bar's Down must land here, not on the
+                    // tab grid underneath. Gated to a D-pad, as there.
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                            .dpadFocusGroup(),
                     contentPadding = padding,
                     verticalArrangement = Arrangement.spacedBy(plan.rowSpacing),
                 ) {

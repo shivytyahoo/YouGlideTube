@@ -220,6 +220,7 @@ class GuestHomeFeed
                 val channelCands: List<Cand>
                 val keywordCands: List<Cand>
                 val neighbourCands: List<Cand>
+                val neighbourPairs: List<Pair<String, List<String>>>
                 if (lightMode) {
                     // Sequential batches on TV: related, then channels, then
                     // keywords — and no neighbour crawl at all. The pool cache
@@ -228,6 +229,7 @@ class GuestHomeFeed
                     channelCands = loadChannels()
                     keywordCands = loadKeywords()
                     neighbourCands = emptyList()
+                    neighbourPairs = emptyList()
                 } else {
                     val relatedDeferred = async { loadRelated() }
                     val channelDeferred = async { loadChannels() }
@@ -235,9 +237,9 @@ class GuestHomeFeed
                     relatedVideos = relatedDeferred.await()
                     channelCands = channelDeferred.await()
                     keywordCands = keywordDeferred.await()
-                    val neighbourChannels =
+                    neighbourPairs =
                         neighbourChannels(historyById, relatedBySeed, taste, subscribed, likedChannels.map { it.first }.toSet())
-                    neighbourCands = async { loadNeighbours(neighbourChannels) }.await()
+                    neighbourCands = async { loadNeighbours(neighbourPairs) }.await()
                 }
 
                 val relatedCands = relatedVideos.filter { !it.isShort }.map { Cand(it, FeedSource.RELATED) }
@@ -276,7 +278,7 @@ class GuestHomeFeed
                     candidates
                         .filter { it.source == FeedSource.DISCOVERY && it.tag != null }
                         .associate { it.video.id to it.tag!! }
-                val neighbourPointers = neighbourPointerTexts(neighbourChannels)
+                val neighbourPointers = neighbourPointerTexts(neighbourPairs)
                 val ranked =
                     rankCandidates(
                         candidates = candidates,

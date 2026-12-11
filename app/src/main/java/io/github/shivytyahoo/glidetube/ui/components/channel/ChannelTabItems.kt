@@ -18,6 +18,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedPagingFooter
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaShortCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.ShortCardDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
@@ -60,6 +63,8 @@ internal fun ChannelTabItems(
     listState: LazyGridState,
     contentPadding: PaddingValues,
     topInset: Dp,
+    /** This tab's own Down target, owned by ChannelContent — never the pager's. */
+    contentFocus: FocusRequester,
     onVideoClick: (Video) -> Unit,
     onShortClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
@@ -122,7 +127,14 @@ internal fun ChannelTabItems(
         LazyVerticalGrid(
             columns = if (isShorts) GridCells.Adaptive(ShortCardDefaults.MinWidth) else plan.cells,
             state = listState,
-            modifier = Modifier.fillMaxSize().dpadFocusGroup(),
+            // The grid owns its tab's Down target: a requester on the pager resolves to the first
+            // composed page, which is the wrong tab while the pager still holds its neighbour.
+            // Gated to a D-pad so phones keep no requester attached here at all.
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                    .dpadFocusGroup(),
             contentPadding = padding,
             horizontalArrangement = Arrangement.spacedBy(if (isShorts) ShortCardDefaults.Spacing else 0.dp),
             verticalArrangement = Arrangement.spacedBy(if (isShorts) ShortCardDefaults.Spacing else plan.rowSpacing),

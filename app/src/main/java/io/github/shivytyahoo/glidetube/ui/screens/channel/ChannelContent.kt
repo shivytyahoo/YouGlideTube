@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -188,10 +187,14 @@ internal fun ChannelContent(
     // under the header and the header folds away while focus is in the content.
     val dpad = LocalDpadNavigation.current
     var contentHasFocus by remember { mutableStateOf(false) }
-    // The filter bar's Down target: the tab content below it. The bar is laid over the pager,
-    // so Down from its controls is routed here explicitly instead of relying on the geometric
-    // search, which finds nothing below the bar.
-    val contentFocus = remember { FocusRequester() }
+    // One Down target per tab, owned by that tab's own grid. The 1.1.6 fix attached a single
+    // requester to the pager, which resolves to the first composed page's grid — the wrong tab
+    // while the pager still holds its neighbour after a tab switch, so Down from the bar parked
+    // focus on an off-screen page and the Videos/Playlists grids never received it.
+    val tabContentFocus = remember { mutableMapOf<ChannelTabKind, FocusRequester>() }
+
+    fun contentFocusFor(kind: ChannelTabKind) = tabContentFocus.getOrPut(kind) { FocusRequester() }
+
     val headerFoldSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     if (dpad) {
         LaunchedEffect(contentHasFocus, collapsingHeaderHeightPx) {
@@ -282,7 +285,6 @@ internal fun ChannelContent(
                         if (dpad) {
                             Modifier
                                 .padding(top = visibleHeaderHeightDp)
-                                .focusRequester(contentFocus)
                                 .onFocusChanged { contentHasFocus = it.hasFocus }
                         } else {
                             Modifier
@@ -337,6 +339,7 @@ internal fun ChannelContent(
                         topInset = contentTopInset,
                         isGridView = isGridView,
                         columnPreference = columnPreference,
+                        contentFocus = contentFocusFor(tab.kind),
                         onVideoClick = onVideoClick,
                         onRetry = { onSearchQueryChange(uiState.searchQuery) },
                     )
@@ -417,6 +420,7 @@ internal fun ChannelContent(
                         listState = listStateFor(tab.kind),
                         contentPadding = listPadding,
                         topInset = contentTopInset,
+                        contentFocus = contentFocusFor(tab.kind),
                         onVideoClick = onVideoClick,
                         onShortClick = onShortClick,
                         onPlaylistClick = onPlaylistClick,
@@ -476,7 +480,7 @@ internal fun ChannelContent(
                         onFilterSelected = { group, option -> onFilterSelected(settledTab.kind, group, option) },
                         onSearchToggle = onSearchToggle,
                         onSearchQueryChange = onSearchQueryChange,
-                        contentFocus = contentFocus,
+                        contentFocus = contentFocusFor(settledTab.kind),
                     )
                 }
             }

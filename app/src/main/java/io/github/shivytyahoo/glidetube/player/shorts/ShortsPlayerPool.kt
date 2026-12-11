@@ -410,7 +410,7 @@ class ShortsPlayerPool private constructor() {
                 repeatMode = Player.REPEAT_MODE_ONE
                 playWhenReady = false
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                addAnalyticsListener(PlaybackAnalyticsLogger(TAG) { _currentVideoId.value })
+                addAnalyticsListener(PlaybackAnalyticsLogger(TAG, videoIdProvider = { _currentVideoId.value }))
                 addListener(
                     object : Player.Listener {
                         override fun onRenderedFirstFrame() {
