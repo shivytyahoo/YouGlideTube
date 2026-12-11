@@ -25,9 +25,11 @@ class WatchMetadataContinuationTest {
         {"continuationItemRenderer":{"continuationEndpoint":{"continuationCommand":{"token":"$token"}}}}
         """.trimIndent()
 
+    // The real /next answer nests the list twice: secondaryResults.secondaryResults.results
+    // (see app/src/test/resources/watch_next_related_lockups.json).
     private fun watchResponse(items: String) =
         """
-        {"contents":{"twoColumnWatchNextResults":{"secondaryResults":{"results":[$items]}}}}
+        {"contents":{"twoColumnWatchNextResults":{"secondaryResults":{"secondaryResults":{"results":[$items]}}}}}
         """.trimIndent()
 
     @Test

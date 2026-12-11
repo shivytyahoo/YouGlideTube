@@ -59,15 +59,17 @@ class SustainedBandwidthTest {
     @Test
     fun `a TV tracker needs five samples before the median is trusted`() {
         val tvTracker = SustainedBandwidth(minSamples = 5)
+        // One second at 2 Mbps is 250,000 bytes; the tracker turns bytes + time back into bps.
+        val twoMbpsBytes = 2_000_000L / 8L
 
-        tvTracker.recordSample(2_000_000L / 8L * 1_000L, 1_000L)
-        tvTracker.recordSample(2_000_000L / 8L * 1_000L, 1_000L)
-        tvTracker.recordSample(2_000_000L / 8L * 1_000L, 1_000L)
-        tvTracker.recordSample(2_000_000L / 8L * 1_000L, 1_000L)
+        tvTracker.recordSample(twoMbpsBytes, 1_000L)
+        tvTracker.recordSample(twoMbpsBytes, 1_000L)
+        tvTracker.recordSample(twoMbpsBytes, 1_000L)
+        tvTracker.recordSample(twoMbpsBytes, 1_000L)
         assertThat(tvTracker.sampleCount).isEqualTo(4)
         assertThat(tvTracker.sustainedBps).isNull()
 
-        tvTracker.recordSample(2_000_000L / 8L * 1_000L, 1_000L)
+        tvTracker.recordSample(twoMbpsBytes, 1_000L)
         assertThat(tvTracker.sampleCount).isEqualTo(5)
         assertThat(tvTracker.sustainedBps).isEqualTo(2_000_000L)
     }

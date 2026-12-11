@@ -9,6 +9,7 @@ package io.github.shivytyahoo.glidetube.ui.tv
 import android.app.Application
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,6 +35,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -107,6 +109,14 @@ class ChannelTvDpadFocusTest {
 
         focusManager = LocalFocusManager.current
 
+        // Focus enters the screen the way a remote does: on the header above the tab row, and
+        // Down hands it to the row, whose onEnter picks the selected tab.
+        val entryFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            withFrameNanos {}
+            entryFocus.requestFocus()
+        }
+
         var collapsingHeaderHeightPx by remember { mutableFloatStateOf(0f) }
         var stickySectionHeightPx by remember { mutableFloatStateOf(0f) }
         var headerOffsetPx by remember { mutableFloatStateOf(0f) }
@@ -178,6 +188,8 @@ class ChannelTvDpadFocusTest {
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .focusRequester(entryFocus)
+                            .focusable()
                             .onSizeChanged { collapsingHeaderHeightPx = it.height.toFloat() },
                 ) {
                     Text("Channel", modifier = Modifier.padding(16.dp))
@@ -245,13 +257,18 @@ class ChannelTvDpadFocusTest {
         targetTab: String,
         afterClick: () -> Unit = { rule.waitForIdle() },
     ) {
-        rule.onNodeWithText("Home").requestFocus()
+        // Entry focus lands on the header on composition; Down enters the tab row, whose onEnter
+        // hands focus to the selected tab.
+        rule.onNodeWithText("Channel").assertIsFocused()
+        moveFocus(FocusDirection.Down)
         rule.onNodeWithText("Home").assertIsFocused()
         val steps = tabs.indexOf(targetTab)
         repeat(steps) { moveFocus(FocusDirection.Right) }
         rule.onNodeWithText(targetTab).assertIsFocused()
         rule.onNodeWithText(targetTab).performClick()
         afterClick()
+        // The click only selects the tab — focus stays on it, so Down reaches the sort chip.
+        moveFocus(FocusDirection.Down)
         rule.onNodeWithText("Latest").assertIsFocused()
     }
 
