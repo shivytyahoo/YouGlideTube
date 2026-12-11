@@ -17,9 +17,9 @@ data class TvDimens(
     val feedCardMinWidth: Dp = 196.dp,
     val feedMaxColumns: Int = 4,
     val sidePanelWidth: Dp = 400.dp,
-    /** Cards across one home shelf, and the gutter between them. */
-    val shelfCardsPerRow: Int = 4,
-    val shelfCardSpacing: Dp = 20.dp,
+    /** Cards across one home shelf, and the gutter between them. Three large cards, like YouTube TV's shelves. */
+    val shelfCardsPerRow: Int = 3,
+    val shelfCardSpacing: Dp = 24.dp,
 )
 
 val LocalTvDimens = staticCompositionLocalOf { TvDimens() }

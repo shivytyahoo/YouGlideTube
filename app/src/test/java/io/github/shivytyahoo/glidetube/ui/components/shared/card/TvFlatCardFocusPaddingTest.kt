@@ -24,4 +24,17 @@ class TvFlatCardFocusPaddingTest {
         assertThat(padding.calculateTopPadding().value).isWithin(0.01f).of(13.4f)
         assertThat(padding.calculateBottomPadding().value).isWithin(0.01f).of(13.4f)
     }
+
+    @Test
+    fun `the bigger shelf card keeps its full title on focus`() {
+        // A 256 dp card: a 16:9 thumbnail (144 dp), an 8 dp gap, a two-line titleLarge title
+        // (2 x 24 dp), a channel line and a metadata line in bodyMedium (2 x 20 dp) — a 240 dp
+        // card, so 12.8 dp across and 12 dp top and bottom at the 1.10x TV focus scale.
+        val padding = tvFlatCardFocusPadding(cardWidth = 256.dp, titleLineHeight = 24.dp, bodyLineHeight = 20.dp)
+
+        assertThat(padding.calculateLeftPadding(LayoutDirection.Ltr).value).isWithin(0.01f).of(12.8f)
+        assertThat(padding.calculateRightPadding(LayoutDirection.Ltr).value).isWithin(0.01f).of(12.8f)
+        assertThat(padding.calculateTopPadding().value).isWithin(0.01f).of(12f)
+        assertThat(padding.calculateBottomPadding().value).isWithin(0.01f).of(12f)
+    }
 }

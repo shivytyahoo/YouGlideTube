@@ -29,3 +29,7 @@ DATE: 2026-12-01
 • 🤖 The AI Filter now hides community posts sharing an AI-made video too — text, image and poll posts keep showing, since they carry no AI signal
 • 📺 TV card titles stay whole on focus now: a highlighted card no longer cuts the title off at the shelf's edge — the shelf holds room for the focus lift on all four sides
 • 🔒 A manually picked quality stays locked now: pick 1080p or 4K and the player keeps playing at it through a speed dip instead of dropping on its own — only Auto still steps the resolution down or up
+• 📺 TV home cards are big now, like YouTube TV: fewer, larger cards per row with bigger titles, so a shelf reads like a TV shelf instead of a small grid
+• ↔️ TV home rows scroll both ways now: Right moves through the cards inside a row and Down moves to the next row, exactly like YouTube TV shelves
+• 🔋 Battery saving is gone from TV: the TV app is already light, so it always runs the full experience — no battery-saver switch in TV settings; mobile keeps battery saving as before
+• 🎛️ TV player controls redesigned like YouTube TV: big round play/pause on the left, actions on the right, seek bar with the time on the same row, channel and Subscribe up top

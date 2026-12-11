@@ -299,7 +299,7 @@ private fun TvFlatVideoCard(
             )
             Text(
                 text = state.title,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -307,7 +307,7 @@ private fun TvFlatVideoCard(
             if (showChannel) {
                 Text(
                     text = state.channelName,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -322,7 +322,7 @@ private fun TvFlatVideoCard(
                         channelName = state.channelName,
                         includeChannel = false,
                     ),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color =
                     if (video.isUpcoming) {
                         MaterialTheme.colorScheme.primary

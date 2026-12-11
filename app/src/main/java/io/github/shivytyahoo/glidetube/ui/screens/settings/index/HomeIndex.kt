@@ -48,6 +48,8 @@ internal object HomeIndex {
             section = R.string.settings_glide_engine_header,
             destination = home,
         )
+
+    // TV never trims effects on battery saver, so the switch does not exist there.
     val batterySaver =
         SettingEntry(
             key = "home.battery_saver",
@@ -56,6 +58,7 @@ internal object HomeIndex {
             keywords = R.string.settings_keywords_battery_saver,
             section = R.string.settings_battery_saver_title,
             destination = home,
+            availability = SettingAvailability.NotOnTv,
         )
     val checkForUpdates =
         SettingEntry(

@@ -42,6 +42,8 @@ internal fun HomeChipContent(
     onRetryLoadMore: () -> Unit = {},
     onEnrichVideo: (Video) -> Unit,
     modifier: Modifier = Modifier,
+    /** TV only: a shelf's furthest truly visible video; the chip feed pages off it. */
+    onTvShelfViewportChanged: (Int) -> Unit = {},
 ) {
     when (val feed = state.feed) {
         null, ChipFeed.Loading -> {
@@ -79,6 +81,7 @@ internal fun HomeChipContent(
                 onRefresh = onRefresh,
                 onRetryLoadMore = onRetryLoadMore,
                 modifier = modifier,
+                onTvShelfViewportChanged = onTvShelfViewportChanged,
             )
         }
 

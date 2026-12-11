@@ -4,14 +4,22 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,10 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
@@ -47,8 +57,11 @@ import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.player.subtitle.SubtitleChoice
+import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
+import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.HdrBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.SaveVideoSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.VideoPlayerSurface
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
@@ -80,6 +93,9 @@ private const val MEDIA_KEY_SEEK_MS = 10_000L
 
 /** Room between the HDR badge and the top-left title, so the two never overlap. */
 private val TvTitleBadgeClearance = 40.dp
+private val AvatarSize = 28.dp
+private val ChannelNameMaxWidth = 240.dp
+private val ChannelButtonPadding = PaddingValues(start = 6.dp, end = 16.dp)
 
 /**
  * Full-screen TV player: the phone player's surface, captions, seek bar, transport, skip button,
@@ -120,6 +136,7 @@ fun TvPlayerScreen(
     val rootFocusRequester = remember { FocusRequester() }
     val seekBarFocusRequester = remember { FocusRequester() }
     val playPauseFocusRequester = remember { FocusRequester() }
+    val channelFocusRequester = remember { FocusRequester() }
     val upNextFocusRequester = remember { FocusRequester() }
     val countdownFocusRequester = remember { FocusRequester() }
     var seekBarFocused by remember { mutableStateOf(false) }
@@ -431,8 +448,9 @@ fun TvPlayerScreen(
         )
 
         // The title moves out of the bottom controls to the top-left, over the top scrim, below
-        // the HDR badge so the two never overlap. Non-clickable, and shown only with the
-        // controls, so a clean frame stays clean when they hide.
+        // the HDR badge so the two never overlap. The channel and subscribe buttons sit under it,
+        // as on the official TV player. Non-clickable text, and shown only with the controls, so
+        // a clean frame stays clean when they hide.
         if (overlayState.mode == TvOverlayMode.TRANSPORT || overlayState.mode == TvOverlayMode.SEEK) {
             Column(
                 modifier =
@@ -469,13 +487,32 @@ fun TvPlayerScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (video.channelId.isNotBlank()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        TvPlayerChannelButton(
+                            video = video,
+                            onClick = { onOpenChannel(video.channelId) },
+                            focusRequester = channelFocusRequester,
+                        )
+                        TvPlayerTextButton(
+                            text =
+                                stringResource(
+                                    if (uiState.isSubscribed) R.string.subscribed else R.string.subscribe,
+                                ),
+                            onClick = { viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl) },
+                        )
+                    }
+                }
             }
         }
 
         TvPlayerControls(
             visible = overlayState.mode == TvOverlayMode.TRANSPORT || overlayState.mode == TvOverlayMode.SEEK,
             seekOnly = overlayState.mode == TvOverlayMode.SEEK,
-            video = video,
             isPlaying = playerState.isPlaying,
             isBuffering = playerState.isBuffering,
             isLive = playerState.isLive,
@@ -525,11 +562,11 @@ fun TvPlayerScreen(
                     isDisliked = uiState.likeState == "DISLIKED",
                     onResize = screenState::cycleResizeModeTv,
                     resizeMode = screenState.resizeMode,
-                    onSubscribe = { viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl) },
-                    isSubscribed = uiState.isSubscribed,
                 ),
             seekBarFocusRequester = seekBarFocusRequester,
             playPauseFocusRequester = playPauseFocusRequester,
+            channelFocusRequester = channelFocusRequester,
+            channelLinked = video.channelId.isNotBlank(),
             onSeekBarFocusChanged = { seekBarFocused = it },
             upNextShown = upNextShown,
             upNext = {
@@ -542,7 +579,6 @@ fun TvPlayerScreen(
                     onLoadMoreRelated = viewModel::loadMoreRelatedTv,
                 )
             },
-            onChannelClick = { onOpenChannel(video.channelId) },
             likeCountText = likeCountText,
         )
 
@@ -607,6 +643,70 @@ fun TvPlayerScreen(
                     Text(stringResource(R.string.dismiss))
                 }
             },
+        )
+    }
+}
+
+/** A labelled tonal button in the top title block, such as Subscribe. */
+@Composable
+private fun TvPlayerTextButton(
+    text: String,
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    FilledTonalButton(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        modifier = Modifier.focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
+    ) {
+        icon?.let {
+            Icon(
+                imageVector = it,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp).padding(end = 8.dp),
+            )
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TvPlayerChannelButton(
+    video: Video,
+    onClick: () -> Unit,
+    focusRequester: FocusRequester,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    FilledTonalButton(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        contentPadding = ChannelButtonPadding,
+        modifier =
+            Modifier
+                .focusRequester(focusRequester)
+                .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
+    ) {
+        ChannelAvatarImage(
+            url = video.channelThumbnailUrl,
+            contentDescription = null,
+            modifier =
+                Modifier
+                    .size(AvatarSize)
+                    .clip(CircleShape),
+        )
+        Text(
+            text = video.channelName,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 8.dp).widthIn(max = ChannelNameMaxWidth),
         )
     }
 }

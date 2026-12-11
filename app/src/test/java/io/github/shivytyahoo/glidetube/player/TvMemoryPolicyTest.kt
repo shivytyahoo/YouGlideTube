@@ -76,11 +76,15 @@ class TvMemoryPolicyTest {
     }
 
     @Test
-    fun `haze is off on a low-RAM TV or under battery saver`() {
-        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = false, isLowRamTv = false)).isTrue()
-        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = false, isLowRamTv = true)).isFalse()
-        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = true, isLowRamTv = false)).isFalse()
-        assertThat(TvMemoryPolicy.hazeEnabled(batterySaver = true, isLowRamTv = true)).isFalse()
+    fun `haze is on unless the TV is low-RAM, whatever battery saver says`() {
+        assertThat(TvMemoryPolicy.hazeEnabled(isLowRamTv = false)).isTrue()
+        assertThat(TvMemoryPolicy.hazeEnabled(isLowRamTv = true)).isFalse()
+    }
+
+    @Test
+    fun `battery saver applies on mobile only, never on TV`() {
+        assertThat(TvMemoryPolicy.batterySaverApplies(isTv = false)).isTrue()
+        assertThat(TvMemoryPolicy.batterySaverApplies(isTv = true)).isFalse()
     }
 
     @Test

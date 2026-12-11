@@ -7,62 +7,56 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.SponsorBlockSegment
-import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
-import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
-import io.github.shivytyahoo.glidetube.ui.components.shared.MediaPlaybackControls
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSeekBar
-import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.ScrimEdge
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.playerEdgeScrim
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContentSecondary
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimEdgeGradient
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvIconButton
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvIconButtonColors
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import io.github.shivytyahoo.glidetube.utils.formatDuration
 import org.schabi.newpipe.extractor.stream.StreamSegment
 
-private val AvatarSize = 28.dp
-private val ChannelNameMaxWidth = 240.dp
-private val ChannelButtonPadding = PaddingValues(start = 6.dp, end = 16.dp)
-private val TransportWidth = 320.dp
+private val TransportSpacing = 12.dp
+private val TransportPlaySize = 72.dp
+private val TransportPlayIconSize = 40.dp
+private val SeekTimeSpacing = 12.dp
 private val ScrimLeadIn = 48.dp
 private val UpNextLeadIn = 48.dp
 private val SeekLeadIn = 64.dp
@@ -83,20 +77,19 @@ internal class TvPlayerUtilityActions(
     val onResize: () -> Unit = {},
     /** The phone player's mode, plus the TV-only stretch mode: 0 fit, 1 zoom to fill, 2 two-x, 3 stretch. */
     val resizeMode: Int = 0,
-    val onSubscribe: () -> Unit = {},
-    val isSubscribed: Boolean = false,
 )
 
 /**
- * TV's player controls, built from the phone player's parts: its edge scrim behind everything, the
- * title block, the current chapter and the phone's seek bar, then the music player's M3E transport and
- * a connected group of tonal buttons for the panels.
+ * TV's player controls, laid out like the official TV player's bottom bar: the seek bar spans the
+ * width with the elapsed and total time at its ends, the transport sits at the bottom-left with a
+ * large round play/pause, and the actions sit at the bottom-right as separate round buttons. The
+ * title, channel and subscribe live in the top-left overlay; the focused button's name is one line
+ * under the bar. No animation runs while the bar is visible beyond the shared focus lift.
  */
 @Composable
 internal fun BoxScope.TvPlayerControls(
     visible: Boolean,
     seekOnly: Boolean,
-    video: Video,
     isPlaying: Boolean,
     isBuffering: Boolean,
     isLive: Boolean,
@@ -113,17 +106,24 @@ internal fun BoxScope.TvPlayerControls(
     utilityActions: TvPlayerUtilityActions,
     seekBarFocusRequester: FocusRequester,
     playPauseFocusRequester: FocusRequester,
+    channelFocusRequester: FocusRequester,
+    channelLinked: Boolean,
     onSeekBarFocusChanged: (Boolean) -> Unit,
     upNextShown: Boolean,
     upNext: @Composable () -> Unit,
-    onChannelClick: () -> Unit,
     /** The Like button's count, as the phone's like pill shows it; null hides the count. */
     likeCountText: String? = null,
 ) {
     val dimens = LocalTvDimens.current
-    val channelFocusRequester = remember { FocusRequester() }
-    val channelLinked = video.channelId.isNotBlank()
     val motion = MaterialTheme.motionScheme
+    var focusedLabel by remember { mutableStateOf<String?>(null) }
+    val reportFocus: (String, Boolean) -> Unit = { label, focused ->
+        focusedLabel = nextFocusedUtilityLabel(focusedLabel, label, focused)
+    }
+    // Labels are read here, in composition: the focus callbacks run outside it.
+    val previousLabel = stringResource(R.string.previous)
+    val playPauseLabel = stringResource(if (isPlaying) R.string.pause else R.string.play)
+    val nextLabel = stringResource(R.string.next)
     AnimatedVisibility(
         visible = visible,
         modifier = Modifier.align(Alignment.BottomCenter),
@@ -152,9 +152,6 @@ internal fun BoxScope.TvPlayerControls(
                     ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // The title lives in the top-left overlay now; the controls below the scrubber are
-            // three groups: channel, description and subscribe on the left, transport in the
-            // centre, and the actions on the right.
             val displayedPositionMs = { scrubTargetMs ?: positionMs() }
             val chapterTitle by remember(chapters) {
                 derivedStateOf {
@@ -172,26 +169,47 @@ internal fun BoxScope.TvPlayerControls(
                 )
             }
             if (!isLive) {
-                MediaSeekBar(
-                    value = {
-                        val duration = durationMs()
-                        if (duration > 0) (displayedPositionMs().toFloat() / duration).coerceIn(0f, 1f) else 0f
-                    },
-                    onValueChange = {},
-                    chapters = chapters,
-                    sponsorSegments = sponsorSegments,
-                    sponsorColors = sponsorColors,
-                    duration = durationMs(),
-                    bufferedValue = bufferedFraction,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .focusRequester(seekBarFocusRequester)
-                            .onFocusChanged { onSeekBarFocusChanged(it.isFocused) }
-                            // Up from the seek bar goes to the channel button above it.
-                            .focusProperties { if (channelLinked && !upNextShown) up = channelFocusRequester },
-                )
-                TvPlayerTimes(positionMs = displayedPositionMs, durationMs = durationMs, scrubbing = scrubTargetMs != null)
+                // Whole seconds only, so the bar recomposes at most once a second; the scrub
+                // target is a key because the displayed position lambda closes over it.
+                val positionSeconds by remember(scrubTargetMs) {
+                    derivedStateOf { ((scrubTargetMs ?: positionMs()) / 1_000L).toInt() }
+                }
+                val durationSeconds by remember { derivedStateOf { (durationMs() / 1_000L).toInt() } }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formatDuration(positionSeconds.coerceAtLeast(0)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (scrubTargetMs != null) MaterialTheme.colorScheme.primary else PlayerScrimContent,
+                    )
+                    MediaSeekBar(
+                        value = {
+                            val duration = durationMs()
+                            if (duration > 0) (displayedPositionMs().toFloat() / duration).coerceIn(0f, 1f) else 0f
+                        },
+                        onValueChange = {},
+                        chapters = chapters,
+                        sponsorSegments = sponsorSegments,
+                        sponsorColors = sponsorColors,
+                        duration = durationMs(),
+                        bufferedValue = bufferedFraction,
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .padding(horizontal = SeekTimeSpacing)
+                                .focusRequester(seekBarFocusRequester)
+                                .onFocusChanged { onSeekBarFocusChanged(it.isFocused) }
+                                // Up from the seek bar goes to the channel button above it.
+                                .focusProperties { if (channelLinked && !upNextShown) up = channelFocusRequester },
+                    )
+                    Text(
+                        text = formatDuration(durationSeconds.coerceAtLeast(0)),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PlayerScrimContentSecondary,
+                    )
+                }
             }
             AnimatedVisibility(
                 visible = !seekOnly,
@@ -204,50 +222,59 @@ internal fun BoxScope.TvPlayerControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(TransportSpacing),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (channelLinked) {
-                                TvPlayerChannelButton(video = video, onClick = onChannelClick, focusRequester = channelFocusRequester)
-                                TvPlayerTextButton(
-                                    text = stringResource(R.string.description),
-                                    icon = Icons.Outlined.Info,
-                                    onClick = utilityActions.onInfo,
-                                )
-                                TvPlayerTextButton(
-                                    text =
-                                        stringResource(
-                                            if (utilityActions.isSubscribed) R.string.subscribed else R.string.subscribe,
-                                        ),
-                                    onClick = utilityActions.onSubscribe,
-                                )
-                            } else {
-                                TvPlayerTextButton(
-                                    text = stringResource(R.string.description),
-                                    icon = Icons.Outlined.Info,
-                                    onClick = utilityActions.onInfo,
-                                )
-                            }
+                            TvIconButton(
+                                icon = Icons.Rounded.SkipPrevious,
+                                contentDescription = previousLabel,
+                                onClick = playActions.onPrevious,
+                                onFocusChanged = { focused -> reportFocus(previousLabel, focused) },
+                            )
+                            TvIconButton(
+                                icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = playPauseLabel,
+                                onClick = playActions.onPlayPause,
+                                focusRequester = playPauseFocusRequester,
+                                colors =
+                                    TvIconButtonColors(
+                                        container = MaterialTheme.colorScheme.primary,
+                                        content = MaterialTheme.colorScheme.onPrimary,
+                                        activeContainer = MaterialTheme.colorScheme.primary,
+                                        activeContent = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                                buttonSize = TransportPlaySize,
+                                iconSize = TransportPlayIconSize,
+                                onFocusChanged = { focused -> reportFocus(playPauseLabel, focused) },
+                                loading = isBuffering,
+                            )
+                            TvIconButton(
+                                icon = Icons.Rounded.SkipNext,
+                                contentDescription = nextLabel,
+                                onClick = playActions.onNext,
+                                onFocusChanged = { focused -> reportFocus(nextLabel, focused) },
+                            )
                         }
-                        MediaPlaybackControls(
-                            isPlaying = isPlaying,
-                            isBuffering = isBuffering,
-                            onPreviousClick = playActions.onPrevious,
-                            onPlayPauseToggle = playActions.onPlayPause,
-                            onNextClick = playActions.onNext,
-                            playPauseFocusRequester = playPauseFocusRequester,
-                            modifier = Modifier.width(TransportWidth),
-                        )
+                        Spacer(modifier = Modifier.weight(1f))
                         TvPlayerUtilities(
                             isLive = isLive,
                             subtitlesAvailable = subtitlesAvailable,
                             subtitlesOn = subtitlesOn,
                             actions = utilityActions,
                             likeCountText = likeCountText,
-                            modifier = Modifier.weight(1f),
+                            onFocusChanged = reportFocus,
                         )
                     }
+                    Text(
+                        text = focusedLabel.orEmpty(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PlayerScrimContent,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        minLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     // The row opens on Down from the controls, so it is composed only once someone asks for it.
                     if (upNextShown) {
                         upNext()
@@ -261,92 +288,5 @@ internal fun BoxScope.TvPlayerControls(
                 }
             }
         }
-    }
-}
-
-/** A labelled tonal button in the left control group, such as Description or Subscribe. */
-@Composable
-private fun TvPlayerTextButton(
-    text: String,
-    onClick: () -> Unit,
-    icon: ImageVector? = null,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    FilledTonalButton(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
-    ) {
-        icon?.let {
-            Icon(
-                imageVector = it,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp).padding(end = 8.dp),
-            )
-        }
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun TvPlayerChannelButton(
-    video: Video,
-    onClick: () -> Unit,
-    focusRequester: FocusRequester,
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    FilledTonalButton(
-        onClick = onClick,
-        interactionSource = interactionSource,
-        contentPadding = ChannelButtonPadding,
-        modifier =
-            Modifier
-                .focusRequester(focusRequester)
-                .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
-    ) {
-        ChannelAvatarImage(
-            url = video.channelThumbnailUrl,
-            contentDescription = null,
-            modifier =
-                Modifier
-                    .size(AvatarSize)
-                    .clip(CircleShape),
-        )
-        Text(
-            text = video.channelName,
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp).widthIn(max = ChannelNameMaxWidth),
-        )
-    }
-}
-
-/** Elapsed and total time, recomposed once a second at most. */
-@Composable
-private fun TvPlayerTimes(
-    positionMs: () -> Long,
-    durationMs: () -> Long,
-    scrubbing: Boolean,
-) {
-    val positionSeconds by remember { derivedStateOf { (positionMs() / 1_000L).toInt() } }
-    val durationSeconds by remember { derivedStateOf { (durationMs() / 1_000L).toInt() } }
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(
-            text = formatDuration(positionSeconds.coerceAtLeast(0)),
-            style = MaterialTheme.typography.labelLarge,
-            color = if (scrubbing) MaterialTheme.colorScheme.primary else PlayerScrimContent,
-        )
-        Text(
-            text = formatDuration(durationSeconds.coerceAtLeast(0)),
-            style = MaterialTheme.typography.labelLarge,
-            color = PlayerScrimContentSecondary,
-        )
     }
 }

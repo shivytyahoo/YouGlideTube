@@ -74,15 +74,14 @@ fun GlideTvApp(
     val navController = rememberNavController()
     val preferences = remember { PlayerPreferences(context) }
     val animatedBackground by preferences.animatedBackground.collectAsStateWithLifecycle(initialValue = "none")
-    val batterySaver by preferences.batterySaverEnabled.collectAsStateWithLifecycle(initialValue = false)
     // The glass blur's source: the frozen background layers only, never the scrolling
     // feed — the blur then renders once over static content instead of re-blurring
-    // every scroll frame on weak TV chips. Battery saver: no blur at all, as on mobile.
+    // every scroll frame on weak TV chips.
     // A low-RAM TV gets no blur either: the per-frame full-screen blur costs frames
     // the feed needs, and the surfaces underneath are opaque already.
     val backgroundHaze = rememberHazeState()
     val isLowRamTv = remember(context) { TvMemoryPolicy.isWeakTv(context) }
-    val hazeEnabled = TvMemoryPolicy.hazeEnabled(batterySaver, isLowRamTv)
+    val hazeEnabled = TvMemoryPolicy.hazeEnabled(isLowRamTv)
     val hazeState: HazeState? = if (hazeEnabled) backgroundHaze else null
     var needsOnboarding by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
@@ -194,7 +193,9 @@ fun GlideTvApp(
             LocalMediaNavigator provides mediaNavigator,
             LocalFlowSheetPresenter provides TvSheetPresenter,
             LocalMusicMenus provides musicMenus,
-            LocalBatterySaver provides batterySaver,
+            // Battery saver is a mobile setting: TV never trims effects on it, so the
+            // subtree always sees it off, even when the stored preference is still on.
+            LocalBatterySaver provides false,
         ) {
             ProvideMusicPlaybackState(surfacesVisible = !musicExpanded && activeVideo == null) {
                 Surface(

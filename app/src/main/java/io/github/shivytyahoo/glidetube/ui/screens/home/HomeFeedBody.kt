@@ -38,6 +38,7 @@ import io.github.shivytyahoo.glidetube.ui.components.FeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedGridSkeleton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.ChipFeed
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipContent
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipsState
@@ -84,6 +85,10 @@ internal fun HomeFeedEffects(
 ) {
     val gridState = gridStates.feed
     val currentChips by rememberUpdatedState(chips)
+    // TV shelves report their own truly visible cards (see TvHomeShelfGrid): the grid-level
+    // flow below reads video ids off grid items, and a shelf's key is not one, so on TV it
+    // would only ever report -1 and overwrite the shelves' real position.
+    val isDpad = LocalDpadNavigation.current
 
     LifecycleStartEffect(viewModel, homeFeedEnabled) {
         if (homeFeedEnabled) {
@@ -104,6 +109,9 @@ internal fun HomeFeedEffects(
     // same index, so an index-only flow can never re-arm a prefetch that came back empty. Each
     // further scroll attempt toggles isScrollInProgress and gives the feed another chance.
     LaunchedEffect(gridState, videoIndexById) {
+        // TV shelves report their own truly visible cards; the grid items here are shelves,
+        // not videos, so this flow would only ever report -1 and overwrite their position.
+        if (isDpad) return@LaunchedEffect
         snapshotFlow {
             var lastVisibleVideoIndex = -1
             gridState.layoutInfo.visibleItemsInfo.forEach { item ->
@@ -134,6 +142,7 @@ internal fun HomeFeedEffects(
             }
         }
     LaunchedEffect(chipGridState, chipVideoIndexById) {
+        if (isDpad) return@LaunchedEffect
         val state = chipGridState ?: return@LaunchedEffect
         snapshotFlow {
             var lastVisibleVideoIndex = -1
@@ -203,6 +212,7 @@ internal fun HomeFeedBody(
                 onRefresh = viewModel::refreshSelectedChip,
                 onRetryLoadMore = viewModel::retryChipLoadMore,
                 onEnrichVideo = viewModel::enrichChipVideo,
+                onTvShelfViewportChanged = viewModel::onChipViewportChanged,
             )
         }
 
@@ -261,6 +271,7 @@ internal fun HomeFeedBody(
                 showShorts = showShorts,
                 showGreeting = uiState.isGuest,
                 onInterestClick = { query -> onOpenSearch?.invoke(query) },
+                onTvShelfViewportChanged = viewModel::onHomeViewportChanged,
             )
         }
     }

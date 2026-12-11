@@ -60,6 +60,12 @@ class SettingsIndexTest {
     }
 
     @Test
+    fun `battery saver is a phone-only setting`() {
+        assertFalse(DestinationIndex.isReachable(HomeIndex.batterySaver, tv = true))
+        assertTrue(DestinationIndex.isReachable(HomeIndex.batterySaver, tv = false))
+    }
+
+    @Test
     fun `a tv reaches no option on a page it leaves out`() {
         val onTv = all.filter { DestinationIndex.isReachable(it, tv = true) }
         val hidden =

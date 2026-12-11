@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -22,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -29,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -55,6 +58,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 import io.github.shivytyahoo.glidetube.ui.tv.focus.ProvideTvRowPivot
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 
 private const val FEED_FOOTER_MIN_VIDEOS = 100
 
@@ -84,6 +89,11 @@ internal fun HomeFeedGrid(
     /** The main feed only: chip feeds pass a bare state and no greeting. */
     showGreeting: Boolean = false,
     onInterestClick: (String) -> Unit = {},
+    /**
+     * TV only: a shelf's furthest truly visible video, so the viewport prefetch and the TV
+     * feed trim run off what the remote has actually reached instead of a shelf's last video.
+     */
+    onTvShelfViewportChanged: (Int) -> Unit = {},
 ) {
     val videos = uiState.videos
     val channelMemoryReason = stringResource(R.string.home_reason_channel_memory)
@@ -113,9 +123,11 @@ internal fun HomeFeedGrid(
             )
         }
     // TV renders the same rows as horizontal shelves instead of the phone's vertical grid, so
-    // the remote moves along a shelf and down between shelves. The grid state is shared, and a
-    // shelf's key is its last video's id, so the viewport prefetch and the reselect scroll-to-top
-    // that read video ids off grid items keep working unchanged.
+    // the remote moves along a shelf and down between shelves. Each shelf is one row of the
+    // whole run, and it reports its own truly visible cards for the viewport prefetch: a
+    // shelf's key is not a video id, so the grid-level prefetch that reads video ids off grid
+    // items ignores it, and the reselect scroll-to-top that reads video ids keeps working
+    // unchanged on the phone grid.
     if (LocalDpadNavigation.current) {
         TvHomeShelfGrid(
             uiState = uiState,
@@ -135,6 +147,7 @@ internal fun HomeFeedGrid(
             footerMinVideos = footerMinVideos,
             channelMemoryReason = channelMemoryReason,
             onInterestClick = onInterestClick,
+            onShelfViewportChanged = onTvShelfViewportChanged,
             modifier = modifier,
         )
         return
@@ -364,14 +377,20 @@ internal sealed interface TvHomeShelfItem {
     val key: String
 
     /**
-     * A horizontal row of cards. Its key is its last video's id, so the viewport prefetch that
-     * reads video ids off grid items still sees the furthest video on screen.
+     * A horizontal row of cards holding one whole run of videos. Its key names the shelf
+     * after its first video instead of being a video id: the grid-level viewport prefetch
+     * maps grid keys to video indices, so a key that was a video id would report the run's
+     * last video as visible the moment the shelf paints, and the feed would prefetch — and
+     * trim — as if the viewer had already reached the end of the run. The first id also
+     * keeps the key stable when a page appends videos to the run, so the row keeps its
+     * scroll position and focus instead of being rebuilt. The shelf itself reports its
+     * truly visible cards through [TvHomeShelfGrid]'s viewport callback.
      */
     data class Videos(
         val videos: List<Video>,
         val showTitle: Boolean,
     ) : TvHomeShelfItem {
-        override val key: String get() = videos.last().id
+        override val key: String get() = "tv_shelf:${videos.first().id}"
     }
 
     data class Section(
@@ -382,25 +401,24 @@ internal sealed interface TvHomeShelfItem {
 }
 
 /**
- * Groups the flat feed rows into TV shelves: consecutive video cards chunk into rows of
- * [cardsPerShelf], and every other row keeps its own shelf. Only the first video shelf carries
- * a title — the flat list has no per-chunk meaning beyond "Recommended".
+ * Groups the flat feed rows into TV shelves: each continuous run of video cards is one shelf
+ * holding the whole run, and every other row keeps its own shelf. Only the first video shelf
+ * carries a title — the flat list has no per-chunk meaning beyond "Recommended".
+ *
+ * A shelf is deliberately not cut to the viewport width: a cut shelf holds exactly the cards
+ * that fit on screen, so its row never overflows, never scrolls, and Right on its last card
+ * has nowhere to go inside the row — the remote could only move down. One row per run is
+ * what makes Right scroll along the shelf while Down moves between shelves, like YouTube TV.
  */
-internal fun tvHomeShelfItems(
-    rows: List<HomeFeedRow>,
-    cardsPerShelf: Int,
-): List<TvHomeShelfItem> {
-    val perShelf = cardsPerShelf.coerceAtLeast(1)
+internal fun tvHomeShelfItems(rows: List<HomeFeedRow>): List<TvHomeShelfItem> {
     var firstVideos = true
     return buildList {
         var run = mutableListOf<Video>()
 
         fun flush() {
             if (run.isEmpty()) return
-            run.chunked(perShelf).forEach { chunk ->
-                add(TvHomeShelfItem.Videos(chunk, showTitle = firstVideos))
-                firstVideos = false
-            }
+            add(TvHomeShelfItem.Videos(run, showTitle = firstVideos))
+            firstVideos = false
             run = mutableListOf()
         }
         rows.forEach { row ->
@@ -414,6 +432,19 @@ internal fun tvHomeShelfItems(
         flush()
     }
 }
+
+/** One shelf card's width: [cardsPerRow] cards and their gutters fill [rowWidth] exactly. */
+internal fun tvShelfCardWidth(
+    rowWidth: Dp,
+    cardsPerRow: Int,
+    cardSpacing: Dp,
+): Dp = (rowWidth - cardSpacing * (cardsPerRow - 1)) / cardsPerRow
+
+/** The furthest video actually visible in a shelf, or -1 when none of the ids is a feed video. */
+internal fun tvShelfLastVisibleIndex(
+    visibleIds: List<String>,
+    videoIndexById: Map<String, Int>,
+): Int = visibleIds.maxOfOrNull { videoIndexById[it] ?: -1 } ?: -1
 
 private val TvShelfSpacing = 24.dp
 private val TvShelfTitleSpacing = 12.dp
@@ -438,31 +469,37 @@ private fun TvHomeShelfGrid(
     footerMinVideos: Int,
     channelMemoryReason: String,
     onInterestClick: (String) -> Unit,
+    onShelfViewportChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dimens = LocalTvDimens.current
-    val items = remember(rows, dimens.shelfCardsPerRow) { tvHomeShelfItems(rows, dimens.shelfCardsPerRow) }
-    val cardWidth =
-        (feedLayout.rowWidth - dimens.shelfCardSpacing * (dimens.shelfCardsPerRow - 1)) / dimens.shelfCardsPerRow
+    val items = remember(rows) { tvHomeShelfItems(rows) }
+    val cardWidth = tvShelfCardWidth(feedLayout.rowWidth, dimens.shelfCardsPerRow, dimens.shelfCardSpacing)
     // The focused card scales around its centre while the shelf row clamps to its bounds: without
     // room inside the row the first card's title loses its first characters at the row's left edge
     // (the pivot clamps there), the last card's at the right, and the row's top and bottom cut the
     // thumbnail and the metadata line. The row's content padding holds that overhang on all four
-    // sides, sized from the card itself so it tracks the focus scale.
+    // sides, sized from the card itself so it tracks the focus scale. These line heights must
+    // stay the styles the TV card itself uses, or a focused title clips again.
     val density = LocalDensity.current
     val titleLineHeight =
         with(density) {
-            MaterialTheme.typography.titleMedium.lineHeight
+            MaterialTheme.typography.titleLarge.lineHeight
                 .toDp()
         }
     val bodyLineHeight =
         with(density) {
-            MaterialTheme.typography.bodySmall.lineHeight
+            MaterialTheme.typography.bodyMedium.lineHeight
                 .toDp()
         }
     val shelfFocusPadding = tvFlatCardFocusPadding(cardWidth, titleLineHeight, bodyLineHeight)
     val stripCardWidth = feedStripCardWidth(feedLayout.rowWidth, ContinueWatchingShelfDefaults.CardWidth)
     val videos = uiState.videos
+    // The grid-level viewport flow reads video ids off grid items, and a shelf's key is not one,
+    // so each shelf reports the furthest card it actually shows. That is the prefetch and TV
+    // trim signal on this path: reporting the shelf's last video instead would prefetch the
+    // whole feed the moment the shelf paints.
+    val videoIndexById = remember(videos) { videos.mapIndexed { index, video -> video.id to index }.toMap() }
 
     LazyVerticalGrid(
         columns = GridCells.Fixed(1),
@@ -482,16 +519,32 @@ private fun TvHomeShelfGrid(
         ) { _, item ->
             when (item) {
                 is TvHomeShelfItem.Videos -> {
+                    // One state per shelf, kept by the grid item's key: Right scrolls the row
+                    // underneath the focused card, and the state survives pages appending to
+                    // the run because the shelf's key is its first video, not its last.
+                    val rowState = remember { LazyListState() }
+                    val currentOnShelfViewportChanged by rememberUpdatedState(onShelfViewportChanged)
+                    LaunchedEffect(rowState) {
+                        snapshotFlow {
+                            tvShelfLastVisibleIndex(
+                                rowState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String },
+                                videoIndexById,
+                            )
+                        }.distinctUntilChanged()
+                            .filter { it >= 0 }
+                            .collect { currentOnShelfViewportChanged(it) }
+                    }
                     Column(verticalArrangement = Arrangement.spacedBy(TvShelfTitleSpacing)) {
                         if (item.showTitle) {
                             Text(
                                 text = stringResource(R.string.section_recommended),
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                         ProvideTvRowPivot {
                             LazyRow(
+                                state = rowState,
                                 modifier = Modifier.fillMaxWidth().dpadFocusGroup(),
                                 contentPadding = shelfFocusPadding,
                                 horizontalArrangement = Arrangement.spacedBy(dimens.shelfCardSpacing),

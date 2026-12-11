@@ -4,6 +4,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,8 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
@@ -34,6 +37,8 @@ data class TvIconButtonColors(
  * [active] marks a latched toggle (captions on, autoplay on, …).
  * [colors] overrides the theme-token defaults for surfaces with their own
  * color system (e.g. the palette-tinted music player).
+ * [buttonSize] and [iconSize] let one button stand out, such as play/pause in
+ * a transport row; both default to the standard TV icon-button size.
  */
 @Composable
 fun TvIconButton(
@@ -45,6 +50,11 @@ fun TvIconButton(
     active: Boolean = false,
     focusRequester: FocusRequester? = null,
     colors: TvIconButtonColors? = null,
+    buttonSize: Dp = 56.dp,
+    iconSize: Dp = 28.dp,
+    onFocusChanged: (Boolean) -> Unit = {},
+    /** While true the icon is replaced by a spinner, as on a buffering play/pause. */
+    loading: Boolean = false,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val resolved =
@@ -54,6 +64,12 @@ fun TvIconButton(
             activeContainer = MaterialTheme.colorScheme.primary,
             activeContent = MaterialTheme.colorScheme.onPrimary,
         )
+    val contentColor =
+        when {
+            !enabled -> resolved.content.copy(alpha = 0.38f)
+            active -> resolved.activeContent
+            else -> resolved.content
+        }
 
     Surface(
         onClick = onClick,
@@ -61,26 +77,30 @@ fun TvIconButton(
         modifier =
             modifier
                 .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
                 .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
         shape = CircleShape,
         color = if (active) resolved.activeContainer else resolved.container,
-        contentColor =
-            when {
-                !enabled -> resolved.content.copy(alpha = 0.38f)
-                active -> resolved.activeContent
-                else -> resolved.content
-            },
+        contentColor = contentColor,
         interactionSource = interactionSource,
     ) {
         Box(
-            modifier = Modifier.size(56.dp),
+            modifier = Modifier.size(buttonSize),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                modifier = Modifier.size(28.dp),
-            )
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(iconSize),
+                    color = contentColor,
+                    strokeWidth = 3.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(iconSize),
+                )
+            }
         }
     }
 }

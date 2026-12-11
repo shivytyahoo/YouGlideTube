@@ -1,27 +1,36 @@
 package io.github.shivytyahoo.glidetube.ui.screens.home
 
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
 import io.github.shivytyahoo.glidetube.data.model.Video
 import org.junit.Test
 
 class TvHomeShelfGroupingTest {
     @Test
-    fun `video runs chunk into shelves of four with the first titled`() {
-        val items = tvHomeShelfItems(rows(videos(10)), cardsPerShelf = 4)
+    fun `a video run is one shelf holding the whole run, so Right can scroll it`() {
+        val items = tvHomeShelfItems(rows(videos(10)))
 
-        assertThat(items).hasSize(3)
+        assertThat(items).hasSize(1)
         val shelves = items.filterIsInstance<TvHomeShelfItem.Videos>()
         assertThat(shelves.map { it.videos.map { video -> video.id } })
-            .containsExactly(listOf("0", "1", "2", "3"), listOf("4", "5", "6", "7"), listOf("8", "9"))
-            .inOrder()
-        assertThat(shelves.map { it.showTitle }).containsExactly(true, false, false).inOrder()
+            .containsExactly(listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"))
+        assertThat(shelves.map { it.showTitle }).containsExactly(true)
     }
 
     @Test
-    fun `a shelf key is its last video id, so the viewport prefetch still sees it`() {
-        val items = tvHomeShelfItems(rows(videos(5)), cardsPerShelf = 4)
+    fun `a shelf key is not a video id, so the grid prefetch ignores it`() {
+        val items = tvHomeShelfItems(rows(videos(5)))
 
-        assertThat(items.map { it.key }).containsExactly("3", "4").inOrder()
+        assertThat(items.map { it.key }).containsExactly("tv_shelf:0")
+        assertThat(items.map { it.key }).containsNoneOf("0", "1", "2", "3", "4")
+    }
+
+    @Test
+    fun `a shelf key names its first video, so appending a page keeps it stable`() {
+        val before = tvHomeShelfItems(rows(videos(5))).map { it.key }
+        val after = tvHomeShelfItems(rows(videos(8))).map { it.key }
+
+        assertThat(after).containsExactlyElementsIn(before)
     }
 
     @Test
@@ -31,9 +40,9 @@ class TvHomeShelfGroupingTest {
                 listOf(HomeFeedRow.ContinueWatching) +
                 rows(videos(3).map { it.copy(id = "x${it.id}") })
 
-        val items = tvHomeShelfItems(rows, cardsPerShelf = 4)
+        val items = tvHomeShelfItems(rows)
 
-        assertThat(items.map { it.key }).containsExactly("2", "continue_watching_shelf", "x2").inOrder()
+        assertThat(items.map { it.key }).containsExactly("tv_shelf:0", "continue_watching_shelf", "tv_shelf:x0").inOrder()
         assertThat(items.filterIsInstance<TvHomeShelfItem.Videos>().map { it.showTitle })
             .containsExactly(true, false)
             .inOrder()
@@ -41,7 +50,25 @@ class TvHomeShelfGroupingTest {
 
     @Test
     fun `no rows means no shelves`() {
-        assertThat(tvHomeShelfItems(emptyList(), cardsPerShelf = 4)).isEmpty()
+        assertThat(tvHomeShelfItems(emptyList())).isEmpty()
+    }
+
+    @Test
+    fun `three large cards and their gutters fill the row exactly`() {
+        val cardWidth = tvShelfCardWidth(rowWidth = 816.dp, cardsPerRow = 3, cardSpacing = 24.dp)
+
+        assertThat(cardWidth).isEqualTo(256.dp)
+        assertThat(cardWidth * 3 + 24.dp * 2).isEqualTo(816.dp)
+    }
+
+    @Test
+    fun `the shelf viewport is the furthest visible video`() {
+        val indexById = mapOf("a" to 2, "b" to 5, "c" to 9)
+
+        assertThat(tvShelfLastVisibleIndex(listOf("a", "b"), indexById)).isEqualTo(5)
+        assertThat(tvShelfLastVisibleIndex(listOf("c", "missing", "a"), indexById)).isEqualTo(9)
+        assertThat(tvShelfLastVisibleIndex(listOf("missing"), indexById)).isEqualTo(-1)
+        assertThat(tvShelfLastVisibleIndex(emptyList(), indexById)).isEqualTo(-1)
     }
 
     private fun rows(videos: List<Video>): List<HomeFeedRow> = videos.map(HomeFeedRow::VideoCard)

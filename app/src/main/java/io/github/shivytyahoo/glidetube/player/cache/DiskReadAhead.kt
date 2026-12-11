@@ -35,7 +35,8 @@ import java.io.IOException
  * stopped loading, and is cancelled the moment the player loads again, so on a slow connection the
  * writer never takes bandwidth the next seconds of video need. Whatever a cancelled pass wrote stays
  * cached and is skipped next time. No timer: the player's loading changes drive it. Battery saver
- * stops it outright, like the other speculative preloading in the app.
+ * stops it outright on mobile, like the other speculative preloading in the app; on TV it never
+ * applies, so a stored battery-saver value cannot silently switch read-ahead off there.
  */
 @UnstableApi
 internal class DiskReadAhead(
@@ -128,8 +129,9 @@ internal class DiskReadAhead(
         job =
             scope.launch(PerformanceDispatcher.networkIO) {
                 if (!preferences.diskReadAheadEnabled.first()) return@launch
-                if (preferences.batterySaverEnabled.first()) return@launch
-                val minutes = DiskReadAheadPolicy.defaultMinutes(TvMemoryPolicy.isTv(context))
+                val isTv = TvMemoryPolicy.isTv(context)
+                if (TvMemoryPolicy.batterySaverApplies(isTv) && preferences.batterySaverEnabled.first()) return@launch
+                val minutes = DiskReadAheadPolicy.defaultMinutes(isTv)
                 if (!DiskReadAheadPolicy.needsTopUp(minutes, positionMs, coveredUntilMs, durationMs)) return@launch
                 val window = DiskReadAheadPolicy.plan(minutes, positionMs, bufferedMs, durationMs) ?: return@launch
                 Log.d(TAG, "Read-ahead from ${window.first / 1000}s to ${(window.last + 1) / 1000}s")

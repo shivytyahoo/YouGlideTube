@@ -128,11 +128,15 @@ object TvMemoryPolicy {
 
     fun guestStarterSeeds(isTv: Boolean): Int = if (isTv) GUEST_TV_STARTER_SEEDS else GUEST_MOBILE_STARTER_SEEDS
 
+    /**
+     * Battery saver is a mobile setting: the TV build is already light, so the
+     * preference never trims anything on TV. Callers that read the preference
+     * directly, outside composition, check this first.
+     */
+    fun batterySaverApplies(isTv: Boolean): Boolean = !isTv
+
     /** A low-RAM TV gets no glass blur: opaque surfaces instead of a per-frame full-screen blur. */
-    fun hazeEnabled(
-        batterySaver: Boolean,
-        isLowRamTv: Boolean,
-    ): Boolean = !batterySaver && !isLowRamTv
+    fun hazeEnabled(isLowRamTv: Boolean): Boolean = !isLowRamTv
 
     fun isWeakTv(context: Context): Boolean = isTv(context) && DeviceCapabilities.isWeakDevice(context)
 
