@@ -61,7 +61,14 @@ import kotlinx.coroutines.launch
 private const val STILL_PRESS_WARM_MS = 90L
 
 /** TV focus scale: the remote's pointer needs a bolder step than the phone card's 1.05x. */
-private const val TV_FOCUS_SCALE = 1.10f
+internal const val TV_FOCUS_SCALE = 1.10f
+
+/**
+ * How far a focused TV card overhangs its layout box on one side: the card scales to
+ * [TV_FOCUS_SCALE] around its centre while its shelf row clamps to its bounds, so each side
+ * grows by half the scale growth of that side's size.
+ */
+internal fun tvFocusOverhang(size: Dp): Dp = size * (TV_FOCUS_SCALE - 1f) / 2f
 
 /** TV focus ring width, in our primary colour: thicker than the phone card's 2dp so it reads across a room. */
 private val TvFocusRingWidth = 3.dp

@@ -7,10 +7,8 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
 import io.github.shivytyahoo.glidetube.player.config.adaptiveTrackSelectorDefaults
-import io.github.shivytyahoo.glidetube.player.error.StreamDenialClassifier
 import io.github.shivytyahoo.glidetube.player.state.EnhancedPlayerState
 import io.github.shivytyahoo.glidetube.player.state.QualityOption
-import io.github.shivytyahoo.glidetube.player.stream.ClientGateTracker
 import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -324,6 +322,33 @@ class QualityManager(
     }
 
     /**
+     * The stream a manual pick resolves to: the exact rung when the ladder has it, else the
+     * tallest working rung at or below the request — never a rung above it — or the lowest
+     * working rung when nothing sits at or below it. The pin is set to the rung actually
+     * playing, so the locked height and the rendered rung never disagree.
+     */
+    private fun pickManualStream(requestedHeight: Int): VideoStream? {
+        val working = getWorkingStreams()
+        preferredStream(working.filter { qualityHeight(it) == requestedHeight })?.let { return it }
+        val below = working.filter { qualityHeight(it) < requestedHeight }
+        if (below.isNotEmpty()) {
+            val height = below.maxOf(::qualityHeight)
+            return preferredStream(below.filter { qualityHeight(it) == height })
+        }
+        val above = working.filter { qualityHeight(it) > requestedHeight }
+        if (above.isEmpty()) return null
+        val height = above.minOf(::qualityHeight)
+        return preferredStream(above.filter { qualityHeight(it) == height })
+    }
+
+    /** The best-ranked stream of [streams]: codec preference first, then the top bitrate. */
+    private fun preferredStream(streams: List<VideoStream>): VideoStream? =
+        streams.minWithOrNull(
+            compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
+                .thenByDescending { it.bitrate },
+        )
+
+    /**
      * Switch quality by height. Height 0 means auto (adaptive).
      */
     fun switchQualityByHeight(
@@ -337,32 +362,32 @@ class QualityManager(
             return true
         }
 
-        // Check if we're already at this quality
-        if (manualQualityHeight == height) {
-            Log.d(TAG, "Already at ${height}p, no change needed")
+        val requestedHeight = normalizeQualityHeight(height)
+        // The rung the tap resolves to: the exact rung when the ladder has it, else the
+        // tallest working rung at or below it. A tap that resolves to nothing leaves the
+        // mode untouched instead of pinning a height with no stream behind it.
+        val targetStream = pickManualStream(requestedHeight)
+        if (targetStream == null) {
+            Log.w(TAG, "No stream found for ${height}p, available: ${availableVideoStreams.map { qualityHeight(it) }}")
+            return false
+        }
+        val targetHeight = qualityHeight(targetStream)
+        if (targetHeight != requestedHeight) {
+            Log.w(TAG, "No stream for ${requestedHeight}p, falling back to the nearest rung ${targetHeight}p")
+        }
+
+        // Check if we're already pinned at this rung
+        if (manualQualityHeight == targetHeight && currentVideoStream?.let(::streamKey) == streamKey(targetStream)) {
+            Log.d(TAG, "Already at ${targetHeight}p, no change needed")
             return false
         }
 
         // Disable adaptive and set fixed quality
         isAdaptiveQualityEnabled = false
-        manualQualityHeight = height
+        manualQualityHeight = targetHeight
 
-        Log.d(TAG, "Switching to FIXED quality: ${height}p")
+        Log.d(TAG, "Switching to FIXED quality: ${targetHeight}p")
 
-        // Find the stream matching this height
-        val targetStream =
-            getWorkingStreams()
-                .filter { qualityHeight(it) == height }
-                .minWithOrNull(
-                    compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
-                        .thenByDescending { it.bitrate },
-                )
-        if (targetStream == null) {
-            Log.w(TAG, "No stream found for ${height}p, available: ${availableVideoStreams.map { qualityHeight(it) }}")
-            return false
-        }
-
-        val targetHeight = qualityHeight(targetStream)
         // Decide the path before adopting the target: the rung check anchors on the loaded
         // ladder's family, which the current stream still carries.
         val fromStream = currentVideoStream
@@ -597,16 +622,22 @@ class QualityManager(
 
     /**
      * The decoder cannot sustain the current rung — dropped frames faster than the eye can
-     * miss, while the buffer stays full and the bandwidth estimate stays high. It steps down
-     * through the same stall path a rebuffer takes, pinned or Auto alike, and caps this
-     * video's climb at the rung it landed on so Auto does not climb back into the stutter.
-     * True when the rung actually moved down.
+     * miss, while the buffer stays full and the bandwidth estimate stays high. In Auto mode
+     * it steps down through the same stall path a rebuffer takes, and caps this video's
+     * climb at the rung it landed on so Auto does not climb back into the stutter. A manual
+     * pick stays locked: the rung stutters at the height the viewer chose instead of the
+     * player dropping to one they did not choose. True when the rung actually moved down.
      */
     fun onDecoderOverload(
         currentPosition: Long,
         videoId: String?,
         bufferedAheadMs: Long,
     ): Boolean {
+        // A manual pick stays locked: only Auto steps down on a decoder overload.
+        if (manualQualityHeight != null) {
+            Log.d(TAG, "Decoder overload ignored: manual quality ${manualQualityHeight}p stays locked")
+            return false
+        }
         val current = currentVideoStream ?: return false
         val before = qualityHeight(current)
         if (isTelevision) {
@@ -678,22 +709,13 @@ class QualityManager(
         // sustain it, so the stall safety net (forceCheck) must act even while the ladder
         // is active. Only the periodic bandwidth check stands down to Media3.
         if (isAdaptiveLadderActive && !forceCheck) return
-        // A pinned quality is the user's choice, so it is not moved by the periodic
-        // bandwidth check — but a stall episode is ground truth that the link cannot
-        // sustain this rung: after repeated rebuffers it steps down one rung instead
-        // of stalling forever at the pinned height. The pin is kept at the new rung;
-        // the next video starts from the user's default quality as before.
+        // A manual pick stays locked: the periodic bandwidth check never moves it, and a
+        // stall episode is logged but does not step it down either — the viewer chose this
+        // rung, so the player keeps buffering and retrying at it instead of dropping to
+        // one they did not choose. Only Auto steps down, on a stall or on low bandwidth.
         if (!isAdaptiveQualityEnabled) {
             if (!forceCheck) return
             logPlayStall(videoId, currentVideoStream, bufferedAheadMs)
-            val current = currentVideoStream ?: return
-            // A stall on a gated client is a refusal, not bandwidth: every rung of that
-            // client is refused the same way, so stepping down only replays the wall.
-            // The refusal swapper owns this case; the net stands down here.
-            if (ClientGateTracker.isGated(StreamDenialClassifier.clientOf(current.getContent()))) return
-            val lower = AutoQualityPolicy.stepDown(current, getWorkingStreams(), preferredCodecKey, weakDevice, familyOrder) ?: return
-            Log.d(TAG, "Pinned DOWNGRADE (buffering): ${qualityHeight(current)}p -> ${qualityHeight(lower)}p")
-            switchQualityByStreamKey(streamKey(lower), currentPosition)
             return
         }
         val current = currentVideoStream ?: return
@@ -736,6 +758,9 @@ class QualityManager(
         force: Boolean = false,
         videoId: String? = null,
     ) {
+        // Automatic switches only run in Auto mode: every caller is gated, and this guard
+        // keeps a future caller from moving a pinned rung by mistake.
+        if (!isAdaptiveQualityEnabled) return
         val targetHeight = qualityHeight(targetStream)
         // Don't switch if we just switched recently (same height debounce)
         if (targetHeight == lastAdaptiveQualityHeight) {
@@ -833,8 +858,8 @@ class QualityManager(
      * Increment buffering count for adaptive quality tracking.
      */
     fun incrementBufferingCount() {
-        // Counted in pinned mode too: a stall episode at the pinned height steps the pin
-        // down one rung (see checkAdaptiveQualityDowngrade).
+        // Counted in pinned mode too, so the stall is logged per episode even though a
+        // manual pick no longer steps down on it (see checkAdaptiveQualityDowngrade).
         consecutiveBufferingCount++
     }
 
@@ -848,7 +873,8 @@ class QualityManager(
     /**
      * Check if buffering threshold is reached for quality downgrade. On TV one stall
      * episode is enough — the stall net is the only thing that steps a 4K rung down while
-     * the buffer stays full — while phones keep the three-episode threshold.
+     * the buffer stays full — while phones keep the three-episode threshold. The threshold
+     * only ever steps Auto down; a manual pick holds at any count.
      */
     fun hasReachedBufferingThreshold(): Boolean =
         consecutiveBufferingCount >=
@@ -933,7 +959,6 @@ class QualityManager(
         if (!failingCodec.equals("av1", ignoreCase = true)) return false
 
         val currentHeight = qualityHeight(current)
-        markStreamFailed(current.getContent())
 
         val candidate =
             getWorkingStreams()
@@ -949,6 +974,16 @@ class QualityManager(
         }
 
         val targetHeight = qualityHeight(candidate)
+        // A manual pick stays locked: the codec may change at the same rung, but the
+        // resolution never drops to a lower rung on its own. Only Auto falls back down.
+        // Checked before the current stream is marked failed, so refusing the fallback
+        // leaves the pinned stream untouched for the denial recovery to re-resolve.
+        if (!isAdaptiveQualityEnabled && targetHeight != currentHeight) {
+            Log.w(TAG, "Codec fallback: manual ${currentHeight}p has no non-AV1 stream at the same height — keeping it")
+            return false
+        }
+        markStreamFailed(current.getContent())
+
         val targetCodec = VideoCodecUtils.codecKeyFromStream(candidate)
         currentVideoStream = candidate
         streamErrorCount = 0

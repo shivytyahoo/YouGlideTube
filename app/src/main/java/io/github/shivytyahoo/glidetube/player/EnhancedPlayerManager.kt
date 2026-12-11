@@ -3119,6 +3119,16 @@ class EnhancedPlayerManager private constructor() {
             return false
         }
 
+        // A SABR rung the viewer tapped is a manual pick like any other: record it, or the
+        // stall net still thinks this video is Auto and steps the rung down on a stall.
+        // The anchor is the matching extracted stream when the ladder has one, so the
+        // manager's current stream agrees with the rung actually playing.
+        qualityManager?.setManualMode(option.height)
+        availableVideoStreams
+            .filter { QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) == option.height }
+            .minWithOrNull(compareBy { if (VideoCodecUtils.codecKeyFromStream(it) == option.codecKey) 0 else 1 })
+            ?.let { qualityManager?.setCurrentStream(it) }
+
         val position = player?.currentPosition ?: 0L
         val shouldPlay = player?.playWhenReady ?: true
         currentSabrInfo =

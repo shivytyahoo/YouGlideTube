@@ -27,3 +27,5 @@ DATE: 2026-12-01
 • 📺 Channel Videos and Playlists tabs scroll on TV now: pressing Down from the sort bar reaches the first video and walks all the way down, and Up returns to the sort bar — the previous fix sent focus to the wrong tab
 • 📺 TV video resize works now: Fit, Zoom to fill, 2x zoom and Stretch each change the picture for real on TV — the 2x mode never magnified anything before — and the video fills the fullscreen properly in every ratio, like on mobile
 • 🤖 The AI Filter now hides community posts sharing an AI-made video too — text, image and poll posts keep showing, since they carry no AI signal
+• 📺 TV card titles stay whole on focus now: a highlighted card no longer cuts the title off at the shelf's edge — the shelf holds room for the focus lift on all four sides
+• 🔒 A manually picked quality stays locked now: pick 1080p or 4K and the player keeps playing at it through a speed dip instead of dropping on its own — only Auto still steps the resolution down or up

@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaShortsShelf
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
+import io.github.shivytyahoo.glidetube.ui.components.shared.card.tvFlatCardFocusPadding
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.feedStripCardWidth
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
@@ -442,6 +444,23 @@ private fun TvHomeShelfGrid(
     val items = remember(rows, dimens.shelfCardsPerRow) { tvHomeShelfItems(rows, dimens.shelfCardsPerRow) }
     val cardWidth =
         (feedLayout.rowWidth - dimens.shelfCardSpacing * (dimens.shelfCardsPerRow - 1)) / dimens.shelfCardsPerRow
+    // The focused card scales around its centre while the shelf row clamps to its bounds: without
+    // room inside the row the first card's title loses its first characters at the row's left edge
+    // (the pivot clamps there), the last card's at the right, and the row's top and bottom cut the
+    // thumbnail and the metadata line. The row's content padding holds that overhang on all four
+    // sides, sized from the card itself so it tracks the focus scale.
+    val density = LocalDensity.current
+    val titleLineHeight =
+        with(density) {
+            MaterialTheme.typography.titleMedium.lineHeight
+                .toDp()
+        }
+    val bodyLineHeight =
+        with(density) {
+            MaterialTheme.typography.bodySmall.lineHeight
+                .toDp()
+        }
+    val shelfFocusPadding = tvFlatCardFocusPadding(cardWidth, titleLineHeight, bodyLineHeight)
     val stripCardWidth = feedStripCardWidth(feedLayout.rowWidth, ContinueWatchingShelfDefaults.CardWidth)
     val videos = uiState.videos
 
@@ -474,6 +493,7 @@ private fun TvHomeShelfGrid(
                         ProvideTvRowPivot {
                             LazyRow(
                                 modifier = Modifier.fillMaxWidth().dpadFocusGroup(),
+                                contentPadding = shelfFocusPadding,
                                 horizontalArrangement = Arrangement.spacedBy(dimens.shelfCardSpacing),
                             ) {
                                 items(item.videos, key = { video -> video.id }) { video ->

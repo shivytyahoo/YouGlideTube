@@ -179,3 +179,5 @@
 - Library and History keep your latest watches and likes on top, across restarts.
 - Sign in with your Google account, with multiple accounts.
 - The AI Filter now hides community posts sharing an AI-made video too — text, image and poll posts keep showing, since they carry no AI signal
+- TV card titles stay whole on focus now: a highlighted card no longer cuts the title off at the shelf's edge — the shelf holds room for the focus lift on all four sides
+- A manually picked quality stays locked now: pick 1080p or 4K and the player keeps playing at it through a speed dip instead of dropping on its own — only Auto still steps the resolution down or up

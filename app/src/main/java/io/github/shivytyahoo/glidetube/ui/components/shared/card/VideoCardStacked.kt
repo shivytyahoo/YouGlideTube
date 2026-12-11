@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarStack
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnailDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberMediaPalette
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.theme.videoCardGradient
@@ -215,6 +217,31 @@ internal fun VideoCardStacked(
     VideoCardSheets(state = state, showChannel = showChannel, whyShown = whyShown)
 }
 
+/** The gap between the flat TV card's thumbnail and its title. */
+private val TvFlatCardSpacing = 8.dp
+
+/**
+ * The padding a TV shelf row needs around its cards so a focused card stays whole: the card
+ * scales to [TV_FOCUS_SCALE] around its centre while the row clamps to its bounds, so the first
+ * card overhangs the row's left edge and the last its right edge, and every focused card overhangs
+ * the top and bottom. Each side needs half the scale growth of that side's size. The card is a
+ * 16:9 thumbnail, [TvFlatCardSpacing] below it, a two-line title, a channel line and a metadata
+ * line; [titleLineHeight] and [bodyLineHeight] are the theme's line heights for those lines.
+ */
+internal fun tvFlatCardFocusPadding(
+    cardWidth: Dp,
+    titleLineHeight: Dp,
+    bodyLineHeight: Dp,
+): PaddingValues {
+    val cardHeight =
+        cardWidth / MediaThumbnailDefaults.VideoAspectRatio + TvFlatCardSpacing +
+            titleLineHeight * 2 + bodyLineHeight * 2
+    return PaddingValues(
+        horizontal = tvFocusOverhang(cardWidth),
+        vertical = tvFocusOverhang(cardHeight),
+    )
+}
+
 /**
  * The TV tile: a flat 16:9 thumbnail, the title, the channel name and the views and age — no
  * shadow, gradient, border, palette fetch or avatar image. The channel name stays a focus stop
@@ -262,7 +289,7 @@ private fun TvFlatVideoCard(
                 Modifier
                     .fillMaxWidth()
                     .videoCardClickable(state, onClick),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(TvFlatCardSpacing),
         ) {
             VideoCardThumbnail(
                 state = state,
