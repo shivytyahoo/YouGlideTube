@@ -77,6 +77,48 @@ object TvMemoryPolicy {
     fun readAheadEnabledByDefault(isTv: Boolean): Boolean = !isTv
 
     /**
+     * Share of the app heap Coil may hold as decoded thumbnails. The official TV app keeps its
+     * shelf images decoded in a GPU-backed image cache, so scrolling never waits on a decode;
+     * our 10% share holds only ~28 MEDIUM bitmaps on a 256 MB heap, and scrolling two rows
+     * evicts the row just left — every scroll back re-decodes. A low-RAM TV gets 20% (~56
+     * bitmaps, about five rows), which covers the visible shelves and their neighbours. The
+     * pixels of a hardware bitmap live outside the Java heap, and `onTrimMemory` still clears
+     * the cache under pressure, so the larger share costs GPU memory, not player headroom.
+     * Anything that is not a low-RAM TV keeps the 10% share.
+     */
+    const val IMAGE_MEMORY_CACHE_SHARE = 0.10
+    const val TV_IMAGE_MEMORY_CACHE_SHARE = 0.20
+
+    fun imageMemoryCacheShare(
+        isTv: Boolean,
+        memoryClassMb: Int,
+    ): Double = if (isLowRamTv(isTv, memoryClassMb)) TV_IMAGE_MEMORY_CACHE_SHARE else IMAGE_MEMORY_CACHE_SHARE
+
+    /** Context form of [imageMemoryCacheShare], for the image-loader provider. */
+    fun imageMemoryCacheShare(context: Context): Double = imageMemoryCacheShare(isTv(context), memoryClassMb(context))
+
+    /**
+     * Crossfade on a thumbnail is a short alpha animation — a recomposition per frame for every
+     * card that appears while scrolling. The official TV app pops images in with no fade; on a
+     * 2 GB TV the fade is per-frame work during exactly the scroll it should stay out of, so
+     * TV never crossfades. Weak phones keep the existing off as well.
+     */
+    fun thumbnailCrossfadeEnabled(
+        isTv: Boolean,
+        isWeakDevice: Boolean,
+    ): Boolean = !isTv && !isWeakDevice
+
+    /** Context form of [thumbnailCrossfadeEnabled], for the image-loader provider. */
+    fun thumbnailCrossfadeEnabled(context: Context): Boolean =
+        thumbnailCrossfadeEnabled(isTv(context), DeviceCapabilities.isWeakDevice(context))
+
+    /** TV home shows about three rows of four cards, so the first screen is twelve thumbnails. */
+    const val TV_THUMBNAIL_PREFETCH_FIRST_SCREEN = 12
+
+    /** Thumbnails warmed ahead of the scroll position: two further screens, no more. */
+    const val TV_THUMBNAIL_PREFETCH_MAX = 24
+
+    /**
      * The long buffer never engages on a 2 GB TV: its 150 MB TV target is a
      * quarter of the box's RAM, and the plain buffer stays below it. The user
      * can still turn the switch on — it just does nothing on such a TV.

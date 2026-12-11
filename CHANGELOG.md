@@ -28,6 +28,11 @@
 - Up Next on TV is full now: suggestions below a video keep loading more as you scroll, instead of ending after a few videos, and they show next to the queue instead of hiding behind it
 - Channel Videos and Playlists tabs scroll on TV now: pressing Down from the sort bar reaches the first video and walks all the way down, and Up returns to the sort bar — the previous fix sent focus to the wrong tab
 - TV video resize works now: Fit, Zoom to fill, 2x zoom and Stretch each change the picture for real on TV — the 2x mode never magnified anything before — and the video fills the fullscreen properly in every ratio, like on mobile
+- TV home cards are bigger now: the gap between shelf cards is the TV-standard 8 dp, so each card is wider and reads like a proper TV tile
+- Focused card titles stay whole now: every TV row — home shelves, Up Next, Shorts, Continue Watching and guest shelves — keeps the full title, channel and views visible when a card is focused, first and last cards included
+- The player title is never covered by the controls now: while Up Next is open the title steps aside, and the Up Next rail scrolls inside the screen instead of pushing the controls over the title
+- Feed previews play on TV now: rest the remote on a card for a moment and its video preview plays, muted — move focus and it stops at once, so browsing stays smooth
+- TV runs lighter and smoother now: a bigger image cache on low-memory TVs, no crossfade on TV images, thumbnails warmed up ahead of scrolling, and the next video's stream prewarmed while you watch — on phone too
 
 ## 1.1.5 — 2026-11-28
 

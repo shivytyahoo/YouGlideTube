@@ -373,7 +373,7 @@ fun TvPlayerScreen(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxSize()
@@ -450,8 +450,10 @@ fun TvPlayerScreen(
         // The title moves out of the bottom controls to the top-left, over the top scrim, below
         // the HDR badge so the two never overlap. The channel and subscribe buttons sit under it,
         // as on the official TV player. Non-clickable text, and shown only with the controls, so
-        // a clean frame stays clean when they hide.
-        if (overlayState.mode == TvOverlayMode.TRANSPORT || overlayState.mode == TvOverlayMode.SEEK) {
+        // a clean frame stays clean when they hide. While Up Next is open it steps aside: the
+        // rail needs that height on a short screen, and the capped rail plus the title would not
+        // both fit (see tvPlayerTitleVisible).
+        if (tvPlayerTitleVisible(overlayState.mode, upNextShown)) {
             Column(
                 modifier =
                     Modifier
@@ -569,6 +571,7 @@ fun TvPlayerScreen(
             channelLinked = video.channelId.isNotBlank(),
             onSeekBarFocusChanged = { seekBarFocused = it },
             upNextShown = upNextShown,
+            screenHeight = maxHeight,
             upNext = {
                 TvUpNextRail(
                     queue = queueVideos,

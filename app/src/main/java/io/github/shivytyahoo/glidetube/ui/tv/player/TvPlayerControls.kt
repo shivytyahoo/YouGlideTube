@@ -8,12 +8,16 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -37,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.SponsorBlockSegment
@@ -49,6 +54,7 @@ import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContentSecondary
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimEdgeGradient
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvIconButton
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvIconButtonColors
+import io.github.shivytyahoo.glidetube.ui.tv.player.state.TvOverlayMode
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import io.github.shivytyahoo.glidetube.utils.formatDuration
 import org.schabi.newpipe.extractor.stream.StreamSegment
@@ -60,6 +66,18 @@ private val SeekTimeSpacing = 12.dp
 private val ScrimLeadIn = 48.dp
 private val UpNextLeadIn = 48.dp
 private val SeekLeadIn = 64.dp
+
+/** The expanded seek bar's row height, mirroring MediaSeekBar's expanded height. */
+private val SeekRowHeight = 32.dp
+
+/** The chapter title's height: one labelLarge line. */
+private val ChapterTitleHeight = 20.dp
+
+/** The focused button readout's height: one labelMedium line, kept by minLines = 1. */
+private val FocusedLabelHeight = 16.dp
+
+/** The gap between the bottom bar's rows, shared by its two columns. */
+private val ControlsSpacing = 12.dp
 
 /** The panels and toggles the TV control row opens; the play actions come in [PlayerControlActions]. */
 internal class TvPlayerUtilityActions(
@@ -80,11 +98,48 @@ internal class TvPlayerUtilityActions(
 )
 
 /**
+ * Whether the top title block shows: with the transport or the seek bar alone, and never while
+ * Up Next is open. The rail needs that height on a short screen, so the title steps aside
+ * instead of letting the controls climb over it; it returns as soon as the rail closes.
+ */
+internal fun tvPlayerTitleVisible(
+    mode: TvOverlayMode,
+    upNextShown: Boolean,
+): Boolean = (mode == TvOverlayMode.TRANSPORT || mode == TvOverlayMode.SEEK) && !upNextShown
+
+/**
+ * The tallest the Up Next rail may grow: the screen minus everything else the bottom bar must
+ * show while the rail is open — lead-in, chapter title, seek row, transport, the focused-button
+ * readout and overscan. The rail scrolls inside the cap, so both its sections stay reachable on
+ * a short screen instead of pushing the seek bar and transport up over the title. This assumes
+ * the title is hidden while the rail is open (see [tvPlayerTitleVisible]); a screen shorter
+ * than the chrome shows no rail rather than a broken one.
+ */
+internal fun tvUpNextMaxHeight(
+    screenHeight: Dp,
+    overscanVertical: Dp,
+    hasChapters: Boolean,
+    hasSeekBar: Boolean,
+): Dp {
+    // One gap between each pair of the outer column's children: chapter title, seek row, block.
+    val outerChildren = (if (hasChapters) 1 else 0) + (if (hasSeekBar) 1 else 0) + 1
+    val chapterPart = if (hasChapters) ChapterTitleHeight else 0.dp
+    val seekPart = if (hasSeekBar) SeekRowHeight else 0.dp
+    val chrome =
+        UpNextLeadIn + chapterPart + seekPart + ControlsSpacing * (outerChildren - 1) +
+            TransportPlaySize + ControlsSpacing + FocusedLabelHeight + ControlsSpacing +
+            overscanVertical
+    return (screenHeight - chrome).coerceAtLeast(0.dp)
+}
+
+/**
  * TV's player controls, laid out like the official TV player's bottom bar: the seek bar spans the
  * width with the elapsed and total time at its ends, the transport sits at the bottom-left with a
  * large round play/pause, and the actions sit at the bottom-right as separate round buttons. The
  * title, channel and subscribe live in the top-left overlay; the focused button's name is one line
- * under the bar. No animation runs while the bar is visible beyond the shared focus lift.
+ * under the bar. While Up Next is open the title steps aside and the rail is capped to the room
+ * the screen has, scrolling inside it, so the bar can never climb over the title. No animation
+ * runs while the bar is visible beyond the shared focus lift.
  */
 @Composable
 internal fun BoxScope.TvPlayerControls(
@@ -110,6 +165,8 @@ internal fun BoxScope.TvPlayerControls(
     channelLinked: Boolean,
     onSeekBarFocusChanged: (Boolean) -> Unit,
     upNextShown: Boolean,
+    /** The screen's height: the Up Next rail is capped against it, so the bar never overflows it. */
+    screenHeight: Dp,
     upNext: @Composable () -> Unit,
     /** The Like button's count, as the phone's like pill shows it; null hides the count. */
     likeCountText: String? = null,
@@ -117,6 +174,18 @@ internal fun BoxScope.TvPlayerControls(
     val dimens = LocalTvDimens.current
     val motion = MaterialTheme.motionScheme
     var focusedLabel by remember { mutableStateOf<String?>(null) }
+    val upNextScrollState = rememberScrollState()
+    // The rail's cap, from this bar's own chrome: a live stream has no seek row, so its rail
+    // gets that room back. Remembered on its inputs — never recomputed per frame.
+    val upNextMaxHeight =
+        remember(screenHeight, dimens.overscanVertical, chapters.isNotEmpty(), isLive) {
+            tvUpNextMaxHeight(
+                screenHeight = screenHeight,
+                overscanVertical = dimens.overscanVertical,
+                hasChapters = chapters.isNotEmpty(),
+                hasSeekBar = !isLive,
+            )
+        }
     val reportFocus: (String, Boolean) -> Unit = { label, focused ->
         focusedLabel = nextFocusedUtilityLabel(focusedLabel, label, focused)
     }
@@ -150,7 +219,7 @@ internal fun BoxScope.TvPlayerControls(
                             },
                         bottom = dimens.overscanVertical,
                     ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(ControlsSpacing),
         ) {
             val displayedPositionMs = { scrubTargetMs ?: positionMs() }
             val chapterTitle by remember(chapters) {
@@ -216,7 +285,7 @@ internal fun BoxScope.TvPlayerControls(
                 enter = fadeIn(motion.defaultEffectsSpec()) + expandVertically(motion.defaultSpatialSpec()),
                 exit = fadeOut(motion.fastEffectsSpec()) + shrinkVertically(motion.fastSpatialSpec()),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(ControlsSpacing)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -275,9 +344,19 @@ internal fun BoxScope.TvPlayerControls(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    // The row opens on Down from the controls, so it is composed only once someone asks for it.
+                    // The rail is capped to the room the screen actually has and scrolls inside
+                    // it: uncapped, its two sections push the seek bar and transport up over the
+                    // title on a short screen. Focus still reaches every card — the scroll
+                    // follows the focused card.
                     if (upNextShown) {
-                        upNext()
+                        Box(
+                            modifier =
+                                Modifier
+                                    .heightIn(max = upNextMaxHeight)
+                                    .verticalScroll(upNextScrollState),
+                        ) {
+                            upNext()
+                        }
                     } else {
                         Text(
                             text = stringResource(R.string.up_next),

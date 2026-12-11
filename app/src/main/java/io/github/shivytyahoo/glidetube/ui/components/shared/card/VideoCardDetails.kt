@@ -64,11 +64,21 @@ private const val STILL_PRESS_WARM_MS = 90L
 internal const val TV_FOCUS_SCALE = 1.10f
 
 /**
+ * How far a focused TV card overhangs its layout box on one side at [scale]: the card scales
+ * around its centre while its shelf row clamps to its bounds, so each side grows by half the
+ * scale growth of that side's size.
+ */
+internal fun focusOverhang(
+    size: Dp,
+    scale: Float,
+): Dp = size * (scale - 1f) / 2f
+
+/**
  * How far a focused TV card overhangs its layout box on one side: the card scales to
  * [TV_FOCUS_SCALE] around its centre while its shelf row clamps to its bounds, so each side
  * grows by half the scale growth of that side's size.
  */
-internal fun tvFocusOverhang(size: Dp): Dp = size * (TV_FOCUS_SCALE - 1f) / 2f
+internal fun tvFocusOverhang(size: Dp): Dp = focusOverhang(size, TV_FOCUS_SCALE)
 
 /** TV focus ring width, in our primary colour: thicker than the phone card's 2dp so it reads across a room. */
 private val TvFocusRingWidth = 3.dp

@@ -3,15 +3,17 @@ package io.github.shivytyahoo.glidetube.ui.screens.player
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import io.github.shivytyahoo.glidetube.data.engagement.InteractionType
 import io.github.shivytyahoo.glidetube.data.local.CachedHomeVideo
-import io.github.shivytyahoo.glidetube.data.local.LocalDataManager
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedCacheRepository
+import io.github.shivytyahoo.glidetube.data.local.LocalDataManager
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
 import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.data.engagement.InteractionType
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.player.PlayerRelatedVideosPolicy
 import io.github.shivytyahoo.glidetube.player.state.PlaybackCompletion
+import io.github.shivytyahoo.glidetube.player.stream.PlaybackPrefetcher
+import io.github.shivytyahoo.glidetube.utils.NetworkState
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -300,7 +302,6 @@ internal class WatchSessionTracker(
         if (session.format != ViewFormat.LONG || signal == null || video.id == lastReportedVideoId) return
 
         lastReportedVideoId = video.id
-
     }
 
     private fun maybePrewarmRelated(
@@ -332,6 +333,15 @@ internal class WatchSessionTracker(
                     )
 
                 if (related.isEmpty()) return@runCatching
+
+                // The first related video is the Up Next head: warm its extraction now, while
+                // the current video still plays, so tapping Next skips the client ladder the
+                // way the official app prewarms the next stream. Direct-only like a tap warm,
+                // and never on a metered network — the tap that follows cancels this warm and
+                // the load joins it through the extractor's in-flight coalescing instead.
+                if (!NetworkState.isMetered(context)) {
+                    PlaybackPrefetcher.prefetch(related.first().id)
+                }
 
                 homeFeedCacheRepository.saveRelated(videoId, related)
                 homeFeedCacheRepository.saveReserve(

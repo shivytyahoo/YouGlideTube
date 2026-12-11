@@ -9,13 +9,18 @@ import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedBody
@@ -24,6 +29,8 @@ import io.github.shivytyahoo.glidetube.ui.screens.home.HomeViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipRow
 import io.github.shivytyahoo.glidetube.ui.screens.home.rememberHomeGridStates
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
+import io.github.shivytyahoo.glidetube.utils.NetworkState
+import io.github.shivytyahoo.glidetube.utils.ThumbnailPrefetcher
 
 /** Grid cells sit edge to edge and each card insets itself, so this much of the margin is already there. */
 private val CardInset = 16.dp
@@ -53,6 +60,23 @@ fun TvHomeScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.initialize(context.applicationContext)
+    }
+    // Warm the disk cache for the thumbnails just past the first screen, so scrolling into
+    // them reads from disk instead of opening a network fetch per card. The warm uses the
+    // same effective quality the cards use, runs only on an unmetered network, and each video
+    // is warmed once per home session.
+    val warmedThumbnailIds = remember { mutableSetOf<String>() }
+    LaunchedEffect(uiState.videos) {
+        val quality =
+            TvMemoryPolicy.thumbnailQualityForTv(PlayerPreferences(context).currentThumbnailQuality())
+        if (quality == ThumbnailQuality.OFF || NetworkState.isMetered(context)) return@LaunchedEffect
+        ThumbnailPrefetcher.prefetchUpcoming(
+            SingletonImageLoader.get(context),
+            context,
+            uiState.videos,
+            warmedThumbnailIds,
+            quality,
+        )
     }
     HomeFeedEffects(
         viewModel = viewModel,

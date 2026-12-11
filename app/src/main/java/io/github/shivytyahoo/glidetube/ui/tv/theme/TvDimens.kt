@@ -19,7 +19,8 @@ data class TvDimens(
     val sidePanelWidth: Dp = 400.dp,
     /** Cards across one home shelf, and the gutter between them. Three large cards, like YouTube TV's shelves. */
     val shelfCardsPerRow: Int = 3,
-    val shelfCardSpacing: Dp = 24.dp,
+    /** The gutter between shelf cards: 8 dp, the Leanback grid gap measured from the official TV app. */
+    val shelfCardSpacing: Dp = 8.dp,
 )
 
 val LocalTvDimens = staticCompositionLocalOf { TvDimens() }

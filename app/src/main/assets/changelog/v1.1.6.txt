@@ -33,3 +33,8 @@ DATE: 2026-12-01
 • ↔️ TV home rows scroll both ways now: Right moves through the cards inside a row and Down moves to the next row, exactly like YouTube TV shelves
 • 🔋 Battery saving is gone from TV: the TV app is already light, so it always runs the full experience — no battery-saver switch in TV settings; mobile keeps battery saving as before
 • 🎛️ TV player controls redesigned like YouTube TV: big round play/pause on the left, actions on the right, seek bar with the time on the same row, channel and Subscribe up top
+• 📺 TV home cards are bigger now: the gap between shelf cards is the TV-standard 8 dp, so each card is wider and reads like a proper TV tile
+• ✂️ Focused card titles stay whole now: every TV row — home shelves, Up Next, Shorts, Continue Watching and guest shelves — keeps the full title, channel and views visible when a card is focused, first and last cards included
+• 🎛️ The player title is never covered by the controls now: while Up Next is open the title steps aside, and the Up Next rail scrolls inside the screen instead of pushing the controls over the title
+• ▶️ Feed previews play on TV now: rest the remote on a card for a moment and its video preview plays, muted — move focus and it stops at once, so browsing stays smooth
+• ⚡ TV runs lighter and smoother now: a bigger image cache on low-memory TVs, no crossfade on TV images, thumbnails warmed up ahead of scrolling, and the next video's stream prewarmed while you watch — on phone too

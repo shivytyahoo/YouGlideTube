@@ -17,12 +17,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
+import io.github.shivytyahoo.glidetube.ui.components.shared.card.tvFlatCardFocusPadding
 import java.time.LocalTime
 
 /** The shelf's heading, from where its videos came from. */
@@ -137,8 +140,21 @@ internal fun HomeShelfRow(
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 10.dp),
         )
+        // The focused card scales around its centre while the row clamps to its bounds: without
+        // room the first card's title loses its first characters at the row's left edge and every
+        // focused card loses its top and bottom. On TV the row's padding holds that overhang,
+        // never below the 16 dp the header lines up with; a phone card never lifts, so it keeps
+        // its plain 16 dp. The strip card is at most 380 dp wide, so the overhang never passes
+        // 19 dp — the floor only ever binds on the narrower cards.
+        val focusPadding = if (LocalDpadNavigation.current) tvFlatCardFocusPadding(cardWidth) else null
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            contentPadding =
+                focusPadding?.let {
+                    PaddingValues(
+                        horizontal = maxOf(16.dp, it.calculateLeftPadding(LayoutDirection.Ltr)),
+                        vertical = it.calculateTopPadding(),
+                    )
+                } ?: PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             items(shelf.videos, key = { it.id }) { video ->

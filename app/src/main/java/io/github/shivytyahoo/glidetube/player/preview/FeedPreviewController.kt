@@ -45,6 +45,14 @@ import kotlinx.coroutines.withContext
 object FeedPreviewController {
     private const val TAG = "FeedPreview"
 
+    /**
+     * The TV preview's fixed height. 360p is the lowest rung that still reads as video on a
+     * TV card — the phone preview's own floor — and it is fixed rather than read from the
+     * preview-quality preference, so a TV settle never pays for a DataStore read or risks a
+     * 720p decode on a 2 GB TV.
+     */
+    private const val TV_PREVIEW_HEIGHT = 360
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var player: ExoPlayer? = null
     private var mediaSourceFactory: ProgressiveMediaSource.Factory? = null
@@ -64,8 +72,7 @@ object FeedPreviewController {
         get() = player
 
     /** The preview's position for [videoId], or 0 when that video is not the live preview. */
-    fun positionIfPreviewing(videoId: String): Long =
-        if (_previewVideoId.value == videoId) player?.currentPosition ?: 0L else 0L
+    fun positionIfPreviewing(videoId: String): Long = if (_previewVideoId.value == videoId) player?.currentPosition ?: 0L else 0L
 
     fun toggleMute() {
         val current = player ?: return
@@ -89,7 +96,10 @@ object FeedPreviewController {
      * Shorts shown in the feed use their own quality pair, not the full-screen
      * Shorts player's setting.
      */
-    private suspend fun previewTargetHeight(context: Context, isShort: Boolean): Int {
+    private suspend fun previewTargetHeight(
+        context: Context,
+        isShort: Boolean,
+    ): Int {
         val preferences = PlayerPreferences(context.applicationContext)
         val onWifi = NetworkState.isOnWifi(context.applicationContext)
         val quality =
@@ -106,14 +116,42 @@ object FeedPreviewController {
         }
     }
 
-    fun play(context: Context, videoId: String, isShort: Boolean = false) {
+    fun play(
+        context: Context,
+        videoId: String,
+        isShort: Boolean = false,
+    ) {
+        playInternal(context, videoId, isShort, tvLight = false)
+    }
+
+    /**
+     * The TV feed preview: the same shared player, but lighter than [play] — a fixed 360p
+     * video-only stream, never merged with audio. A TV preview is always muted and has no
+     * mute button, so the audio track would only cost a second decode and more data for a
+     * sound nobody can turn on. Only ever called after focus has settled on a card; a
+     * focus move cancels the job through [stop], and the generation check below drops a
+     * stale extraction that finishes after the move.
+     */
+    fun playTvPreview(
+        context: Context,
+        videoId: String,
+    ) {
+        playInternal(context, videoId, isShort = false, tvLight = true)
+    }
+
+    private fun playInternal(
+        context: Context,
+        videoId: String,
+        isShort: Boolean,
+        tvLight: Boolean,
+    ) {
         if (_previewVideoId.value == videoId) return
         playJob?.cancel()
         _previewReady.value = false
         val generation = ++playGeneration
         playJob =
             scope.launch {
-                val targetHeight = previewTargetHeight(context, isShort)
+                val targetHeight = if (tvLight) TV_PREVIEW_HEIGHT else previewTargetHeight(context, isShort)
                 val extracted =
                     runCatching { InnerTubeVideoStreamExtractor.extract(videoId) }.getOrNull()
                 if (generation != playGeneration) return@launch
@@ -145,16 +183,23 @@ object FeedPreviewController {
                 // The video stream is video-only: without a merged audio track the
                 // speaker button would unmute silence. Highest-bitrate audio, with
                 // the loudness-flattened DRC copy skipped when a plain one exists.
-                val audioFormats = extracted.audioFormats.filter { it.url != null }
-                val audioUrl =
-                    (audioFormats.filter { !it.isDynamicRangeCompressed }.ifEmpty { audioFormats })
-                        .maxByOrNull { it.bitrate }?.url
-                val videoSource = factory.createMediaSource(MediaItem.fromUri(url))
+                // TV previews skip the merge entirely: they are always muted with no
+                // mute button, so the audio track is pure cost.
                 val source =
-                    if (audioUrl != null) {
-                        MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
+                    if (tvLight) {
+                        factory.createMediaSource(MediaItem.fromUri(url))
                     } else {
-                        videoSource
+                        val audioFormats = extracted.audioFormats.filter { it.url != null }
+                        val audioUrl =
+                            (audioFormats.filter { !it.isDynamicRangeCompressed }.ifEmpty { audioFormats })
+                                .maxByOrNull { it.bitrate }
+                                ?.url
+                        val videoSource = factory.createMediaSource(MediaItem.fromUri(url))
+                        if (audioUrl != null) {
+                            MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audioUrl)))
+                        } else {
+                            videoSource
+                        }
                     }
                 current.setMediaSource(source)
                 current.prepare()
@@ -196,8 +241,7 @@ object FeedPreviewController {
                 .setCache(cache)
                 .setUpstreamDataSourceFactory(
                     DefaultDataSource.Factory(context.applicationContext, YouTubeHttpDataSource.Factory()),
-                )
-                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+                ).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         return ProgressiveMediaSource.Factory(cacheFactory)
     }
 }

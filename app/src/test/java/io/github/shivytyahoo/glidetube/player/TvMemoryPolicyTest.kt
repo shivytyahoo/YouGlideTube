@@ -127,4 +127,20 @@ class TvMemoryPolicyTest {
         val short = (0 until 100).map { it }
         assertThat(TvMemoryPolicy.capFeedForTv(short)).isSameInstanceAs(short)
     }
+
+    @Test
+    fun `image memory cache is a fifth of the heap on a low-RAM TV and a tenth elsewhere`() {
+        assertThat(TvMemoryPolicy.imageMemoryCacheShare(isTv = true, memoryClassMb = 256)).isEqualTo(0.20)
+        assertThat(TvMemoryPolicy.imageMemoryCacheShare(isTv = true, memoryClassMb = 512)).isEqualTo(0.20)
+        assertThat(TvMemoryPolicy.imageMemoryCacheShare(isTv = true, memoryClassMb = 1024)).isEqualTo(0.10)
+        assertThat(TvMemoryPolicy.imageMemoryCacheShare(isTv = false, memoryClassMb = 256)).isEqualTo(0.10)
+    }
+
+    @Test
+    fun `thumbnail crossfade is off on any TV and on weak phones only`() {
+        assertThat(TvMemoryPolicy.thumbnailCrossfadeEnabled(isTv = true, isWeakDevice = false)).isFalse()
+        assertThat(TvMemoryPolicy.thumbnailCrossfadeEnabled(isTv = true, isWeakDevice = true)).isFalse()
+        assertThat(TvMemoryPolicy.thumbnailCrossfadeEnabled(isTv = false, isWeakDevice = true)).isFalse()
+        assertThat(TvMemoryPolicy.thumbnailCrossfadeEnabled(isTv = false, isWeakDevice = false)).isTrue()
+    }
 }

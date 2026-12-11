@@ -50,6 +50,14 @@ object FocusLiftDefaults {
 }
 
 /**
+ * The fraction of a focused item's width its text may span and stay whole: the item scales to
+ * [scale] around its centre while the text is clipped to the item's layout bounds, so text wider
+ * than this loses half the scale growth at each edge when focused. A centred text column this
+ * wide scales to exactly the item's width, with a hair to spare.
+ */
+internal fun focusSafeTextWidthFraction(scale: Float): Float = 2f - scale
+
+/**
  * Scales the item up while it holds D-pad focus and raises it over its neighbours, the TV
  * counterpart of [pressScale]. A no-op unless [LocalDpadNavigation] is on.
  *

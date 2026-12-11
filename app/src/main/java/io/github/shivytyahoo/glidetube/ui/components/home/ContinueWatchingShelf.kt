@@ -27,10 +27,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.VideoHistoryEntry
@@ -39,12 +41,16 @@ import io.github.shivytyahoo.glidetube.data.model.distinctByNonBlankKey
 import io.github.shivytyahoo.glidetube.data.model.hasLikelyCollaborationByline
 import io.github.shivytyahoo.glidetube.data.model.toVideo
 import io.github.shivytyahoo.glidetube.data.repository.VideoCollaboratorResolver
+import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaTextBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.VideoThumbnailImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.WatchProgressBar
+import io.github.shivytyahoo.glidetube.ui.components.shared.card.focusOverhang
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.rememberCollaboratorChannelDisplayName
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
+import io.github.shivytyahoo.glidetube.ui.components.shared.focusSafeTextWidthFraction
 import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 import io.github.shivytyahoo.glidetube.ui.components.shared.pressScale
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.VideoQuickActionsBottomSheet
@@ -53,6 +59,37 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.thumbnailGradientOve
 
 object ContinueWatchingShelfDefaults {
     val CardWidth: Dp = 350.dp
+}
+
+/**
+ * The padding a Continue Watching row needs on TV so a focused card stays whole: the card scales
+ * to [FocusLiftDefaults.CARD_SCALE] around its centre while the row clamps to its bounds, so the
+ * first card overhangs the row's left edge and the last its right edge, and every focused card
+ * overhangs the top and bottom. Each side needs half the scale growth of that side's size. The
+ * card is a 16:9 thumbnail, a two-line title and a channel line, and the row is at least the
+ * 48 dp remove button tall; the title's line height is its font size times 1.12, the height the
+ * card itself uses.
+ */
+@Composable
+private fun continueWatchingFocusPadding(cardWidth: Dp): PaddingValues {
+    val density = LocalDensity.current
+    val titleLineHeight =
+        with(density) {
+            (MaterialTheme.typography.bodySmall.fontSize * 1.12f)
+                .toDp()
+        }
+    val channelLineHeight =
+        with(density) {
+            MaterialTheme.typography.labelSmall.lineHeight
+                .toDp()
+        }
+    val cardHeight =
+        cardWidth * 9f / 16f + 6.dp +
+            maxOf(titleLineHeight * 2 + 4.dp + channelLineHeight, 48.dp)
+    return PaddingValues(
+        horizontal = focusOverhang(cardWidth, FocusLiftDefaults.CARD_SCALE),
+        vertical = focusOverhang(cardHeight, FocusLiftDefaults.CARD_SCALE),
+    )
 }
 
 /** [cardWidth] comes from the width the strip scrolls across, so a tablet does not pin phone-sized cards. */
@@ -101,9 +138,23 @@ fun ContinueWatchingShelf(
                 )
             }
         }
+        // The focused card scales around its centre while the row clamps to its bounds: without
+        // room the first card's title loses its first characters at the row's left edge and every
+        // focused card loses its top and bottom. On TV the row's padding holds that overhang,
+        // never below the 12 dp it already had; a phone card never lifts, so it keeps its plain
+        // 12 dp. The strip card is at most 380 dp wide, so the horizontal overhang never passes
+        // 9.5 dp and the 12 dp already covers it — the floor only ever binds on the narrower
+        // cards, and the vertical padding is what this adds.
+        val focusPadding = if (LocalDpadNavigation.current) continueWatchingFocusPadding(cardWidth) else null
         LazyRow(
             modifier = Modifier.dpadFocusGroup(),
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding =
+                focusPadding?.let {
+                    PaddingValues(
+                        horizontal = maxOf(12.dp, it.calculateLeftPadding(LayoutDirection.Ltr)),
+                        vertical = it.calculateTopPadding(),
+                    )
+                } ?: PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(uniqueEntries, key = { it.videoId }) { entry ->
@@ -238,8 +289,19 @@ private fun ShelfVideoCardContent(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
+        // The text sits in a centred row narrower than the card by the focus overhang on each
+        // side: the card scales to CARD_SCALE around its centre while the text is clipped to the
+        // card's layout bounds, so a full-width title loses its first characters when focused.
+        // On a phone the card never lifts, so the row keeps the full width.
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                if (LocalDpadNavigation.current) {
+                    Modifier
+                        .fillMaxWidth(focusSafeTextWidthFraction(FocusLiftDefaults.CARD_SCALE))
+                        .align(Alignment.CenterHorizontally)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
             verticalAlignment = Alignment.Top,
         ) {
             Column(modifier = Modifier.weight(1f)) {

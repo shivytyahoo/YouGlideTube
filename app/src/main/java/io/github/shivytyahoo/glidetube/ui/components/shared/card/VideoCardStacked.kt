@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -17,11 +18,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -29,6 +32,7 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarStack
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnailDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.focusSafeTextWidthFraction
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberMediaPalette
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.theme.videoCardGradient
@@ -57,6 +61,7 @@ internal fun VideoCardStacked(
             reason = reason,
             whyShown = whyShown,
             modifier = modifier,
+            previewContent = previewContent,
         )
         return
     }
@@ -225,8 +230,9 @@ private val TvFlatCardSpacing = 8.dp
  * scales to [TV_FOCUS_SCALE] around its centre while the row clamps to its bounds, so the first
  * card overhangs the row's left edge and the last its right edge, and every focused card overhangs
  * the top and bottom. Each side needs half the scale growth of that side's size. The card is a
- * 16:9 thumbnail, [TvFlatCardSpacing] below it, a two-line title, a channel line and a metadata
- * line; [titleLineHeight] and [bodyLineHeight] are the theme's line heights for those lines.
+ * 16:9 thumbnail, a two-line title, a channel line and a metadata line, with [TvFlatCardSpacing]
+ * between each pair; [titleLineHeight] and [bodyLineHeight] are the theme's line heights for
+ * those lines.
  */
 internal fun tvFlatCardFocusPadding(
     cardWidth: Dp,
@@ -234,12 +240,33 @@ internal fun tvFlatCardFocusPadding(
     bodyLineHeight: Dp,
 ): PaddingValues {
     val cardHeight =
-        cardWidth / MediaThumbnailDefaults.VideoAspectRatio + TvFlatCardSpacing +
+        cardWidth / MediaThumbnailDefaults.VideoAspectRatio + TvFlatCardSpacing * 3 +
             titleLineHeight * 2 + bodyLineHeight * 2
     return PaddingValues(
         horizontal = tvFocusOverhang(cardWidth),
         vertical = tvFocusOverhang(cardHeight),
     )
+}
+
+/**
+ * The same padding, with the line heights read from the theme: the flat TV card's title is
+ * titleLarge and its channel and metadata lines are bodyMedium, so these are the heights the card
+ * itself uses. Keep this in step with [TvFlatVideoCard] or a focused title clips again.
+ */
+@Composable
+internal fun tvFlatCardFocusPadding(cardWidth: Dp): PaddingValues {
+    val density = LocalDensity.current
+    val titleLineHeight =
+        with(density) {
+            MaterialTheme.typography.titleLarge.lineHeight
+                .toDp()
+        }
+    val bodyLineHeight =
+        with(density) {
+            MaterialTheme.typography.bodyMedium.lineHeight
+                .toDp()
+        }
+    return tvFlatCardFocusPadding(cardWidth, titleLineHeight, bodyLineHeight)
 }
 
 /**
@@ -257,6 +284,7 @@ private fun TvFlatVideoCard(
     reason: String?,
     whyShown: String?,
     modifier: Modifier = Modifier,
+    previewContent: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val watchProgress = rememberWatchProgress(video.id)
     val sheets = remember { VideoCardSheetState() }
@@ -291,49 +319,77 @@ private fun TvFlatVideoCard(
                     .videoCardClickable(state, onClick),
             verticalArrangement = Arrangement.spacedBy(TvFlatCardSpacing),
         ) {
-            VideoCardThumbnail(
-                state = state,
-                isUpcoming = video.isUpcoming,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Text(
-                text = state.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (showChannel) {
+            // The settled-focus preview draws over the thumbnail, clipped to the same
+            // shape; the surface itself stays transparent until the first preview frame
+            // renders, so the thumbnail underneath is the placeholder and nothing in
+            // the card moves, resizes or reflows when the preview starts or stops.
+            Box(Modifier.fillMaxWidth()) {
+                VideoCardThumbnail(
+                    state = state,
+                    isUpcoming = video.isUpcoming,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (previewContent != null) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(MaterialTheme.shapes.medium),
+                    ) {
+                        previewContent()
+                    }
+                }
+            }
+            // The text sits in a centred column narrower than the card by the focus overhang on
+            // each side: the card scales to TV_FOCUS_SCALE around its centre while the text is
+            // clipped to the card's layout bounds, so a full-width title loses its first and last
+            // characters when focused. This wide, the scaled text spans the card, with a hair
+            // to spare.
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth(focusSafeTextWidthFraction(TV_FOCUS_SCALE))
+                        .align(Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(TvFlatCardSpacing),
+            ) {
                 Text(
-                    text = state.channelName,
+                    text = state.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showChannel) {
+                    Text(
+                        text = state.channelName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.videoCardChannelClickable(state),
+                    )
+                }
+                Text(
+                    text =
+                        videoMetadataLine(
+                            video = video,
+                            isUpcoming = video.isUpcoming,
+                            channelName = state.channelName,
+                            includeChannel = false,
+                        ),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color =
+                        if (video.isUpcoming) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.videoCardChannelClickable(state),
                 )
+                MembersOnlyLabel(video)
+                reason?.let { CardReasonLabel(it) }
             }
-            Text(
-                text =
-                    videoMetadataLine(
-                        video = video,
-                        isUpcoming = video.isUpcoming,
-                        channelName = state.channelName,
-                        includeChannel = false,
-                    ),
-                style = MaterialTheme.typography.bodyMedium,
-                color =
-                    if (video.isUpcoming) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            MembersOnlyLabel(video)
-            reason?.let { CardReasonLabel(it) }
         }
     }
 

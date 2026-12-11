@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.screens.home
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,7 +29,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -122,6 +122,28 @@ internal fun HomeFeedGrid(
                 shelves = if (uiState.isGuest) uiState.shelves else emptyList(),
             )
         }
+    // The preview state and lifecycle handling are shared by both paths below: the phone
+    // grid previews the most-visible card while scrolling, the TV shelf grid previews the
+    // settled focused card. Both pause with the screen and release the player on dispose.
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val previewVideoId by FeedPreviewController.previewVideoId.collectAsState()
+    val previewReady by FeedPreviewController.previewReady.collectAsState()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_PAUSE -> FeedPreviewController.pause()
+                    Lifecycle.Event.ON_RESUME -> FeedPreviewController.resume()
+                    else -> Unit
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(Unit) { onDispose { FeedPreviewController.release() } }
+
     // TV renders the same rows as horizontal shelves instead of the phone's vertical grid, so
     // the remote moves along a shelf and down between shelves. Each shelf is one row of the
     // whole run, and it reports its own truly visible cards for the viewport prefetch: a
@@ -148,6 +170,8 @@ internal fun HomeFeedGrid(
             channelMemoryReason = channelMemoryReason,
             onInterestClick = onInterestClick,
             onShelfViewportChanged = onTvShelfViewportChanged,
+            previewVideoId = previewVideoId,
+            previewReady = previewReady,
             modifier = modifier,
         )
         return
@@ -164,46 +188,20 @@ internal fun HomeFeedGrid(
         )
     val stripCardWidth = feedStripCardWidth(feedLayout.rowWidth, ContinueWatchingShelfDefaults.CardWidth)
 
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val previewVideoId by FeedPreviewController.previewVideoId.collectAsState()
-    val previewReady by FeedPreviewController.previewReady.collectAsState()
-
-    DisposableEffect(lifecycleOwner) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_PAUSE -> FeedPreviewController.pause()
-                    Lifecycle.Event.ON_RESUME -> FeedPreviewController.resume()
-                    else -> Unit
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    DisposableEffect(Unit) { onDispose { FeedPreviewController.release() } }
-
     // The most-visible card previews once scrolling settles; the dwell keeps a fast fling
     // from minting an extraction per card it passes. Live and upcoming videos never preview.
     // A Shorts shelf previews its first visible short the same way, fed by the shelf's own
     // visible-ids report, so the shelf is no longer the one row that never previews. The
     // effect restarts when that id changes, so a horizontal shelf swipe re-targets the
-    // preview without waiting for a vertical scroll.
-    // TV never previews: the remote moves focus from card to card, and a preview per stop
-    // used to start a full extraction plus a 720p video+audio decode inside the focused
-    // card — the lag felt while browsing. TV keeps the still thumbnails.
-    val isDpad = LocalDpadNavigation.current
+    // preview without waiting for a vertical scroll. TV previews live in TvHomeShelfGrid
+    // instead: the remote moves focus card to card, so a TV preview starts only after
+    // focus has settled on one card, never while browsing.
     val batterySaver = LocalBatterySaver.current
     var shelfFirstVisibleShortId by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(gridState, rows, shelfFirstVisibleShortId, batterySaver, isDpad) {
+    LaunchedEffect(gridState, rows, shelfFirstVisibleShortId, batterySaver) {
         // Battery saver: no feed previews at all — stop any playing one and stay stopped
         // until the saver is off again (the key change restarts the effect then).
         if (batterySaver) {
-            FeedPreviewController.stop()
-            return@LaunchedEffect
-        }
-        // TV: no feed previews at all, for the reason above.
-        if (isDpad) {
             FeedPreviewController.stop()
             return@LaunchedEffect
         }
@@ -470,8 +468,58 @@ private fun TvHomeShelfGrid(
     channelMemoryReason: String,
     onInterestClick: (String) -> Unit,
     onShelfViewportChanged: (Int) -> Unit,
+    previewVideoId: String?,
+    previewReady: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val batterySaver = LocalBatterySaver.current
+    // The card the remote is resting on, if it can preview. Focus reports arrive through
+    // each card's onFocusChanged (hasFocus, so moving between a card and its channel name
+    // does not count as leaving it); the tracker decides when a running or pending preview
+    // must stop, and the settle effect below asks it when the preview is due. A stop here
+    // is synchronous in the focus callback, so a preview never keeps playing — or keeps a
+    // pending start — past the frame focus moves on.
+    var tvFocusedVideoId by remember { mutableStateOf<String?>(null) }
+    val tvPreviewTracker = remember { TvFeedPreviewSettleTracker() }
+    val onTvCardFocusChanged: (Video, Boolean) -> Unit = { video, hasFocus ->
+        val nowMs = SystemClock.uptimeMillis()
+        if (hasFocus) {
+            val id = tvPreviewVideoId(video)
+            if (tvPreviewTracker.onFocusChanged(id, nowMs) == TvFeedPreviewDecision.Cancel) {
+                FeedPreviewController.stop()
+            }
+            tvFocusedVideoId = id
+        } else if (video.id == tvFocusedVideoId) {
+            if (tvPreviewTracker.onFocusChanged(null, nowMs) == TvFeedPreviewDecision.Cancel) {
+                FeedPreviewController.stop()
+            }
+            tvFocusedVideoId = null
+        }
+    }
+    // The preview starts only after focus has rested on one card for TV_PREVIEW_SETTLE_MS:
+    // the effect restarts on every focus move, so its delay is the settle, and the tracker
+    // is the second gate — it fires at most once per stop and only for the still-focused
+    // card. Nothing here runs while the remote is moving, and a preview that cannot start
+    // cheaply stays off rather than janking the browse: the player only re-points at a
+    // fixed 360p video-only stream (see playTvPreview), and the surface is a transparent
+    // overlay on the unchanged thumbnail, so starting or stopping it never reflows a card.
+    LaunchedEffect(tvFocusedVideoId, batterySaver) {
+        val id = tvFocusedVideoId
+        if (id == null) {
+            FeedPreviewController.stop()
+            return@LaunchedEffect
+        }
+        if (batterySaver) {
+            FeedPreviewController.stop()
+            tvPreviewTracker.onPreviewStopped()
+            return@LaunchedEffect
+        }
+        delay(TV_PREVIEW_SETTLE_MS)
+        tvPreviewTracker.settledVideoId(SystemClock.uptimeMillis())?.let { settledId ->
+            FeedPreviewController.playTvPreview(context, settledId)
+        }
+    }
     val dimens = LocalTvDimens.current
     val items = remember(rows) { tvHomeShelfItems(rows) }
     val cardWidth = tvShelfCardWidth(feedLayout.rowWidth, dimens.shelfCardsPerRow, dimens.shelfCardSpacing)
@@ -479,20 +527,8 @@ private fun TvHomeShelfGrid(
     // room inside the row the first card's title loses its first characters at the row's left edge
     // (the pivot clamps there), the last card's at the right, and the row's top and bottom cut the
     // thumbnail and the metadata line. The row's content padding holds that overhang on all four
-    // sides, sized from the card itself so it tracks the focus scale. These line heights must
-    // stay the styles the TV card itself uses, or a focused title clips again.
-    val density = LocalDensity.current
-    val titleLineHeight =
-        with(density) {
-            MaterialTheme.typography.titleLarge.lineHeight
-                .toDp()
-        }
-    val bodyLineHeight =
-        with(density) {
-            MaterialTheme.typography.bodyMedium.lineHeight
-                .toDp()
-        }
-    val shelfFocusPadding = tvFlatCardFocusPadding(cardWidth, titleLineHeight, bodyLineHeight)
+    // sides, sized from the card itself so it tracks the focus scale.
+    val shelfFocusPadding = tvFlatCardFocusPadding(cardWidth)
     val stripCardWidth = feedStripCardWidth(feedLayout.rowWidth, ContinueWatchingShelfDefaults.CardWidth)
     val videos = uiState.videos
     // The grid-level viewport flow reads video ids off grid items, and a shelf's key is not one,
@@ -565,6 +601,17 @@ private fun TvHomeShelfGrid(
                                         reason = reason,
                                         whyShown = uiState.origins[video.id]?.label(),
                                         modifier = Modifier.width(cardWidth).testTag("home_video_card"),
+                                        onFocusChanged = { hasFocus -> onTvCardFocusChanged(video, hasFocus) },
+                                        previewContent =
+                                            if (video.id == previewVideoId) {
+                                                // No mute button: the TV preview is video-only
+                                                // and always muted, so there is no sound to
+                                                // toggle and no extra focus stop to trap the
+                                                // remote on its way to the next card.
+                                                { FeedPreviewSurface(previewReady, showMuteButton = false) }
+                                            } else {
+                                                null
+                                            },
                                     )
                                 }
                             }

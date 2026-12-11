@@ -1,6 +1,8 @@
 package io.github.shivytyahoo.glidetube.ui.tv.player
 
+import androidx.compose.ui.unit.dp
 import com.google.common.truth.Truth.assertThat
+import io.github.shivytyahoo.glidetube.ui.tv.player.state.TvOverlayMode
 import org.junit.Test
 
 class TvPlayerControlsTest {
@@ -80,5 +82,62 @@ class TvPlayerControlsTest {
         assertThat(keys).doesNotContain(TvPlayerUtilityKey.DOWNLOAD)
         assertThat(keys).doesNotContain(TvPlayerUtilityKey.COMMENTS)
         assertThat(keys.last()).isEqualTo(TvPlayerUtilityKey.RESIZE)
+    }
+
+    @Test
+    fun `title shows with transport while up next is closed`() {
+        assertThat(tvPlayerTitleVisible(TvOverlayMode.TRANSPORT, upNextShown = false)).isTrue()
+    }
+
+    @Test
+    fun `title shows with the seek bar alone while up next is closed`() {
+        assertThat(tvPlayerTitleVisible(TvOverlayMode.SEEK, upNextShown = false)).isTrue()
+    }
+
+    @Test
+    fun `title steps aside while up next is open`() {
+        assertThat(tvPlayerTitleVisible(TvOverlayMode.TRANSPORT, upNextShown = true)).isFalse()
+    }
+
+    @Test
+    fun `title stays hidden with the controls hidden or a panel open`() {
+        assertThat(tvPlayerTitleVisible(TvOverlayMode.HIDDEN, upNextShown = false)).isFalse()
+        assertThat(tvPlayerTitleVisible(TvOverlayMode.PANEL, upNextShown = false)).isFalse()
+    }
+
+    @Test
+    fun `rail cap leaves the chrome room on a 1080p screen`() {
+        assertThat(tvUpNextMaxHeight(540.dp, 27.dp, hasChapters = false, hasSeekBar = true))
+            .isEqualTo(309.dp)
+    }
+
+    @Test
+    fun `rail cap on a 720p screen`() {
+        assertThat(tvUpNextMaxHeight(577.dp, 27.dp, hasChapters = false, hasSeekBar = true))
+            .isEqualTo(346.dp)
+    }
+
+    @Test
+    fun `chapters reserve their title line in the rail cap`() {
+        assertThat(tvUpNextMaxHeight(540.dp, 27.dp, hasChapters = true, hasSeekBar = true))
+            .isEqualTo(277.dp)
+    }
+
+    @Test
+    fun `live rail gets the seek row room back`() {
+        assertThat(tvUpNextMaxHeight(540.dp, 27.dp, hasChapters = false, hasSeekBar = false))
+            .isEqualTo(353.dp)
+    }
+
+    @Test
+    fun `rail cap on a 4k screen fits the whole rail`() {
+        assertThat(tvUpNextMaxHeight(1080.dp, 27.dp, hasChapters = false, hasSeekBar = true))
+            .isEqualTo(849.dp)
+    }
+
+    @Test
+    fun `rail cap never goes negative on a tiny screen`() {
+        assertThat(tvUpNextMaxHeight(200.dp, 27.dp, hasChapters = false, hasSeekBar = true))
+            .isEqualTo(0.dp)
     }
 }
