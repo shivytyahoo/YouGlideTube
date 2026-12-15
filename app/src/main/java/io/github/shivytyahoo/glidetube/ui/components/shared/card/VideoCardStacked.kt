@@ -225,6 +225,12 @@ internal fun VideoCardStacked(
 private val TvFlatCardSpacing = 8.dp
 
 /**
+ * The room under the flat TV card's last text line. The focus ring is drawn inside the card's
+ * bounds, so without this the ring's bottom stroke cuts through the views-and-age line.
+ */
+private val TvFlatCardBottomPadding = 12.dp
+
+/**
  * The padding a TV shelf row needs around its cards so a focused card stays whole: the card
  * scales to [TV_FOCUS_SCALE] around its centre while the row clamps to its bounds, so the first
  * card overhangs the row's left edge and the last its right edge, and every focused card overhangs
@@ -240,7 +246,7 @@ internal fun tvFlatCardFocusPadding(
 ): PaddingValues {
     val cardHeight =
         cardWidth / MediaThumbnailDefaults.VideoAspectRatio + TvFlatCardSpacing * 3 +
-            titleLineHeight * 2 + bodyLineHeight * 2
+            titleLineHeight * 2 + bodyLineHeight * 2 + TvFlatCardBottomPadding
     return PaddingValues(
         horizontal = tvFocusOverhang(cardWidth),
         vertical = tvFocusOverhang(cardHeight),
@@ -348,7 +354,8 @@ private fun TvFlatVideoCard(
                 modifier =
                     Modifier
                         .fillMaxWidth(focusSafeTextWidthFraction(TV_FOCUS_SCALE))
-                        .align(Alignment.CenterHorizontally),
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = TvFlatCardBottomPadding),
                 verticalArrangement = Arrangement.spacedBy(TvFlatCardSpacing),
             ) {
                 Text(

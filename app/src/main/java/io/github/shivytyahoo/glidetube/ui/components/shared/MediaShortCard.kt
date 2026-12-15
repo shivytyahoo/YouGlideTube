@@ -83,6 +83,7 @@ fun MediaShortCard(
     Column(
         modifier =
             modifier
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .pressScale(interactionSource)
                 .combinedClickable(
                     interactionSource = interactionSource,
@@ -142,6 +143,11 @@ fun MediaShortCard(
                 Spacer(modifier = Modifier.weight(1f))
             }
             trailingContent?.invoke()
+        }
+        // Room under the views line on TV, so the focus highlight's bottom edge clears the
+        // text instead of cutting through it.
+        if (LocalDpadNavigation.current) {
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 

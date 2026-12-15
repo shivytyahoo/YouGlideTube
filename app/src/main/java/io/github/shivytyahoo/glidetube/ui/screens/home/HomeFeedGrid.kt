@@ -97,10 +97,12 @@ internal fun HomeFeedGrid(
 ) {
     val videos = uiState.videos
     val channelMemoryReason = stringResource(R.string.home_reason_channel_memory)
+    val dpad = LocalDpadNavigation.current
     val rows =
         remember(
             videos,
             feedLayout.columns,
+            dpad,
             uiState.continueWatchingVideos.isNotEmpty(),
             showShorts && uiState.shorts.isNotEmpty(),
             showGreeting,
@@ -111,7 +113,12 @@ internal fun HomeFeedGrid(
         ) {
             homeFeedRows(
                 videos = videos,
-                columns = feedLayout.columns,
+                // On TV the feed is shelves, not a grid: cutting the first run at the column
+                // count capped the Recommended shelf at four cards and stranded the rest of
+                // the feed in a second, untitled shelf below. One endless run instead — the
+                // shelf scrolls right and the viewport prefetch keeps appending pages to it,
+                // while Continue Watching and Shorts sit in their own shelves below.
+                columns = if (dpad) Int.MAX_VALUE else feedLayout.columns,
                 showContinueWatching = uiState.continueWatchingVideos.isNotEmpty(),
                 showShorts = showShorts && uiState.shorts.isNotEmpty(),
                 showGreeting = showGreeting,
@@ -445,6 +452,9 @@ internal fun tvShelfLastVisibleIndex(
 ): Int = visibleIds.maxOfOrNull { videoIndexById[it] ?: -1 } ?: -1
 
 private val TvShelfSpacing = 24.dp
+
+/** The gutter the shelf card width is sized against, so widening the visible gap keeps card size. */
+private val TvShelfCardWidthGutter = 8.dp
 private val TvShelfTitleSpacing = 12.dp
 
 /** TV home: the same feed as vertical shelves of horizontal card rows, with pivot scrolling. */
@@ -522,7 +532,9 @@ private fun TvHomeShelfGrid(
     }
     val dimens = LocalTvDimens.current
     val items = remember(rows) { tvHomeShelfItems(rows) }
-    val cardWidth = tvShelfCardWidth(feedLayout.rowWidth, dimens.shelfCardsPerRow, dimens.shelfCardSpacing)
+    // The card keeps the size the old 8 dp gutter gave it; the wider gutter between cards is
+    // paid by the shelf scrolling a little further, never by shrinking the cards.
+    val cardWidth = tvShelfCardWidth(feedLayout.rowWidth, dimens.shelfCardsPerRow, TvShelfCardWidthGutter)
     // The focused card scales around its centre while the shelf row clamps to its bounds: without
     // room inside the row the first card's title loses its first characters at the row's left edge
     // (the pivot clamps there), the last card's at the right, and the row's top and bottom cut the

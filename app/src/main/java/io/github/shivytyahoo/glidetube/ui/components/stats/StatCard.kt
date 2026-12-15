@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 private val CardPadding = 20.dp
 private val CardSpacing = 16.dp
@@ -120,6 +121,7 @@ fun StatRankRow(
     if (onClick != null) {
         SegmentedListItem(
             onClick = onClick,
+            modifier = Modifier.dpadFocusHighlight(shape),
             verticalAlignment = Alignment.CenterVertically,
             shapes = ListItemDefaults.shapes(shape = shape),
             colors = colors,

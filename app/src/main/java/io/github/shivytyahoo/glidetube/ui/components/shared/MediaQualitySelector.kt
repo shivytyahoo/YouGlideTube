@@ -12,9 +12,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +40,19 @@ fun <T> MediaQualitySelectorContent(
     groupedByResolution: Boolean,
     onOptionSelected: (T) -> Unit,
 ) {
+    // On a D-pad the list opens with focus on the quality already playing, so choosing
+    // 720p or 1080p starts from the checkmark instead of the top of the list.
+    val dpad = LocalDpadNavigation.current
+    val selectedFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (dpad) {
+            withFrameNanos {}
+            runCatching { selectedFocusRequester.requestFocus() }
+        }
+    }
+    val selectedModifier: (Boolean) -> Modifier = { selected ->
+        if (dpad && selected) Modifier.focusRequester(selectedFocusRequester) else Modifier
+    }
     if (!groupedByResolution) {
         val sorted = options.sortedByDescending { it.height }
         GlideRowGroup {
@@ -44,6 +62,7 @@ fun <T> MediaQualitySelectorContent(
                     supportingText = option.supportingText,
                     selected = option.selected,
                     shape = flowRowGroupShape(index, sorted.size),
+                    modifier = selectedModifier(option.selected),
                     onClick = { onOptionSelected(option.item) },
                 )
             }
@@ -66,6 +85,7 @@ fun <T> MediaQualitySelectorContent(
                 title = auto.label,
                 selected = auto.selected,
                 shape = flowRowGroupShape(0, rowCount),
+                modifier = selectedModifier(auto.selected),
                 onClick = { onOptionSelected(auto.item) },
             )
         }
@@ -79,6 +99,7 @@ fun <T> MediaQualitySelectorContent(
                     supportingText = option.supportingText,
                     selected = option.selected,
                     shape = flowRowGroupShape(rowIndex, rowCount),
+                    modifier = selectedModifier(option.selected),
                     onClick = { onOptionSelected(option.item) },
                 )
             } else {
@@ -86,6 +107,7 @@ fun <T> MediaQualitySelectorContent(
                     qualityLabel = group.first().resolutionLabel(),
                     codecOptions = codecOptions,
                     shape = flowRowGroupShape(rowIndex, rowCount),
+                    selectedModifier = selectedModifier,
                     onOptionSelected = onOptionSelected,
                 )
             }
@@ -99,6 +121,7 @@ private fun <T> MediaQualitySelectorCodecRow(
     qualityLabel: String,
     codecOptions: List<MediaQualitySelectorOption<T>>,
     shape: Shape,
+    selectedModifier: (Boolean) -> Modifier,
     onOptionSelected: (T) -> Unit,
 ) {
     val rowSelected = codecOptions.any { it.selected }
@@ -130,6 +153,7 @@ private fun <T> MediaQualitySelectorCodecRow(
                     label = option.codecLabel.ifBlank { option.label },
                     selected = option.selected,
                     onClick = { onOptionSelected(option.item) },
+                    modifier = selectedModifier(option.selected),
                 )
             }
         }

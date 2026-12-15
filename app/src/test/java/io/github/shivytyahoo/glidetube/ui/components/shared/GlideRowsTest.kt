@@ -8,6 +8,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -15,6 +16,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -280,6 +282,56 @@ class GlideRowsTest {
         assertThat(fast).isEqualTo(
             context.getString(R.string.playback_speed_multiplier, "1.5"),
         )
+    }
+
+    @Test
+    fun choiceDialogOpensWithFocusOnTheSelectedOptionOnTv() {
+        // The region/quality dialogs left the remote's cursor invisible and unplaced: on a
+        // D-pad the dialog now opens focused on the current choice.
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDpadNavigation provides true) {
+                    GlideChoiceDialog(
+                        title = "Select Region",
+                        options =
+                            listOf(
+                                GlideChoice("UK", "United Kingdom"),
+                                GlideChoice("US", "United States"),
+                                GlideChoice("UY", "Uruguay"),
+                            ),
+                        selected = "US",
+                        onSelect = {},
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("United States").assertIsFocused()
+    }
+
+    @Test
+    fun qualitySelectorOpensWithFocusOnThePlayingQualityOnTv() {
+        rule.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalDpadNavigation provides true) {
+                    MediaQualitySelectorContent(
+                        options =
+                            listOf(
+                                MediaQualitySelectorOption(item = "auto", height = 0, label = "Auto", selected = false),
+                                MediaQualitySelectorOption(item = "1080", height = 1080, label = "1080p", selected = true),
+                                MediaQualitySelectorOption(item = "720", height = 720, label = "720p", selected = false),
+                            ),
+                        groupedByResolution = false,
+                        onOptionSelected = {},
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("1080p").assertIsFocused()
     }
 
     private companion object {

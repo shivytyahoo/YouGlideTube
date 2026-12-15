@@ -30,6 +30,18 @@ class HomeFeedRowTest {
     }
 
     @Test
+    fun `an unbounded column count keeps one endless run before the shelves`() {
+        // TV passes Int.MAX_VALUE: the Recommended shelf holds the whole feed and keeps
+        // growing as pages append, instead of stopping at one grid row of cards.
+        val rows =
+            homeFeedRows(videos(20), columns = Int.MAX_VALUE, showContinueWatching = true, showShorts = true)
+
+        assertThat(rows.map { it.key })
+            .containsExactlyElementsIn((0 until 20).map { "$it" } + listOf("continue_watching_shelf", "shorts_shelf"))
+            .inOrder()
+    }
+
+    @Test
     fun `no videos means no shelves`() {
         assertThat(homeFeedRows(emptyList(), columns = 3, showContinueWatching = true, showShorts = true)).isEmpty()
     }

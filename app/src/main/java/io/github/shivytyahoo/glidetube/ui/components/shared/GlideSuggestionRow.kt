@@ -48,7 +48,7 @@ fun GlideSuggestionRow(
     val label = remember(text, query) { emphasiseCompletion(text, query) }
     ListItem(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.dpadFocusHighlight(),
         leadingContent = {
             if (leadingImageUrl.isNullOrBlank()) {
                 Icon(imageVector = leadingIcon, contentDescription = null)

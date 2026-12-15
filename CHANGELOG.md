@@ -4,6 +4,9 @@
 
 - Shorts no longer freeze for good: when a Short's stream is refused mid-playback, the app swaps to a fresh source and keeps playing — and if that fails it re-resolves and resumes near where it stopped, on phone and TV
 - Swiping away and back or tapping a frozen Short recovers it too, instead of leaving the last frame stuck on screen
+- On TV the remote's cursor is now clearly visible in every selection list — region, quality in videos and Shorts, playback method, speed, audio tracks, subtitles and settings choices all highlight the focused option, and each list opens on the option already chosen instead of leaving you to guess
+- TV home cards have breathing room again: wider gaps between cards, and the focus border around a card no longer cuts through the views-and-age line
+- The Recommended row on TV no longer stops after a few videos: keep scrolling right and more videos keep loading, endlessly
 
 ## 1.1.6 — 2026-12-01
 

@@ -155,7 +155,7 @@ fun ContinueWatchingShelf(
                         vertical = it.calculateTopPadding(),
                     )
                 } ?: PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (LocalDpadNavigation.current) 16.dp else 10.dp),
         ) {
             items(uniqueEntries, key = { it.videoId }) { entry ->
                 ContinueWatchingCard(
@@ -327,6 +327,11 @@ private fun ShelfVideoCardContent(
                 }
             }
             trailingContent?.invoke()
+        }
+        // Room under the last text line on TV, so the focus ring drawn inside the card's
+        // bounds clears the channel name instead of cutting through it.
+        if (LocalDpadNavigation.current) {
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }

@@ -49,6 +49,30 @@ class TvHomeShelfGroupingTest {
     }
 
     @Test
+    fun `the TV rows make one endless Recommended shelf above the other shelves`() {
+        val feed = videos(20)
+        val rows =
+            homeFeedRows(feed, columns = Int.MAX_VALUE, showContinueWatching = true, showShorts = true)
+        val items = tvHomeShelfItems(rows)
+
+        assertThat(items.map { it.key })
+            .containsExactly("tv_shelf:0", "continue_watching_shelf", "shorts_shelf")
+            .inOrder()
+        val recommended = items.filterIsInstance<TvHomeShelfItem.Videos>().single()
+        assertThat(recommended.showTitle).isTrue()
+        assertThat(recommended.videos).hasSize(20)
+
+        // A prefetched page appends to the same shelf under the same key, so the row the
+        // remote is scrolling simply gets longer.
+        val grown =
+            tvHomeShelfItems(
+                homeFeedRows(videos(44), columns = Int.MAX_VALUE, showContinueWatching = true, showShorts = true),
+            )
+        assertThat(grown.first().key).isEqualTo("tv_shelf:0")
+        assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().single().videos).hasSize(44)
+    }
+
+    @Test
     fun `no rows means no shelves`() {
         assertThat(tvHomeShelfItems(emptyList())).isEmpty()
     }

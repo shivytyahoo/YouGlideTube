@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.player.dlna.DlnaDevice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 /** DLNA / UPnP device-picker dialog shown when the cast button is pressed. */
 @Composable
@@ -78,6 +79,7 @@ internal fun DlnaDevicePickerDialog(
                                 modifier =
                                     Modifier
                                         .fillMaxWidth()
+                                        .dpadFocusHighlight()
                                         .clickable { onDeviceSelected(device) }
                                         .padding(vertical = 12.dp, horizontal = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,

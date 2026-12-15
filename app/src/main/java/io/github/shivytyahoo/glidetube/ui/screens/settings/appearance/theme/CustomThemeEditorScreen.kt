@@ -48,6 +48,7 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.nav
 import io.github.shivytyahoo.glidetube.ui.components.settings.toggleGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideColorPickerDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.settings.appearance.themeVariantLabel
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.CustomThemeIndex
 import io.github.shivytyahoo.glidetube.ui.theme.CustomTheme
@@ -178,6 +179,7 @@ private fun ColorRoleRow(
 ) {
     SegmentedListItem(
         onClick = onClick,
+        modifier = Modifier.dpadFocusHighlight(shape),
         verticalAlignment = Alignment.CenterVertically,
         shapes = ListItemDefaults.shapes(shape = shape),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),

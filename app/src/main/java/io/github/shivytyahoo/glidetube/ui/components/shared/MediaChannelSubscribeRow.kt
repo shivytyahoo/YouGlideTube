@@ -41,6 +41,7 @@ fun MediaChannelSubscribeRow(
 ) {
     val colors = MaterialTheme.colorScheme
     SegmentedListItem(
+        modifier = Modifier.dpadFocusHighlight(shape),
         shapes = ListItemDefaults.shapes(shape = shape),
         verticalAlignment = Alignment.CenterVertically,
         colors =

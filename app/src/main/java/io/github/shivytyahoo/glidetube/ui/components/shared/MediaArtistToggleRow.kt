@@ -34,7 +34,7 @@ fun MediaArtistToggleRow(
 ) {
     val toggleDescription = stringResource(if (picked) R.string.favourite_artists_remove else R.string.favourite_artists_add, name)
     SegmentedListItem(
-        modifier = modifier,
+        modifier = modifier.dpadFocusHighlight(shape),
         verticalAlignment = Alignment.CenterVertically,
         shapes = ListItemDefaults.shapes(shape = shape),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),

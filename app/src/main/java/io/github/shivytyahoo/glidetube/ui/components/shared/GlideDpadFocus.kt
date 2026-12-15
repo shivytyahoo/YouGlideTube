@@ -3,6 +3,8 @@ package io.github.shivytyahoo.glidetube.ui.components.shared
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -10,7 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -19,12 +23,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 
 /**
@@ -47,6 +56,39 @@ object FocusLiftDefaults {
 
     /** Icon buttons and other small targets, which need a larger step to read as focused. */
     const val SMALL_SCALE = 1.1f
+}
+
+/** The focused row's tint: strong enough to read across a room, light enough to keep text clear. */
+private const val FOCUS_HIGHLIGHT_TINT_ALPHA = 0.16f
+
+/** The focused row's ring width: a hairline disappears at ten feet. */
+private val FocusHighlightRingWidth = 2.dp
+
+/**
+ * Makes D-pad focus unmistakable on a row or chip: a tinted fill and a ring in the theme's
+ * on-surface colour, drawn the instant focus lands — no animation, so a 2 GB TV pays nothing
+ * for it. A no-op unless [LocalDpadNavigation] is on, so phones render exactly as before.
+ *
+ * Material 3's list items draw no focus ring of their own — only a faint state-layer tint —
+ * which is why selection dialogs and quality lists left the remote's cursor invisible. Rows
+ * that cannot lift like cards (full-width options in a dialog or sheet) carry this instead.
+ * [shape] is the row's own shape; a square row gets the theme's medium corners so the
+ * highlight reads as a rounded band rather than a hard rectangle.
+ */
+@Composable
+fun Modifier.dpadFocusHighlight(shape: Shape = RectangleShape): Modifier {
+    if (!LocalDpadNavigation.current) return this
+    var focused by remember { mutableStateOf(false) }
+    val highlightShape = if (shape == RectangleShape) MaterialTheme.shapes.medium else shape
+    val ringColor = MaterialTheme.colorScheme.onSurface
+    val tintColor = ringColor.copy(alpha = FOCUS_HIGHLIGHT_TINT_ALPHA)
+    return onFocusChanged { focused = it.hasFocus }
+        .background(if (focused) tintColor else Color.Transparent, highlightShape)
+        .border(
+            width = FocusHighlightRingWidth,
+            color = if (focused) ringColor else Color.Transparent,
+            shape = highlightShape,
+        )
 }
 
 /**

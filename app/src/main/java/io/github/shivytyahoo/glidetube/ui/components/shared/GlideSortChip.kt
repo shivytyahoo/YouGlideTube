@@ -37,7 +37,7 @@ fun <T> GlideSortChip(
                 DropdownMenuItem(
                     text = { Text(label(option)) },
                     trailingIcon = if (option == selected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
-                    modifier = Modifier.semantics { this.selected = option == selected },
+                    modifier = Modifier.dpadFocusHighlight().semantics { this.selected = option == selected },
                     onClick = {
                         open = false
                         onSelected(option)

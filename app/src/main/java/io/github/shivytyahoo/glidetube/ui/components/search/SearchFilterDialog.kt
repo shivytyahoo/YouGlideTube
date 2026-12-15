@@ -40,6 +40,7 @@ import io.github.shivytyahoo.glidetube.data.local.UploadDate
 import io.github.shivytyahoo.glidetube.data.local.WatchState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 /**
  * Search filters, laid out the way YouTube's own dialog is: one row per single-choice group with
@@ -190,6 +191,7 @@ private fun <T> FilterRow(
                 val text = optionLabel(option)
                 DropdownMenuItem(
                     text = { Text(text) },
+                    modifier = Modifier.dpadFocusHighlight(),
                     onClick = {
                         expanded = false
                         onSelect(option)

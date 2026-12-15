@@ -114,7 +114,9 @@ fun MediaShortsShelf(
         LazyRow(
             state = rowState,
             contentPadding = StripContentPadding,
-            horizontalArrangement = Arrangement.spacedBy(ShortCardDefaults.StripSpacing),
+            // Wider on TV, where the focus highlight needs air around the focused reel.
+            horizontalArrangement =
+                Arrangement.spacedBy(if (LocalDpadNavigation.current) 14.dp else ShortCardDefaults.StripSpacing),
         ) {
             items(uniqueShorts, key = { it.id }) { short ->
                 MediaShortCard(

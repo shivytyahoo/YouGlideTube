@@ -155,7 +155,9 @@ internal fun HomeShelfRow(
                         vertical = it.calculateTopPadding(),
                     )
                 } ?: PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            // On TV a focused card overhangs its box by about 13 dp a side, so the phone's
+            // 14 dp gap would leave it touching its neighbour; 20 dp keeps clear air around it.
+            horizontalArrangement = Arrangement.spacedBy(if (LocalDpadNavigation.current) 20.dp else 14.dp),
         ) {
             items(shelf.videos, key = { it.id }) { video ->
                 LaunchedEffect(video.id, video.channelId, video.channelThumbnailUrl) {

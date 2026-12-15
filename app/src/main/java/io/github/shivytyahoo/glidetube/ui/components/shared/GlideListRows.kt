@@ -76,7 +76,7 @@ fun GlideSelectionRow(
         selected = selected,
         onClick = onClick,
         shapes = ListItemDefaults.shapes(shape = shape),
-        modifier = modifier.fillMaxWidth().groupedCardBorder(shape, MaterialTheme.colorScheme.outline),
+        modifier = modifier.fillMaxWidth().groupedCardBorder(shape, MaterialTheme.colorScheme.outline).dpadFocusHighlight(shape),
         enabled = enabled,
         supportingContent = rowSupportingContent(supportingText),
         leadingContent = rowLeadingContent(leadingIcon, null),
@@ -154,6 +154,7 @@ fun GlideNavRow(
             modifier
                 .fillMaxWidth()
                 .groupedCardBorder(shape, MaterialTheme.colorScheme.outline)
+                .dpadFocusHighlight(shape)
                 .then(if (stateDescription != null) Modifier.semantics { this.stateDescription = stateDescription } else Modifier),
         enabled = enabled,
         supportingContent = rowSupportingContent(supportingText),
@@ -192,6 +193,7 @@ fun GlideSwitchRow(
             modifier
                 .fillMaxWidth()
                 .groupedCardBorder(shape, MaterialTheme.colorScheme.outline)
+                .dpadFocusHighlight(shape)
                 .semantics {
                     role = Role.Switch
                     toggleableState = ToggleableState(checked)
@@ -330,8 +332,10 @@ private fun groupedContainerColor(shape: Shape): Color {
  * A grouped row is a card, so it carries the card's edge; an ungrouped row stays
  * borderless on whatever sheet or page holds it.
  */
-private fun Modifier.groupedCardBorder(shape: Shape, outline: Color): Modifier =
-    then(if (shape == RectangleShape) Modifier else Modifier.border(1.dp, outline.copy(alpha = 0.4f), shape))
+private fun Modifier.groupedCardBorder(
+    shape: Shape,
+    outline: Color,
+): Modifier = then(if (shape == RectangleShape) Modifier else Modifier.border(1.dp, outline.copy(alpha = 0.4f), shape))
 
 private fun rowHorizontalPadding(shape: Shape): Dp = if (shape == RectangleShape) RowHorizontalPadding else GroupedRowHorizontalPadding
 

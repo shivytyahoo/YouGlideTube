@@ -39,6 +39,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.SearchSummary
 import io.github.shivytyahoo.glidetube.innertube.pages.SearchSummaryKind
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.Dimensions
 
 /**
@@ -131,6 +132,7 @@ fun SearchSuggestionRow(
 ) {
     ListItem(
         onClick = onClick,
+        modifier = Modifier.dpadFocusHighlight(),
         leadingContent = {
             Icon(
                 imageVector = Icons.Rounded.Search,

@@ -22,7 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -71,9 +74,18 @@ fun <T> GlideChoiceDialog(
             if (query.isBlank()) options else options.filter { it.matches(query) }
         }
     val listState = rememberLazyListState()
+    // On a D-pad the dialog opens with focus on the current choice, not on the search field
+    // or nowhere: the remote's cursor starts where the checkmark is, and Up reaches search.
+    val dpad = LocalDpadNavigation.current
+    val selectedFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         val index = options.indexOfFirst { it.value == selected }
         if (index > 0) listState.scrollToItem(index)
+        if (dpad) {
+            // The selected row composes in the first layout pass after the scroll.
+            withFrameNanos {}
+            runCatching { selectedFocusRequester.requestFocus() }
+        }
     }
 
     GlideAlertDialog(
@@ -111,6 +123,12 @@ fun <T> GlideChoiceDialog(
                             supportingText = option.supportingText,
                             selected = option.value == selected,
                             showSelectedContainer = false,
+                            modifier =
+                                if (dpad && option.value == selected) {
+                                    Modifier.focusRequester(selectedFocusRequester)
+                                } else {
+                                    Modifier
+                                },
                             onClick = {
                                 onSelect(option.value)
                                 if (dismissOnSelect) onDismiss()

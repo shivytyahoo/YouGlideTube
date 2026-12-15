@@ -47,6 +47,7 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestinatio
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsPage
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsTarget
 import io.github.shivytyahoo.glidetube.ui.components.settings.nav
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.AboutIndex
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.DestinationIndex
 
@@ -162,6 +163,7 @@ private fun CreatorRow(
     var avatarLoaded by remember { mutableStateOf(false) }
     SegmentedListItem(
         onClick = onClick,
+        modifier = Modifier.dpadFocusHighlight(shape),
         verticalAlignment = Alignment.CenterVertically,
         shapes = ListItemDefaults.shapes(shape = shape),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
