@@ -14,7 +14,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -22,6 +21,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 data class MediaQualitySelectorOption<T>(
     val item: T,
@@ -47,7 +47,7 @@ fun <T> MediaQualitySelectorContent(
         if (dpad) {
             // The selected row may compose a few frames after the sheet's enter pass.
             repeat(FOCUS_REQUEST_ATTEMPTS) {
-                withFrameNanos {}
+                delay(FOCUS_REQUEST_RETRY_MS)
                 if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
         }
@@ -174,3 +174,4 @@ private fun MediaQualitySelectorOption<*>.resolutionLabel(): String =
     }
 
 private const val FOCUS_REQUEST_ATTEMPTS = 30
+private const val FOCUS_REQUEST_RETRY_MS = 50L

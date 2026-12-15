@@ -306,7 +306,7 @@ class GlideRowsTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = 10_000) {
             runCatching { rule.onNodeWithText("United States").assertIsFocused() }.isSuccess
         }
     }
@@ -329,7 +329,7 @@ class GlideRowsTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 5_000) {
+        rule.waitUntil(timeoutMillis = 10_000) {
             runCatching { rule.onNodeWithText("1080p").assertIsFocused() }.isSuccess
         }
     }

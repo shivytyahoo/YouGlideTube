@@ -22,7 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.utils.foldForSearch
+import kotlinx.coroutines.delay
 
 /** One option of a [GlideChoiceDialog]. */
 @Immutable
@@ -84,7 +84,7 @@ fun <T> GlideChoiceDialog(
             // The selected row composes after the scroll and the dialog's enter pass, so
             // keep asking across a few frames until the requester is attached.
             repeat(FOCUS_REQUEST_ATTEMPTS) {
-                withFrameNanos {}
+                delay(FOCUS_REQUEST_RETRY_MS)
                 if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
             }
         }
@@ -149,6 +149,7 @@ fun <T> GlideChoiceDialog(
 }
 
 private const val FOCUS_REQUEST_ATTEMPTS = 30
+private const val FOCUS_REQUEST_RETRY_MS = 50L
 
 private fun GlideChoice<*>.matches(query: String): Boolean {
     val needle = query.foldForSearch()
