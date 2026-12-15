@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -54,7 +55,7 @@ fun <T> MediaQualitySelectorContent(
         }
     }
     val selectedModifier: (Boolean) -> Modifier = { selected ->
-        if (dpad && selected) Modifier.focusRequester(selectedFocusRequester) else Modifier
+        if (dpad && selected) Modifier.focusRequester(selectedFocusRequester).focusGroup() else Modifier
     }
     if (!groupedByResolution) {
         val sorted = options.sortedByDescending { it.height }

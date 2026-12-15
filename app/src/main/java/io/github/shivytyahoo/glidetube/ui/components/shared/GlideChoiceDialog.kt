@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -128,7 +129,7 @@ fun <T> GlideChoiceDialog(
                             showSelectedContainer = false,
                             modifier =
                                 if (dpad && option.value == selected) {
-                                    Modifier.focusRequester(selectedFocusRequester)
+                                    Modifier.focusRequester(selectedFocusRequester).focusGroup()
                                 } else {
                                     Modifier
                                 },
