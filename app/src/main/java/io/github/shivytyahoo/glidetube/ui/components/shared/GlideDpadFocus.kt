@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -208,4 +209,25 @@ fun AnimatedVisibilityScope.dpadFocusOnEnter(): Modifier {
         requester.requestFocus()
     }
     return Modifier.focusRequester(requester).focusGroup()
+}
+
+/**
+ * Wraps the row a D-pad list opens on. The requester sits on a focus group around the row,
+ * not on the row itself: a list item's own modifier chain carries the group and the
+ * clickable on one node, and a request there never lands on the item. Entering the group
+ * focuses the row inside it.
+ */
+@Composable
+fun DpadInitialFocusBox(
+    requester: FocusRequester,
+    enabled: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        content()
+        return
+    }
+    Box(modifier = Modifier.focusRequester(requester).focusGroup()) {
+        content()
+    }
 }

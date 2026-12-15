@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared
 
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,7 +25,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -122,22 +120,21 @@ fun <T> GlideChoiceDialog(
                     modifier = Modifier.heightIn(max = listMaxHeight),
                 ) {
                     items(visible, key = { it.value.toString() }) { option ->
-                        GlideSelectionRow(
-                            title = option.label,
-                            supportingText = option.supportingText,
-                            selected = option.value == selected,
-                            showSelectedContainer = false,
-                            modifier =
-                                if (dpad && option.value == selected) {
-                                    Modifier.focusRequester(selectedFocusRequester).focusGroup()
-                                } else {
-                                    Modifier
+                        DpadInitialFocusBox(
+                            requester = selectedFocusRequester,
+                            enabled = dpad && option.value == selected,
+                        ) {
+                            GlideSelectionRow(
+                                title = option.label,
+                                supportingText = option.supportingText,
+                                selected = option.value == selected,
+                                showSelectedContainer = false,
+                                onClick = {
+                                    onSelect(option.value)
+                                    if (dismissOnSelect) onDismiss()
                                 },
-                            onClick = {
-                                onSelect(option.value)
-                                if (dismissOnSelect) onDismiss()
-                            },
-                        )
+                            )
+                        }
                     }
                 }
                 footer?.invoke()
