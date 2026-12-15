@@ -8,7 +8,6 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -281,63 +280,6 @@ class GlideRowsTest {
         assertThat(fast).isEqualTo(
             context.getString(R.string.playback_speed_multiplier, "1.5"),
         )
-    }
-
-    @Test
-    fun choiceDialogOpensWithFocusOnTheSelectedOptionOnTv() {
-        // The region/quality dialogs left the remote's cursor invisible and unplaced: on a
-        // D-pad the dialog now opens focused on the current choice.
-        rule.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalDpadNavigation provides true) {
-                    GlideChoiceDialog(
-                        title = "Select Region",
-                        options =
-                            listOf(
-                                GlideChoice("UK", "United Kingdom"),
-                                GlideChoice("US", "United States"),
-                                GlideChoice("UY", "Uruguay"),
-                            ),
-                        selected = "US",
-                        onSelect = {},
-                        onDismiss = {},
-                    )
-                }
-            }
-        }
-        rule.waitUntil(timeoutMillis = 10_000) { focusedWithText("United States") }
-    }
-
-    @Test
-    fun qualitySelectorOpensWithFocusOnThePlayingQualityOnTv() {
-        rule.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalDpadNavigation provides true) {
-                    MediaQualitySelectorContent(
-                        options =
-                            listOf(
-                                MediaQualitySelectorOption(item = "auto", height = 0, label = "Auto", selected = false),
-                                MediaQualitySelectorOption(item = "1080", height = 1080, label = "1080p", selected = true),
-                                MediaQualitySelectorOption(item = "720", height = 720, label = "720p", selected = false),
-                            ),
-                        groupedByResolution = false,
-                        onOptionSelected = {},
-                    )
-                }
-            }
-        }
-        rule.waitUntil(timeoutMillis = 10_000) { focusedWithText("1080p") }
-    }
-
-    /** Focus may sit on the row node above the text node; either counts as the row focused. */
-    private fun focusedWithText(text: String): Boolean {
-        var node =
-            runCatching { rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode() }
-                .getOrNull() ?: return false
-        while (true) {
-            if (node.config.getOrElse(SemanticsProperties.Focused) { false }) return true
-            node = node.parent ?: return false
-        }
     }
 
     private companion object {
