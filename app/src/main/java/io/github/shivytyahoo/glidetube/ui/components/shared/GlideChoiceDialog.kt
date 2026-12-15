@@ -82,9 +82,12 @@ fun <T> GlideChoiceDialog(
         val index = options.indexOfFirst { it.value == selected }
         if (index > 0) listState.scrollToItem(index)
         if (dpad) {
-            // The selected row composes in the first layout pass after the scroll.
-            withFrameNanos {}
-            runCatching { selectedFocusRequester.requestFocus() }
+            // The selected row composes after the scroll and the dialog's enter pass, so
+            // keep asking across a few frames until the requester is attached.
+            repeat(FOCUS_REQUEST_ATTEMPTS) {
+                withFrameNanos {}
+                if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
         }
     }
 
@@ -146,6 +149,8 @@ fun <T> GlideChoiceDialog(
         },
     )
 }
+
+private const val FOCUS_REQUEST_ATTEMPTS = 30
 
 private fun GlideChoice<*>.matches(query: String): Boolean {
     val needle = query.foldForSearch()

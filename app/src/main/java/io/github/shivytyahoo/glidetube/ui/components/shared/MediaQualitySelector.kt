@@ -46,8 +46,11 @@ fun <T> MediaQualitySelectorContent(
     val selectedFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         if (dpad) {
-            withFrameNanos {}
-            runCatching { selectedFocusRequester.requestFocus() }
+            // The selected row may compose a few frames after the sheet's enter pass.
+            repeat(FOCUS_REQUEST_ATTEMPTS) {
+                withFrameNanos {}
+                if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            }
         }
     }
     val selectedModifier: (Boolean) -> Modifier = { selected ->
@@ -166,3 +169,5 @@ private fun MediaQualitySelectorOption<*>.resolutionLabel(): String =
     } else {
         label
     }
+
+private const val FOCUS_REQUEST_ATTEMPTS = 30

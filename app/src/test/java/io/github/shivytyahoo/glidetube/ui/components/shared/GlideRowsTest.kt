@@ -306,9 +306,9 @@ class GlideRowsTest {
                 }
             }
         }
-        rule.waitForIdle()
-
-        rule.onNodeWithText("United States").assertIsFocused()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { rule.onNodeWithText("United States").assertIsFocused() }.isSuccess
+        }
     }
 
     @Test
@@ -329,9 +329,9 @@ class GlideRowsTest {
                 }
             }
         }
-        rule.waitForIdle()
-
-        rule.onNodeWithText("1080p").assertIsFocused()
+        rule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { rule.onNodeWithText("1080p").assertIsFocused() }.isSuccess
+        }
     }
 
     private companion object {
