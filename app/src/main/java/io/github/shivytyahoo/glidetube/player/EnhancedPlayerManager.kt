@@ -1122,8 +1122,15 @@ class EnhancedPlayerManager private constructor() {
 
                     if (playbackState == Player.STATE_READY) {
                         releaseAdvanceWakeLock()
-                        autoNextLog("STATE_READY scheduling preload")
-                        preload.schedule()
+                        // On low-RAM TV the next video's extraction must not compete with the
+                        // current video's buffer at its shallowest moment; the near-end
+                        // trigger still resolves it in time to advance.
+                        if (appContext?.let { TvMemoryPolicy.isLowRamTv(it) } == true) {
+                            autoNextLog("STATE_READY preload deferred on low-RAM TV")
+                        } else {
+                            autoNextLog("STATE_READY scheduling preload")
+                            preload.schedule()
+                        }
                     }
 
                     if (playbackState == Player.STATE_READY && pendingInitialLiveEdgeSeek) {

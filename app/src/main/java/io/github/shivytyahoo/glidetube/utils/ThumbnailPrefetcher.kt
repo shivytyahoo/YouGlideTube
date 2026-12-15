@@ -64,6 +64,9 @@ object ThumbnailPrefetcher {
                 ImageRequest
                     .Builder(context)
                     .data(url)
+                    // Warm the disk entry only: a 1x1 decode costs nothing next to decoding
+                    // 24 full thumbnails and discarding them during the first scroll.
+                    .size(1, 1)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .build()

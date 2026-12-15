@@ -229,6 +229,18 @@ class QualityManager(
     }
 
     /**
+     * Buffer that must be ahead before Auto climbs a rung. On TV the gate is scaled to the
+     * TV buffer window: the phone gate (30 s) sat outside the low-RAM TV window, so no climb
+     * was ever reachable there and Auto stayed at the start-low rung.
+     */
+    private fun abrMinBufferForQualityIncreaseMs(): Int =
+        if (isTelevision) {
+            PlayerConfig.TV_ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS
+        } else {
+            PlayerConfig.ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS
+        }
+
+    /**
      * Whether a climb to [next] is proven on TV: below 1440p the phone gate is enough, but
      * a top rung needs a full minute banked and a sustained median from at least five
      * samples covering the rung's bitrate with headroom. A meter that cannot report
@@ -522,7 +534,7 @@ class QualityManager(
             // Media3 owns the ladder, but the load-time ceiling caps it at the start-low rung:
             // raise the ceiling one rung only once the buffer proves the link sustains more.
             // A pinned quality never reaches here (guard above), so this cannot raise a pin.
-            if (bufferedAheadMs < PlayerConfig.ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS) return
+            if (bufferedAheadMs < abrMinBufferForQualityIncreaseMs()) return
             val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: return
             val ceilingStream =
                 getWorkingStreams()
@@ -559,7 +571,7 @@ class QualityManager(
         }
         // Same gate as the ladder branch above: a reload-based step-up on a shallow buffer
         // discards what little is banked and reloads at a rung the link may not carry.
-        if (bufferedAheadMs < PlayerConfig.ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS) return
+        if (bufferedAheadMs < abrMinBufferForQualityIncreaseMs()) return
         val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: return
         val next =
             AutoQualityPolicy.stepUp(current, getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder) ?: return

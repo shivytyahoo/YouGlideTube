@@ -116,7 +116,13 @@ class PlayerFactory {
         val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
         val trackSelectionFactory =
             AdaptiveTrackSelection.Factory(
-                PlayerConfig.ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS,
+                // Same TV-scaled climb gate as QualityManager: the phone gate sits outside
+                // the low-RAM TV buffer window, so Media3 could never climb there either.
+                if (isTv) {
+                    PlayerConfig.TV_ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS
+                } else {
+                    PlayerConfig.ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS
+                },
                 // On TV a collapsed link steps down while 10 s are buffered instead of
                 // draining a full buffer for minutes at the top rung first.
                 if (isTv) PlayerConfig.TV_ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS else PlayerConfig.ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS,

@@ -2,8 +2,10 @@ package io.github.shivytyahoo.glidetube.player.preview
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -13,6 +15,7 @@ import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.VideoQuality
 import io.github.shivytyahoo.glidetube.player.cache.SharedPlayerCacheProvider
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
+import io.github.shivytyahoo.glidetube.player.factory.LoadControlFactory
 import io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor
 import io.github.shivytyahoo.glidetube.utils.NetworkState
 import kotlinx.coroutines.CoroutineScope
@@ -139,6 +142,7 @@ object FeedPreviewController {
         playInternal(context, videoId, isShort = false, tvLight = true)
     }
 
+    @OptIn(UnstableApi::class)
     private fun playInternal(
         context: Context,
         videoId: String,
@@ -157,24 +161,36 @@ object FeedPreviewController {
                 if (generation != playGeneration) return@launch
                 if (extracted == null || extracted.isLive || extracted.liveHlsUrl != null) return@launch
                 val candidates = extracted.videoFormats.filter { it.url != null }
+                // On TV prefer H.264: a VP9/AV1 360p preview can land on a software decoder
+                // and fight browsing for the weakest core on the box.
+                val pool =
+                    if (tvLight) {
+                        candidates.filter { it.mimeType.contains("avc1") }.ifEmpty { candidates }
+                    } else {
+                        candidates
+                    }
                 val format =
-                    candidates
+                    pool
                         .filter { (it.height ?: 0) in minOf(360, targetHeight)..maxOf(720, targetHeight) }
                         .minByOrNull { kotlin.math.abs((it.height ?: 0) - targetHeight) }
-                        ?: candidates.filter { (it.height ?: 0) >= 360 }.minByOrNull { it.height ?: Int.MAX_VALUE }
-                        ?: candidates.minByOrNull { it.height ?: Int.MAX_VALUE }
+                        ?: pool.filter { (it.height ?: 0) >= 360 }.minByOrNull { it.height ?: Int.MAX_VALUE }
+                        ?: pool.minByOrNull { it.height ?: Int.MAX_VALUE }
                 val url = format?.url ?: return@launch
                 val factory =
                     mediaSourceFactory ?: withContext(Dispatchers.IO) { buildFactory(context) }.also {
                         mediaSourceFactory = it
                     }
                 val current =
-                    player ?: ExoPlayer.Builder(context.applicationContext).build().also {
-                        it.volume = 0f
-                        it.repeatMode = Player.REPEAT_MODE_ONE
-                        it.addListener(readyListener)
-                        player = it
-                    }
+                    player ?: ExoPlayer
+                        .Builder(context.applicationContext)
+                        .apply { if (tvLight) setLoadControl(LoadControlFactory.forPreview()) }
+                        .build()
+                        .also {
+                            it.volume = 0f
+                            it.repeatMode = Player.REPEAT_MODE_ONE
+                            it.addListener(readyListener)
+                            player = it
+                        }
                 current.stop()
                 current.clearMediaItems()
                 current.volume = 0f

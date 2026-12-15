@@ -3307,11 +3307,15 @@ class PlayerPreferences(
 
     // Read-ahead: write the playing video ahead into the disk cache. Off by
     // default on TV — a 2 GB box pays for the sustained network and disk I/O
-    // with stutter — on everywhere else, as before. The user can still turn it on.
+    // with stutter — on everywhere else, as before. On low-RAM TV it never
+    // engages, even from a stored preference synced from the phone: the
+    // writer churns slow eMMC against the playing video's own loads.
     val diskReadAheadEnabled: Flow<Boolean> =
         context.playerPreferencesDataStore.data
             .map { preferences ->
-                preferences[Keys.DISK_READ_AHEAD_ENABLED] ?: TvMemoryPolicy.readAheadEnabledByDefault(isTvDevice)
+                val stored =
+                    preferences[Keys.DISK_READ_AHEAD_ENABLED] ?: TvMemoryPolicy.readAheadEnabledByDefault(isTvDevice)
+                stored && !TvMemoryPolicy.isLowRamTv(isTvDevice, memoryClassMb)
             }
 
     suspend fun setDiskReadAheadEnabled(enabled: Boolean) {

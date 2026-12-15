@@ -50,17 +50,21 @@ object LoadControlFactory {
         val isLowMemoryDevice = activityManager?.isLowRamDevice == true || memoryClassMb <= 256
         val isConstrainedHeap = isLowMemoryDevice || memoryClassMb <= 384
         val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
-        val longBufferActive = longBuffer && !isLowMemoryDevice
+        // One low-RAM TV definition (TvMemoryPolicy's 512 MB class), so the buffer profile
+        // below is the same one the rest of the TV policy assumes.
+        val isLowRamTv = isTv && memoryClassMb <= 512
+        val longBufferActive = longBuffer && !isLowMemoryDevice && !isLowRamTv
 
         val maxSafeMinBufferMs =
-            if (isLowMemoryDevice) {
-                PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_MIN_BUFFER_MS
-            } else {
-                PlayerConfig.MAX_SAFE_MAIN_MIN_BUFFER_MS
+            when {
+                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS
+                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_MIN_BUFFER_MS
+                else -> PlayerConfig.MAX_SAFE_MAIN_MIN_BUFFER_MS
             }
         val maxSafeBufferMs =
             when {
                 longBufferActive -> PlayerConfig.LONG_BUFFER_MAX_MS
+                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS
                 isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_BUFFER_MS
                 else -> PlayerConfig.MAX_SAFE_MAIN_BUFFER_MS
             }
@@ -75,6 +79,10 @@ object LoadControlFactory {
 
                 longBufferActive -> minOf(PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES, heapThirdBytes)
 
+                // The coherent low-RAM TV profile (see PlayerConfig): a real byte budget, so
+                // the loader banks the duration window instead of stopping at ~8 s.
+                isLowRamTv -> minOf(PlayerConfig.LOW_RAM_TV_TARGET_BUFFER_BYTES, heapThirdBytes)
+
                 isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAIN_TARGET_BUFFER_BYTES
 
                 // TV banks a full minute at 2160p VP9: 144 MB caps the buffer near 30 s at
@@ -88,7 +96,7 @@ object LoadControlFactory {
                 else -> PlayerConfig.MAIN_TARGET_BUFFER_BYTES
             }
         val backBufferMs =
-            if (isConstrainedHeap) {
+            if (isConstrainedHeap || isLowRamTv) {
                 PlayerConfig.LOW_MEMORY_BACK_BUFFER_DURATION_MS
             } else {
                 PlayerConfig.BACK_BUFFER_DURATION_MS
@@ -96,12 +104,21 @@ object LoadControlFactory {
 
         val buffers =
             BufferDurations.sanitize(
-                minMs = minMs,
+                // The low-RAM TV window is a floor as well as a cap: a stored phone-sized
+                // window must not shrink it back to the shallow profile it replaces.
+                minMs = if (isLowRamTv) maxOf(minMs, PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS) else minMs,
                 // Raising the cap alone would change nothing — the stored max is what binds —
                 // so the long buffer also raises the requested window to the cap.
-                maxMs = if (longBufferActive) maxOf(maxMs, PlayerConfig.LONG_BUFFER_MAX_MS) else maxMs,
+                maxMs =
+                    when {
+                        longBufferActive -> maxOf(maxMs, PlayerConfig.LONG_BUFFER_MAX_MS)
+                        isLowRamTv -> maxOf(maxMs, PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS)
+                        else -> maxMs
+                    },
                 playbackMs = playbackMs,
-                rebufferMs = rebufferMs,
+                // Resume sooner on low-RAM TV: waiting for 5 s banked after every hiccup
+                // reads as a hang on the couch.
+                rebufferMs = if (isLowRamTv) minOf(rebufferMs, PlayerConfig.LOW_RAM_TV_REBUFFER_MS) else rebufferMs,
                 maxSafeMinMs = maxSafeMinBufferMs,
                 maxSafeMaxMs = maxSafeBufferMs,
             )
@@ -110,7 +127,8 @@ object LoadControlFactory {
             TAG,
             "Buffer config: min=${buffers.minMs}ms, max=${buffers.maxMs}ms, playback=${buffers.playbackMs}ms, " +
                 "rebuffer=${buffers.rebufferMs}ms, target=${targetBufferBytes / 1024 / 1024}MB, " +
-                "back=${backBufferMs}ms, heap=${memoryClassMb}MB, longBuffer=$longBufferActive",
+                "back=${backBufferMs}ms, heap=${memoryClassMb}MB, tv=$isTv, lowRamTv=$isLowRamTv, " +
+                "lowRamDevice=${activityManager?.isLowRamDevice == true}, longBuffer=$longBufferActive",
         )
 
         return build(
@@ -137,6 +155,22 @@ object LoadControlFactory {
             backBufferMs = PlayerConfig.SHORTS_BACK_BUFFER_MS,
             retainBackBufferFromKeyframe = true,
             targetBufferBytes = PlayerConfig.SHORTS_TARGET_BUFFER_BYTES,
+        )
+
+    /**
+     * Feed preview: a moving thumbnail, so a few seconds banked is plenty. The default
+     * 50 s window downloads far past what a settled card ever shows and, on TV, competes
+     * with browsing for network and disk.
+     */
+    fun forPreview(): DefaultLoadControl =
+        build(
+            minMs = 3_000,
+            maxMs = 6_000,
+            playbackMs = 500,
+            rebufferMs = 1_000,
+            backBufferMs = 0,
+            retainBackBufferFromKeyframe = false,
+            targetBufferBytes = 2 * 1024 * 1024,
         )
 
     /**

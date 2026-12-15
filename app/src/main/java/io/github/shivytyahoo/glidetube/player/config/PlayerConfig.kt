@@ -264,6 +264,27 @@ object PlayerConfig {
     const val TV_TARGET_BUFFER_BYTES = 256 * 1024 * 1024
 
     /**
+     * The low-RAM TV buffer profile, as one coherent set. The phone low-memory leftovers it
+     * replaces (8 s min, 18 s max, 4 MB byte target) banked only ~8 s ahead at any rung above
+     * ~4 Mbps — the byte target binds first — so one network hiccup drained the buffer, and
+     * the 30 s climb gate could never be reached inside an 18 s window: Auto stayed at the
+     * start-low rung forever and a manual pin stuttered on the shallow buffer. 15 s/30 s with
+     * a 32 MB target banks a real cushion at 1080p and keeps the climb gate reachable.
+     */
+    const val LOW_RAM_TV_MIN_BUFFER_MS = 15_000
+    const val LOW_RAM_TV_MAX_BUFFER_MS = 30_000
+    const val LOW_RAM_TV_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
+    const val LOW_RAM_TV_REBUFFER_MS = 3_000
+
+    /**
+     * Buffer that must be ahead before Auto climbs a rung on TV. The phone gate (30 s) sits
+     * outside the low-RAM TV window above, which made every climb unreachable there; 12 s is
+     * inside the window and still follows demonstrated throughput. Top rungs keep their own
+     * stricter gate ([TV_TOP_RUNG_MIN_BUFFERED_MS]) with sustained-sample evidence.
+     */
+    const val TV_ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS = 12_000
+
+    /**
      * Media3 holds the current quality while more than this is buffered. At the phone value
      * (25 s) a collapsed link drains a full buffer for minutes before stepping down; on TV
      * 10 s steps down while there is still buffer to play through the switch.

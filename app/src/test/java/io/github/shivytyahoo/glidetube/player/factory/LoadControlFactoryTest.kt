@@ -21,8 +21,30 @@ class LoadControlFactoryTest {
     }
 
     @Test
-    fun `music profile is accepted by the load control`() {
-        LoadControlFactory.forMusic()
+    fun `preview profile is accepted by the load control`() {
+        LoadControlFactory.forPreview()
+    }
+
+    @Test
+    fun `low-RAM TV profile keeps the climb gate reachable inside its window`() {
+        // The regression this pins: an 18 s max window with a 30 s climb gate meant Auto
+        // could never climb on a low-RAM TV. The gate must sit inside the window, and the
+        // byte target must bank the window at 1080p bitrates instead of stopping at ~8 s.
+        assertContractHolds(
+            profile = "lowRamTv",
+            minMs = PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS,
+            maxMs = PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
+            playbackMs = 1_000,
+            rebufferMs = PlayerConfig.LOW_RAM_TV_REBUFFER_MS,
+        )
+        assertTrue(
+            "TV climb gate must be inside the low-RAM TV window",
+            PlayerConfig.TV_ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS < PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
+        )
+        assertTrue(
+            "low-RAM TV byte target must bank the min window at 1080p",
+            PlayerConfig.LOW_RAM_TV_TARGET_BUFFER_BYTES >= 16 * 1024 * 1024,
+        )
     }
 
     @Test

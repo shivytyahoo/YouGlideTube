@@ -11,6 +11,7 @@ import io.github.shivytyahoo.glidetube.data.local.SessionHistory
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.player.PlayerRelatedVideosPolicy
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.state.PlaybackCompletion
 import io.github.shivytyahoo.glidetube.player.stream.PlaybackPrefetcher
 import io.github.shivytyahoo.glidetube.utils.NetworkState
@@ -339,7 +340,9 @@ internal class WatchSessionTracker(
                 // way the official app prewarms the next stream. Direct-only like a tap warm,
                 // and never on a metered network — the tap that follows cancels this warm and
                 // the load joins it through the extractor's in-flight coalescing instead.
-                if (!NetworkState.isMetered(context)) {
+                // Skipped on low-RAM TV: the extraction would compete with the playing
+                // video's buffer, and the near-end preload already resolves the next video.
+                if (!NetworkState.isMetered(context) && !TvMemoryPolicy.isLowRamTv(context)) {
                     PlaybackPrefetcher.prefetch(related.first().id)
                 }
 
