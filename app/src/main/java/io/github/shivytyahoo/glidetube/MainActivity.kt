@@ -355,6 +355,13 @@ class MainActivity : ComponentActivity() {
                                     SideEffect {
                                         splashController.contentReady = true
                                         StartupSentinel.markReady(applicationContext)
+                                        // TVs that inset the window for system bars show the
+                                        // window background as strips above and below the
+                                        // picture; on TV that background is pure black, so
+                                        // playback never gets a theme-coloured border.
+                                        window.setBackgroundDrawable(
+                                            android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK),
+                                        )
                                     }
                                     GlideTvApp(
                                         deeplinkVideoId = deeplinkVideoId,

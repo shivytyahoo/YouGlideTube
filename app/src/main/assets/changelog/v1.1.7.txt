@@ -5,3 +5,6 @@ DATE: 2026-12-15
 • 📺 On TV the remote's cursor is now clearly visible in every selection list — region, quality in videos and Shorts, playback method, speed, audio tracks, subtitles and settings choices all highlight the focused option, and each list opens on the option already chosen instead of leaving you to guess
 • 📺 TV home cards have breathing room again: wider gaps between cards, and the focus border around a card no longer cuts through the views-and-age line
 • 📺 The Recommended row on TV no longer stops after a few videos: keep scrolling right and more videos keep loading, endlessly
+• 📺 On TV the Description panel no longer traps the remote: scroll down through the whole description and back up to the top, with the focused card always visible — chapters, transcript and queue rows highlight their focus too
+• 📺 TV playback is pure black edge to edge: no blue or theme-coloured border above or below the video in any resize mode or aspect ratio, Shorts included
+• 📺 Zoom to fill is smart on TV and phone: it scales from the real screen size and the video's own dimensions, fills the screen with the smallest centred crop, never stretches the picture, and recomputes when the quality changes — for 16:9, 4:3, vertical, ultrawide and square videos alike

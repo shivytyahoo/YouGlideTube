@@ -68,6 +68,33 @@ class TvResizeFrameTest {
     }
 
     @Test
+    fun `zoom to fill is a cover scale from the real screen and video size`() {
+        // Square and 4:3 on a 4K screen, ultrawide on 720p: the frame keeps the video's
+        // aspect exactly (never stretched), covers both screen axes, and touches the
+        // screen exactly on one axis — the smallest crop that fills.
+        val cases =
+            listOf(
+                Triple(1f, 3840, 2160),
+                Triple(4f / 3f, 3840, 2160),
+                Triple(9f / 16f, 3840, 2160),
+                Triple(21f / 9f, 1280, 720),
+                Triple(16f / 9f, 1280, 720),
+                Triple(1f, 1920, 1080),
+            )
+        for ((aspect, screenWidth, screenHeight) in cases) {
+            val frame = tvResizeFrame(TV_RESIZE_ZOOM_FILL, aspect, screenWidth, screenHeight)
+            assertThat(frame.width).isAtLeast(screenWidth)
+            assertThat(frame.height).isAtLeast(screenHeight)
+            assertThat(frame.width == screenWidth || frame.height == screenHeight).isTrue()
+            assertThat(frame.width.toFloat() / frame.height).isWithin(0.01f).of(aspect)
+        }
+        assertThat(tvResizeFrame(TV_RESIZE_ZOOM_FILL, 1f, 1920, 1080))
+            .isEqualTo(TvResizeFrame(1920, 1920))
+        assertThat(tvResizeFrame(TV_RESIZE_FIT, 1f, 1920, 1080))
+            .isEqualTo(TvResizeFrame(1080, 1080))
+    }
+
+    @Test
     fun `an unknown aspect or mode falls back to fit`() {
         assertThat(tvResizeFrame(TV_RESIZE_FIT, 0f, 1920, 1080))
             .isEqualTo(TvResizeFrame(1920, 1080))

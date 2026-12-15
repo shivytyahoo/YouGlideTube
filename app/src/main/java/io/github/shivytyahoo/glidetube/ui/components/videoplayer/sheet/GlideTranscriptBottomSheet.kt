@@ -75,6 +75,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaArtworkTint
 import io.github.shivytyahoo.glidetube.ui.components.shared.defaultSheetExpandedHeight
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFlowBottomSheetState
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberMediaArtworkTint
 import io.github.shivytyahoo.glidetube.utils.formatDurationMillis
@@ -430,6 +431,7 @@ private fun TranscriptLine(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .dpadFocusHighlight()
                 .clickable(onClick = onClick)
                 .padding(horizontal = ListHorizontalPadding, vertical = RowVerticalPadding),
     )

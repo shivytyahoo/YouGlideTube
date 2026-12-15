@@ -31,6 +31,7 @@ import coil3.compose.AsyncImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.DurationBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaArtworkTint
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnailDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.thumbnailUrlOrNull
 import io.github.shivytyahoo.glidetube.utils.formatDuration
 import org.schabi.newpipe.extractor.stream.StreamSegment
@@ -61,6 +62,7 @@ internal fun ChapterItem(
             Modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .dpadFocusHighlight(shape)
                 .clickable(onClick = onClick)
                 // Being the chapter in play is carried by colour, which a screen reader cannot see.
                 .semantics { selected = isCurrent },

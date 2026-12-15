@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.ui.components.shared
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -22,8 +23,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
@@ -84,16 +88,37 @@ internal fun DescriptionBody(
     layoutResult: TextLayoutResult?,
     onLayout: (TextLayoutResult) -> Unit,
     onTap: (Int) -> Unit,
+    onTvFocusChanged: (Boolean) -> Unit = {},
+    onTvBoundsChanged: (topPx: Int, heightPx: Int) -> Unit = { _, _ -> },
 ) {
     val highlightColor = tint.onContainer.copy(alpha = HIGHLIGHT_ALPHA)
     var expanded by rememberSaveable(text.text) { mutableStateOf(false) }
     var overflowed by remember(text.text) { mutableStateOf(false) }
 
+    // On TV the card itself is a focus stop: the text is far taller than the panel, so
+    // without an anchor here the remote jumps from the header straight to See more/less
+    // and the top of the description can never be scrolled back to. The sheet page-scrolls
+    // while this card holds focus and only moves focus on once its edge is reached.
+    val dpadNavigation = LocalDpadNavigation.current
     Surface(
         shape = MaterialTheme.shapes.large,
         color = tint.container,
         contentColor = tint.onContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(
+                    if (dpadNavigation) {
+                        Modifier
+                            .onGloballyPositioned { coordinates ->
+                                onTvBoundsChanged(coordinates.positionInParent().y.toInt(), coordinates.size.height)
+                            }.onFocusChanged { onTvFocusChanged(it.isFocused) }
+                            .dpadFocusHighlight(MaterialTheme.shapes.large)
+                            .focusable()
+                    } else {
+                        Modifier
+                    },
+                ),
     ) {
         Column(
             modifier = Modifier.padding(BodyPadding),
@@ -140,7 +165,7 @@ internal fun DescriptionBody(
                     shapes = ButtonDefaults.shapes(),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = tint.onContainer),
                     border = BorderStroke(width = 1.dp, color = tint.onContainer.copy(alpha = BODY_BUTTON_BORDER_ALPHA)),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().dpadFocusHighlight(MaterialTheme.shapes.large),
                 ) {
                     Text(
                         text =
@@ -188,6 +213,7 @@ internal fun ChannelCard(
                     } else {
                         Modifier
                             .clip(MaterialTheme.shapes.medium)
+                            .dpadFocusHighlight(MaterialTheme.shapes.medium)
                             .clickable { onChannelClick(channel.channelId) }
                     },
             ) {
@@ -228,6 +254,7 @@ internal fun ChannelCard(
                         Surface(
                             onClick = { onOpenLink(link.url) },
                             shape = CircleShape,
+                            modifier = Modifier.dpadFocusHighlight(CircleShape),
                             color = Color.Transparent,
                             contentColor = tint.onContainer,
                             border = BorderStroke(width = 1.dp, color = tint.onContainer.copy(alpha = BODY_BUTTON_BORDER_ALPHA)),
@@ -272,7 +299,7 @@ internal fun DescriptionSectionRow(
         shape = MaterialTheme.shapes.large,
         color = tint.container,
         contentColor = tint.onContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().dpadFocusHighlight(MaterialTheme.shapes.large),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

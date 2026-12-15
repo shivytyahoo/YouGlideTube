@@ -15,7 +15,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
@@ -97,6 +101,19 @@ fun GlideTvApp(
     var musicSessionActive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(musicPlayerState.isPlaying) {
         if (musicPlayerState.isPlaying) musicSessionActive = true
+    }
+
+    // Playback is edge-to-edge black: the system bars hide while a video plays, so no
+    // theme-coloured strip can show above or below the picture on TVs that inset the
+    // window for them. Browsing gets the bars back.
+    LaunchedEffect(activeVideo != null) {
+        val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        if (activeVideo != null) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     fun play(video: Video) {
@@ -200,7 +217,9 @@ fun GlideTvApp(
             ProvideMusicPlaybackState(surfacesVisible = !musicExpanded && activeVideo == null) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background,
+                    // Pure black behind the player: letterbox and pillarbox areas must
+                    // never show the theme colour around the video.
+                    color = if (activeVideo != null) Color.Black else MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground,
                 ) {
                     val video = activeVideo
@@ -212,21 +231,23 @@ fun GlideTvApp(
                     // the look — a static mid-drift pose — and costs zero frames. They are
                     // also the glass blur's source, marked here with the rail as a sibling
                     // — never inside the source, where it would blur itself.
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .then(if (hazeEnabled) Modifier.hazeSource(backgroundHaze) else Modifier),
-                    ) {
-                        MorpheCirclesBackground(
-                            modifier = Modifier.fillMaxSize(),
-                            animated = false,
-                        )
-                        FestivalBackgroundLayer(
-                            background = FestivalBackground.byId(animatedBackground),
-                            modifier = Modifier.fillMaxSize(),
-                            animated = false,
-                        )
+                    if (activeVideo == null) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .then(if (hazeEnabled) Modifier.hazeSource(backgroundHaze) else Modifier),
+                        ) {
+                            MorpheCirclesBackground(
+                                modifier = Modifier.fillMaxSize(),
+                                animated = false,
+                            )
+                            FestivalBackgroundLayer(
+                                background = FestivalBackground.byId(animatedBackground),
+                                modifier = Modifier.fillMaxSize(),
+                                animated = false,
+                            )
+                        }
                     }
                     if (video == null && musicExpanded && visibleMusicTrack != null) {
                         TvMusicNowPlaying(

@@ -377,7 +377,9 @@ fun TvPlayerScreen(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surface)
+                // Pure black edge to edge: the letterbox around the video is black in
+                // every resize mode, never the theme colour.
+                .background(Color.Black)
                 .focusRequester(rootFocusRequester)
                 .focusable()
                 .onPreviewKeyEvent { event ->

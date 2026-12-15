@@ -44,6 +44,7 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnail
 import io.github.shivytyahoo.glidetube.ui.components.shared.ReorderHandle
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.LocalVideoCardPreferences
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.VideoQuickActionsBottomSheet
 
 private val ThumbnailWidth: Dp = 112.dp
@@ -150,6 +151,7 @@ private fun QueueRowContent(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .semantics { customActions = actions },
     ) {

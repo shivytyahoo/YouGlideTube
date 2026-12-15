@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -20,8 +22,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +61,7 @@ import io.github.shivytyahoo.glidetube.utils.formatLikeCount
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
 import io.github.shivytyahoo.glidetube.utils.toAnnotatedString
 import io.github.shivytyahoo.glidetube.utils.youTubeBrowseLink
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -82,6 +93,13 @@ fun GlideDescriptionBottomSheet(
         if (navigator.openYouTubeUrl(url)) sheetState.dismiss() else runCatching { uriHandler.openUri(url) }
     }
     val descriptionScrollState = rememberScrollState()
+    val dpadNavigation = LocalDpadNavigation.current
+    val focusManager = LocalFocusManager.current
+    val scrollScope = rememberCoroutineScope()
+    var viewportHeightPx by remember { mutableIntStateOf(0) }
+    var bodyCardFocused by remember { mutableStateOf(false) }
+    var bodyCardTopPx by remember { mutableIntStateOf(0) }
+    var bodyCardHeightPx by remember { mutableIntStateOf(0) }
     val tint = rememberMediaArtworkTint(artworkUrl ?: video.thumbnailUrl)
     val linkColor = tint.accent
     val textColor = MaterialTheme.colorScheme.onSurface
@@ -163,7 +181,65 @@ fun GlideDescriptionBottomSheet(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .verticalScroll(descriptionScrollState)
+                    .onSizeChanged { viewportHeightPx = it.height }
+                    .then(
+                        if (dpadNavigation) {
+                            Modifier.onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                val direction =
+                                    when (event.key) {
+                                        Key.DirectionUp -> FocusDirection.Up
+                                        Key.DirectionDown -> FocusDirection.Down
+                                        else -> return@onPreviewKeyEvent false
+                                    }
+                                // The description card is taller than the panel: while it holds
+                                // focus, Up/Down page-scrolls through the text first and only
+                                // hands focus on once the card's edge is on screen. Without
+                                // this the panel scrolled down and could never come back up.
+                                if (bodyCardFocused && viewportHeightPx > 0) {
+                                    val cardTop = bodyCardTopPx - descriptionScrollState.value
+                                    val cardBottom = cardTop + bodyCardHeightPx
+                                    val page = (viewportHeightPx * DESCRIPTION_PAGE_SCROLL_FRACTION).toInt()
+                                    val scrollBy =
+                                        when {
+                                            direction == FocusDirection.Down && cardBottom > viewportHeightPx -> {
+                                                minOf(page, cardBottom - viewportHeightPx)
+                                            }
+
+                                            direction == FocusDirection.Up && cardTop < 0 -> {
+                                                -minOf(page, -cardTop)
+                                            }
+
+                                            else -> {
+                                                0
+                                            }
+                                        }
+                                    if (scrollBy != 0) {
+                                        scrollScope.launch { descriptionScrollState.scrollBy(scrollBy.toFloat()) }
+                                        return@onPreviewKeyEvent true
+                                    }
+                                }
+                                if (focusManager.moveFocus(direction)) return@onPreviewKeyEvent true
+                                // No focusable that way (a sparse panel): page-scroll instead of
+                                // stranding the remote, so both ends stay reachable.
+                                val page = (viewportHeightPx * DESCRIPTION_PAGE_SCROLL_FRACTION).toInt()
+                                val scrollBy =
+                                    when {
+                                        direction == FocusDirection.Down && descriptionScrollState.canScrollForward -> page
+                                        direction == FocusDirection.Up && descriptionScrollState.canScrollBackward -> -page
+                                        else -> 0
+                                    }
+                                if (scrollBy == 0) {
+                                    false
+                                } else {
+                                    scrollScope.launch { descriptionScrollState.scrollBy(scrollBy.toFloat()) }
+                                    true
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ).verticalScroll(descriptionScrollState)
                     .padding(horizontal = SheetHorizontalPadding),
             verticalArrangement = Arrangement.spacedBy(SectionSpacing),
         ) {
@@ -200,7 +276,15 @@ fun GlideDescriptionBottomSheet(
                         ),
                     )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(CardSpacing)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(CardSpacing),
+                modifier =
+                    if (dpadNavigation) {
+                        Modifier.dpadFocusHighlight(MaterialTheme.shapes.large).focusable()
+                    } else {
+                        Modifier
+                    },
+            ) {
                 stats.forEach { factoid ->
                     FactoidCard(
                         factoid = factoid,
@@ -225,6 +309,11 @@ fun GlideDescriptionBottomSheet(
                     )
                 },
                 layoutResult = descLayoutResult,
+                onTvFocusChanged = { bodyCardFocused = it },
+                onTvBoundsChanged = { topPx, heightPx ->
+                    bodyCardTopPx = topPx
+                    bodyCardHeightPx = heightPx
+                },
             )
 
             val aiDisclosure = descriptionPage?.aiDisclosure
@@ -277,6 +366,7 @@ fun GlideDescriptionBottomSheet(
                                 } else {
                                     Modifier
                                         .clip(CircleShape)
+                                        .dpadFocusHighlight(CircleShape)
                                         .clickable { onHashtagClick(tag.removePrefix("#")) }
                                 },
                         )
@@ -347,7 +437,13 @@ fun GlideDescriptionBottomSheet(
                                 color = tint.container,
                                 contentColor = tint.onContainer,
                                 modifier =
-                                    if (onTagClick == null) Modifier else Modifier.clickable { onTagClick(tag) },
+                                    if (onTagClick ==
+                                        null
+                                    ) {
+                                        Modifier
+                                    } else {
+                                        Modifier.dpadFocusHighlight(CircleShape).clickable { onTagClick(tag) }
+                                    },
                             ) {
                                 Text(
                                     text = tag,
@@ -365,6 +461,7 @@ fun GlideDescriptionBottomSheet(
     }
 }
 
+private const val DESCRIPTION_PAGE_SCROLL_FRACTION = 0.8f
 private val SheetHorizontalPadding = 16.dp
 private val SheetBottomSpacing = 32.dp
 private val SectionSpacing = 16.dp
@@ -455,7 +552,7 @@ private fun MusicTracksSection(
                             text = track.title,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clickable { onSongClick(track) },
+                            modifier = Modifier.dpadFocusHighlight().clickable { onSongClick(track) },
                         )
                         val separator = " ${stringResource(R.string.metadata_separator)} "
                         val artistLine =
@@ -469,7 +566,7 @@ private fun MusicTracksSection(
                                     if (track.artistBrowseId == null) {
                                         Modifier
                                     } else {
-                                        Modifier.clickable { onArtistClick(track) }
+                                        Modifier.dpadFocusHighlight().clickable { onArtistClick(track) }
                                     },
                             )
                         }
