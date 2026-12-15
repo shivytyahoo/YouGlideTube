@@ -91,8 +91,10 @@ class QuickActionsSheetController internal constructor(
 }
 
 /**
- * A media item's menu: an M3 modal sheet that opens half way when its content is taller than half
- * the screen and expands as it is dragged or scrolled up. Every way out animates the sheet away.
+ * A media item's menu: an M3 modal sheet that opens fully, at its content's height. It never rests
+ * partially expanded: with a partially-expanded stop, a menu whose content is shorter than half
+ * the screen (or a page switch to one) loses that anchor while the sheet still targets it, and
+ * the anchored-draggable layout throws. Every way out animates the sheet away.
  * [page] names the page on show, so switching pages keeps one sheet and resets its scroll; on a page
  * ([onBack] set) back returns to the menu instead of closing it. A [LocalFlowSheetPresenter] shows
  * the same content its own way instead.
@@ -110,7 +112,7 @@ fun QuickActionsSheet(
         PresentedQuickActionsSheet(presenter, onDismiss, page, onBack, content)
         return
     }
-    val sheetState = rememberFlowSheetState(skipPartiallyExpanded = false)
+    val sheetState = rememberFlowSheetState()
     val scope = rememberCoroutineScope()
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val controller =

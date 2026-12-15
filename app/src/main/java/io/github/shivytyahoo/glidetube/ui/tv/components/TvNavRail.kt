@@ -69,7 +69,8 @@ import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_NOTIFICATIONS_ROUTE
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_SETTINGS_ROUTE
 
 /**
- * The TV navigation rail: M3's wide rail with the user's tabs and Settings at its foot. It expands
+ * The TV navigation rail: M3's wide rail with the user's tabs, and Notifications and Settings at
+ * its foot, Settings last. It expands
  * with labels while it holds focus and lies over the content, which is laid out against the collapsed
  * width, so expanding never moves the page.
  *
@@ -154,24 +155,28 @@ fun TvNavRail(
                 }
             }
         }
-        val settingsSelected = selectedRoute == TV_SETTINGS_ROUTE
-        TvRailItem(
-            selected = settingsSelected,
-            icon = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
-            label = stringResource(R.string.settings),
-            expanded = expanded,
-            onClick = { onSelect(TV_SETTINGS_ROUTE) },
-            modifier = if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
-        )
-        val notificationsSelected = selectedRoute == TV_NOTIFICATIONS_ROUTE
-        TvRailItem(
-            selected = notificationsSelected,
-            icon = if (notificationsSelected) Icons.Filled.Notifications else Icons.Outlined.Notifications,
-            label = stringResource(R.string.notifications),
-            expanded = expanded,
-            onClick = { onSelect(TV_NOTIFICATIONS_ROUTE) },
-            modifier = if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
-        )
+        // Notifications and Settings share the foot child, so both pin to the rail's floor together
+        // with Settings last, as the official TV rail places it.
+        Column {
+            val notificationsSelected = selectedRoute == TV_NOTIFICATIONS_ROUTE
+            TvRailItem(
+                selected = notificationsSelected,
+                icon = if (notificationsSelected) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+                label = stringResource(R.string.notifications),
+                expanded = expanded,
+                onClick = { onSelect(TV_NOTIFICATIONS_ROUTE) },
+                modifier = if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+            )
+            val settingsSelected = selectedRoute == TV_SETTINGS_ROUTE
+            TvRailItem(
+                selected = settingsSelected,
+                icon = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
+                label = stringResource(R.string.settings),
+                expanded = expanded,
+                onClick = { onSelect(TV_SETTINGS_ROUTE) },
+                modifier = if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+            )
+        }
     }
 }
 
@@ -327,7 +332,7 @@ private val NowPlayingIconSize = 24.dp
 /** Keeps a long song title from widening the open rail past M3's wide-rail width. */
 private val RailLabelMaxWidth = 200.dp
 
-/** The tabs from the top, and the last item (Settings) on the rail's floor, as Google's TV rail places it. */
+/** The tabs from the top, and the last child (the Notifications/Settings foot) on the rail's floor. */
 private object LastItemAtBottom : Arrangement.Vertical {
     override fun Density.arrange(
         totalSize: Int,

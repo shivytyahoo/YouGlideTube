@@ -9,13 +9,25 @@ class TvTabsTest {
     private val allOn = NavigationVisibility(home = true, shorts = true, music = true, search = true, categories = true)
 
     @Test
-    fun `follows the user's order and leaves Explore off`() {
+    fun `pins Search first and follows the user's order for the rest, leaving Explore off`() {
         val order = listOf(GlideTab.Library, GlideTab.Shorts, GlideTab.Music, GlideTab.Explore, GlideTab.Home).map(GlideTab::id)
 
         val tabs = tvNavigation(order, defaultTabId = GlideTab.Home.id, visibility = allOn).tabs
 
-        assertThat(tabs.take(3)).containsExactly(GlideTab.Library, GlideTab.Shorts, GlideTab.Music).inOrder()
+        assertThat(tabs.first()).isEqualTo(GlideTab.Search)
+        assertThat(tabs.drop(1).take(3)).containsExactly(GlideTab.Library, GlideTab.Shorts, GlideTab.Music).inOrder()
+        assertThat(tabs.count { it == GlideTab.Search }).isEqualTo(1)
         assertThat(tabs).doesNotContain(GlideTab.Explore)
+    }
+
+    @Test
+    fun `Search stays first even when the user ordered it last`() {
+        val order = listOf(GlideTab.Home, GlideTab.Library, GlideTab.Search).map(GlideTab::id)
+
+        val tabs = tvNavigation(order, defaultTabId = GlideTab.Home.id, visibility = allOn).tabs
+
+        assertThat(tabs.first()).isEqualTo(GlideTab.Search)
+        assertThat(tabs.drop(1).take(2)).containsExactly(GlideTab.Home, GlideTab.Library).inOrder()
     }
 
     @Test

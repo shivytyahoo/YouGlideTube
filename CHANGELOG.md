@@ -33,6 +33,8 @@
 - The player title is never covered by the controls now: while Up Next is open the title steps aside, and the Up Next rail scrolls inside the screen instead of pushing the controls over the title
 - Feed previews play on TV now: rest the remote on a card for a moment and its video preview plays, muted — move focus and it stops at once, so browsing stays smooth
 - TV runs lighter and smoother now: a bigger image cache on low-memory TVs, no crossfade on TV images, thumbnails warmed up ahead of scrolling, and the next video's stream prewarmed while you watch — on phone too
+- TV left navigation redesigned like YouTube TV: Search sits first at the top of the rail, and Notifications and Settings pin together at the bottom with Settings last — your other tabs keep your order
+- Fixed a crash when opening a short menu: item menus now open fully at their content's height instead of stopping half way, so a short menu can no longer bring the app down
 
 ## 1.1.5 — 2026-11-28
 
