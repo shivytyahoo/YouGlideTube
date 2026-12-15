@@ -102,7 +102,7 @@ class PlayerCacheManager(
 
         // Legacy/Fallback
         val legacyHttpFactory = YouTubeHttpDataSource.Factory()
-        val upstream = DefaultDataSource.Factory(context, legacyHttpFactory)
+        val upstream = DefaultDataSource.Factory(context, legacyHttpFactory).swappingRefusals()
 
         try {
             cache = SharedPlayerCacheProvider.getOrCreate(context, maxCacheSizeBytes = configuredLimits(context).videoBytes)

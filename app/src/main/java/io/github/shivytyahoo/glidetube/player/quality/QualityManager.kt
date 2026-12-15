@@ -250,11 +250,18 @@ class QualityManager(
         next: VideoStream,
         bufferedAheadMs: Long,
     ): Boolean {
-        if (qualityHeight(next) < 1440) return true
-        if (bufferedAheadMs < PlayerConfig.TV_TOP_RUNG_MIN_BUFFERED_MS) return false
-        val evidence = bandwidthMeter as? SustainedEvidenceSource ?: return false
-        if (evidence.sustainedSampleCount < PlayerConfig.TV_TOP_RUNG_MIN_SAMPLES) return false
-        val sustained = evidence.sustainedBps ?: return false
+        val nextHeight = qualityHeight(next)
+        if (nextHeight < 1080) return true
+        val evidence = bandwidthMeter as? SustainedEvidenceSource
+        if (nextHeight >= 1440) {
+            if (bufferedAheadMs < PlayerConfig.TV_TOP_RUNG_MIN_BUFFERED_MS) return false
+            if (evidence == null) return false
+            if (evidence.sustainedSampleCount < PlayerConfig.TV_TOP_RUNG_MIN_SAMPLES) return false
+        }
+        // A 1080p climb on TV also needs demonstrated throughput, not one fast chunk: the
+        // low-RAM buffer window is shallow, so climbing on a burst drains it and stalls.
+        // A meter that cannot report sustained evidence keeps the old buffer-only gate.
+        val sustained = evidence?.sustainedBps ?: return nextHeight < 1440
         return sustained >= (next.bitrate.toLong() * PlayerConfig.SUSTAINED_BANDWIDTH_HEADROOM).toLong()
     }
 
@@ -734,6 +741,9 @@ class QualityManager(
         val streams = getWorkingStreams()
         if (forceCheck) {
             val estimatedBandwidth = bandwidthMeter?.bitrateEstimate
+            // A stall is ground truth even when the estimate is burst-inflated: jumpDown
+            // returns null then (the fitting rung is not below the current one) and the net
+            // used to log and do nothing while the video sat stopped. Step one rung down.
             val lower =
                 estimatedBandwidth?.let { AutoQualityPolicy.jumpDown(current, streams, it, preferredCodecKey, weakDevice, familyOrder) }
                     ?: AutoQualityPolicy.stepDown(current, streams, preferredCodecKey, weakDevice, familyOrder)
@@ -741,6 +751,15 @@ class QualityManager(
             // choice. Log it so the report shows the net fired and had nowhere to go.
             logPlayStall(videoId, current, bufferedAheadMs)
             if (lower == null) return
+            // One stall episode, one switch: the tracker re-reports every second while
+            // buffering, and switching on every report cascaded reloads to the bottom rung.
+            if (isTelevision &&
+                lastQualitySwitchTime > 0L &&
+                System.currentTimeMillis() - lastQualitySwitchTime < PlayerConfig.TV_STALL_SWITCH_COOLDOWN_MS
+            ) {
+                Log.d(TAG, "Adaptive DOWNGRADE (buffering): held by the TV stall-switch cooldown")
+                return
+            }
             Log.d(TAG, "Adaptive DOWNGRADE (buffering): ${qualityHeight(current)}p -> ${qualityHeight(lower)}p")
             // A stall is ground truth, so the stall path skips the switch debounce: the
             // 19:34:48 stall in Report 55 logged but did not switch because the debounce held

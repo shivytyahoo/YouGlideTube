@@ -20,6 +20,7 @@ class PlaybackTracker(
     private val stateFlow: MutableStateFlow<EnhancedPlayerState>,
     private val onSponsorBlockTick: (Long) -> Unit,
     private val onBufferingDetected: () -> Unit,
+    private val onProlongedStall: () -> Unit = {},
     private val onSmoothPlayback: () -> Unit,
     private val onBandwidthCheckNeeded: () -> Unit,
     private val onLivePlaybackTick: (ExoPlayer) -> Unit = {},
@@ -131,6 +132,13 @@ class PlaybackTracker(
                             "STALL: Pos=${currentPos}ms | Buff=${bufferedPos}ms (+${bufferAhead}ms ahead) | StuckFor=${stuckCount * PlayerConfig.POSITION_TRACKER_INTERVAL_MS}ms",
                         )
                         onBufferingDetected()
+                    }
+                    // No error ever arrives for a plain starved buffer, so a long stall
+                    // would sit stopped forever: hand it to the self-heal reload once,
+                    // then re-arm for another full window before asking again.
+                    if (isTelevision && stuckCount >= PlayerConfig.TV_PROLONGED_STALL_SECONDS) {
+                        stuckCount = 0
+                        onProlongedStall()
                     }
                 } else {
                     stuckCount = 0

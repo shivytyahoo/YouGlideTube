@@ -210,6 +210,7 @@ class EnhancedPlayerManager private constructor() {
      */
     private var preferredVideoCodecKey: String = "auto"
     private var lastLiveEdgeRecoveryMs = 0L
+    private var tvProlongedStallReloads = 0
     private var preLivePlaybackSpeed: Float? = null
     private var pendingLiveDisplaySeekPositionMs: Long? = null
     private var pendingLiveDisplaySeekAtMs: Long = 0L
@@ -844,6 +845,21 @@ class EnhancedPlayerManager private constructor() {
                             )
                             qm.resetBufferingCount()
                         }
+                    }
+                },
+                onProlongedStall = {
+                    // A mid-playback stop with no error must heal itself: reload at the
+                    // same position (a manual pin reloads its own rung and keeps trying),
+                    // bounded per video so a dead link cannot loop reloads forever.
+                    if (currentVideoId != null &&
+                        currentLocalFilePath == null &&
+                        !currentIsLiveStream &&
+                        tvProlongedStallReloads < PlayerConfig.TV_PROLONGED_STALL_MAX_RELOADS
+                    ) {
+                        tvProlongedStallReloads++
+                        Log.w(TAG, "Prolonged TV stall: self-heal reload $tvProlongedStallReloads at ${player?.currentPosition}ms")
+                        PlayerDiagnostics.logWarning(TAG, "Prolonged TV stall; self-heal reload $tvProlongedStallReloads")
+                        reloadPlaybackManager()
                     }
                 },
                 onSmoothPlayback = { qualityManager?.resetBufferingCount() },
@@ -1529,6 +1545,7 @@ class EnhancedPlayerManager private constructor() {
         liveIsPortrait = false
         pendingLiveQualityHeight = 0
         lastLiveEdgeRecoveryMs = 0L
+        tvProlongedStallReloads = 0
         qualityManager?.resetForNewVideo()
         playbackTracker?.reset()
         errorHandler?.resetForNewVideo()

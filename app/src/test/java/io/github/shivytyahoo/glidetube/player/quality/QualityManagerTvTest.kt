@@ -173,6 +173,41 @@ class QualityManagerTvTest {
     }
 
     @Test
+    fun `TV climb to 1080p needs sustained throughput covering the rung`() {
+        val meter = FakeMeter(sustainedBps = 3_000_000L)
+        val manager = manager(meter)
+        manager.setCurrentStream(vp9(720, 2_500_000))
+        manager.isAdaptiveLadderActive = true
+
+        // Sustained throughput below 1.5x the 1080p VP9 bitrate: a burst must not climb.
+        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 20_000L)
+        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(720)
+
+        meter.sustainedBps = 20_000_000L
+        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 20_000L)
+        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
+    }
+
+    @Test
+    fun `one TV stall episode switches once, not on every tracker tick`() {
+        val switches = mutableListOf<Int>()
+        val manager =
+            manager(
+                onQualitySwitch = { stream, _ ->
+                    switches += VideoCodecUtils.qualityHeightFromStream(stream)
+                },
+            )
+        manager.setCurrentStream(vp9(1080, 4_500_000))
+
+        manager.checkAdaptiveQualityDowngrade(forceCheck = true, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
+        // The tracker re-reports the same stall a second later: the cooldown holds it.
+        manager.checkAdaptiveQualityDowngrade(forceCheck = true, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
+
+        assertThat(switches).hasSize(1)
+        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isLessThan(1080)
+    }
+
+    @Test
     fun `TV steps down after one buffering episode, phones after three`() {
         val tv = manager()
         tv.incrementBufferingCount()
