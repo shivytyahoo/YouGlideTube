@@ -19,9 +19,13 @@ object ShortsStartupTrace {
     private val preparedAt = ConcurrentHashMap<String, Long>()
     private val reported = ConcurrentHashMap.newKeySet<String>()
 
-    /** The moment the screen decided it needs this short playable. */
+    /**
+     * The moment the screen decided it needs this short playable. Every request restamps it:
+     * a reel prefetched minutes ago and resolved from cache on settle must report the settle
+     * resolve, not the age of the prefetch — that once read as a 71-minute resolution.
+     */
     fun onRequested(videoId: String) {
-        openedAt.putIfAbsent(videoId, now())
+        openedAt[videoId] = now()
     }
 
     fun onStreamsResolved(

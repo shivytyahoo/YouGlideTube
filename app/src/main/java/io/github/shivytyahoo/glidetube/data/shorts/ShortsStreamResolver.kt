@@ -3,7 +3,9 @@ package io.github.shivytyahoo.glidetube.data.shorts
 import android.util.Log
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse
+import io.github.shivytyahoo.glidetube.player.error.StreamDenialClassifier
 import io.github.shivytyahoo.glidetube.player.shorts.ShortsStartupTrace
+import io.github.shivytyahoo.glidetube.player.stream.ClientGateTracker
 import io.github.shivytyahoo.glidetube.player.stream.InFlightRequestCoalescer
 import io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor
 import io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor.VideoExtractionResult
@@ -65,6 +67,7 @@ class ShortsStreamResolver internal constructor(
     private val playerPreferences: PlayerPreferences,
     private val extract: suspend (String) -> VideoExtractionResult?,
     private val nowMillis: () -> Long = System::currentTimeMillis,
+    private val gatedAtMs: (String?) -> Long? = ClientGateTracker::gatedAtMs,
 ) {
     @Inject
     constructor(playerPreferences: PlayerPreferences) : this(
@@ -75,12 +78,13 @@ class ShortsStreamResolver internal constructor(
     private class Expiring<T>(
         val value: T,
         val expiresAtMillis: Long,
+        val storedAtMillis: Long,
     )
 
     private val extractions = lruCache<String, Expiring<VideoExtractionResult>>(MAX_EXTRACTIONS)
     private val streams = lruCache<String, Expiring<ShortPlaybackStreams>>(MAX_STREAMS)
     private val scope = CoroutineScope(SupervisorJob() + PerformanceDispatcher.networkIO)
-    private val extractionCoalescer = InFlightRequestCoalescer<String, VideoExtractionResult?>(scope)
+    private val extractionCoalescer = InFlightRequestCoalescer<String, Expiring<VideoExtractionResult>?>(scope)
     private val streamCoalescer = InFlightRequestCoalescer<String, ShortPlaybackStreams?>(scope)
 
     suspend fun resolve(
@@ -91,17 +95,35 @@ class ShortsStreamResolver internal constructor(
         ShortsStartupTrace.onRequested(videoId)
         val codecKey = playerPreferences.videoCodecPriority.first()
         val key = "$videoId|$targetHeight|$preferredAudioLanguage|$codecKey"
-        cached(streams, key)?.let {
-            ShortsStartupTrace.onStreamsResolved(videoId, cached = true, strategy = "cache")
-            return it
+        cachedEntry(streams, key)?.let { entry ->
+            if (!entry.isStreamsFromGatedClient()) {
+                ShortsStartupTrace.onStreamsResolved(videoId, cached = true, strategy = "cache")
+                return entry.value
+            }
+            // Minted before its client was demoted: these are the URLs GVS is refusing, and
+            // serving them again would freeze the reel at the same byte offset.
+            invalidate(videoId)
         }
         return streamCoalescer.run(key) {
-            val result = extraction(videoId) ?: return@run null
+            val extraction = extractionEntry(videoId) ?: return@run null
+            val result = extraction.value
             val resolved = result.toPlaybackStreams(targetHeight, preferredAudioLanguage, codecKey) ?: return@run null
-            synchronized(streams) { streams[key] = Expiring(resolved, expiryOf(result)) }
+            synchronized(streams) {
+                streams[key] = Expiring(resolved, expiryOf(result), extraction.storedAtMillis)
+            }
             ShortsStartupTrace.onStreamsResolved(videoId, cached = false, strategy = result.usedClient.clientName)
             resolved
         }
+    }
+
+    /**
+     * Drops everything cached for [videoId] so the next resolve re-extracts. A refused stream
+     * must not be re-served from here: the URLs stay unexpired for hours after GVS starts
+     * refusing them, which is what left a frozen reel frozen on every swipe back.
+     */
+    fun invalidate(videoId: String) {
+        synchronized(extractions) { extractions.remove(videoId) }
+        synchronized(streams) { streams.keys.removeAll { it.startsWith("$videoId|") } }
     }
 
     suspend fun availableQualities(videoId: String): List<ShortVideoQuality> {
@@ -158,8 +180,13 @@ class ShortsStreamResolver internal constructor(
 
     suspend fun durationMs(videoId: String): Long? = extraction(videoId)?.durationMs()
 
-    private suspend fun extraction(videoId: String): VideoExtractionResult? {
-        cached(extractions, videoId)?.let { return it }
+    private suspend fun extraction(videoId: String): VideoExtractionResult? = extractionEntry(videoId)?.value
+
+    private suspend fun extractionEntry(videoId: String): Expiring<VideoExtractionResult>? {
+        cachedEntry(extractions, videoId)?.let { entry ->
+            if (!entry.isExtractionFromGatedClient()) return entry
+            invalidate(videoId)
+        }
         return extractionCoalescer.run(videoId) {
             val result =
                 try {
@@ -168,18 +195,35 @@ class ShortsStreamResolver internal constructor(
                     Log.w(TAG, "Extraction failed for $videoId: ${e.message}")
                     null
                 } ?: return@run null
-            synchronized(extractions) { extractions[videoId] = Expiring(result, expiryOf(result)) }
-            result
+            Expiring(result, expiryOf(result), nowMillis()).also { entry ->
+                synchronized(extractions) { extractions[videoId] = entry }
+            }
         }
     }
 
-    private fun <T> cached(
+    private fun <T> cachedEntry(
         cache: MutableMap<String, Expiring<T>>,
         key: String,
-    ): T? =
+    ): Expiring<T>? =
         synchronized(cache) {
             val entry = cache[key] ?: return null
-            if (nowMillis() < entry.expiresAtMillis) entry.value else null.also { cache.remove(key) }
+            if (nowMillis() < entry.expiresAtMillis) entry else null.also { cache.remove(key) }
+        }
+
+    /**
+     * Whether this entry was minted before the client that served it was demoted. Entries minted
+     * after the demotion are the ladder's knowing choice (nothing ungated would serve the reel)
+     * and stay usable; entries from before it carry the refused URLs.
+     */
+    private fun Expiring<VideoExtractionResult>.isExtractionFromGatedClient(): Boolean {
+        val gatedAt = gatedAtMs(value.usedClient.clientName) ?: return false
+        return storedAtMillis < gatedAt
+    }
+
+    private fun Expiring<ShortPlaybackStreams>.isStreamsFromGatedClient(): Boolean =
+        listOf(value.videoUrl, value.audioUrl).any { url ->
+            val gatedAt = gatedAtMs(StreamDenialClassifier.clientOf(url)) ?: return@any false
+            storedAtMillis < gatedAt
         }
 
     /** A googlevideo URL outlives its `expiresInSeconds` by nothing; stop trusting it well before. */

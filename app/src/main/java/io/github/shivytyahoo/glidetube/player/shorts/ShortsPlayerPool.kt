@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -41,6 +42,7 @@ import io.github.shivytyahoo.glidetube.player.cache.PlayerCacheManager
 import io.github.shivytyahoo.glidetube.player.cache.SharedPlayerCacheProvider
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
+import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamRecovery
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
 import io.github.shivytyahoo.glidetube.player.factory.LoadControlFactory
 import io.github.shivytyahoo.glidetube.player.resolver.MediaSourceBuilder
@@ -50,8 +52,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -117,12 +122,21 @@ class ShortsPlayerPool private constructor() {
     private val playerVideoManifests = arrayOfNulls<String?>(POOL_SIZE)
     private val playerAudioManifests = arrayOfNulls<String?>(POOL_SIZE)
 
+    // Slots whose player errored and went IDLE. They still own their short, so without this
+    // mark a swipe back would "resume" a dead player and the reel would stay frozen.
+    private val playerFailed = BooleanArray(POOL_SIZE)
+
+    private val _playbackErrors = MutableSharedFlow<ShortsPlaybackError>(extraBufferCapacity = 4)
+
+    /** Player failures, attributed to the slot's owner. The pager re-resolves and reloads. */
+    val playbackErrors: SharedFlow<ShortsPlaybackError> = _playbackErrors.asSharedFlow()
+
     private val equalizers = arrayOfNulls<EqualizerAudioProcessor>(POOL_SIZE)
     private val audioSessionAnnouncers = arrayOfNulls<AudioSessionAnnouncer>(POOL_SIZE)
     private var equalizerScope: CoroutineScope? = null
 
     private var isInitialized = false
-    private var dataSourceFactory: DefaultDataSource.Factory? = null
+    private var dataSourceFactory: DataSource.Factory? = null
 
     /**
      * One session for the whole pool, re-pointed at the active player on every settle, so headset
@@ -232,7 +246,10 @@ class ShortsPlayerPool private constructor() {
         effectivePoolSize = TvMemoryPolicy.shortsPoolSize(tvMode ?: TvMemoryPolicy.isTv(context))
         val appContext = context.applicationContext
         Log.d(TAG, "Initializing $effectivePoolSize-player pool for Shorts")
-        dataSourceFactory = DefaultDataSource.Factory(appContext, YouTubeHttpDataSource.Factory())
+        // Refused URLs swap to a replacement file mid-playback, as in the main player: a gated
+        // Shorts stream used to error the pooled player to IDLE and freeze the reel for good.
+        dataSourceFactory =
+            RefusedStreamRecovery.wrap(DefaultDataSource.Factory(appContext, YouTubeHttpDataSource.Factory()))
         attachSharedCache(appContext)
         val preferences = PlayerPreferences(appContext)
         preferenceObservers.start(
@@ -267,7 +284,7 @@ class ShortsPlayerPool private constructor() {
                 val equalizer = EqualizerAudioProcessor().also { it.setSpec(equalizerSpec.value) }
                 equalizers[i] = equalizer
                 players[i] =
-                    createShortsPlayer(appContext, equalizer).also {
+                    createShortsPlayer(appContext, equalizer, i).also {
                         audioSessionAnnouncers[i] =
                             AudioSessionAnnouncer(effects.audioSessionRegistry(), AudioEffect.CONTENT_TYPE_MOVIE)
                                 .apply { attach(it) }
@@ -315,8 +332,9 @@ class ShortsPlayerPool private constructor() {
         CacheDataSource
             .Factory()
             .setCache(cache)
-            .setUpstreamDataSourceFactory(DefaultDataSource.Factory(appContext, YouTubeHttpDataSource.Factory()))
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .setUpstreamDataSourceFactory(
+                RefusedStreamRecovery.wrap(DefaultDataSource.Factory(appContext, YouTubeHttpDataSource.Factory())),
+            ).setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
     private fun createMediaSession(
         context: Context,
@@ -346,6 +364,7 @@ class ShortsPlayerPool private constructor() {
     private fun createShortsPlayer(
         context: Context,
         equalizer: EqualizerAudioProcessor,
+        slot: Int,
     ): ExoPlayer {
         // The device cap is landscape; a Short is portrait, so its axes swap.
         val (maxVideoWidth, maxVideoHeight) = VideoSizeCap.forDevice(context).let { it.maxHeight to it.maxWidth }
@@ -410,16 +429,16 @@ class ShortsPlayerPool private constructor() {
                 repeatMode = Player.REPEAT_MODE_ONE
                 playWhenReady = false
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING
-                addAnalyticsListener(PlaybackAnalyticsLogger(TAG, videoIdProvider = { _currentVideoId.value }))
+                addAnalyticsListener(PlaybackAnalyticsLogger(TAG, videoIdProvider = { playerVideoIds[slot] }))
                 addListener(
                     object : Player.Listener {
                         override fun onRenderedFirstFrame() {
-                            ShortsStartupTrace.onFirstFrame(_currentVideoId.value)
+                            ShortsStartupTrace.onFirstFrame(playerVideoIds[slot])
                         }
 
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             ShortsStartupTrace.onState(
-                                _currentVideoId.value,
+                                playerVideoIds[slot],
                                 when (playbackState) {
                                     Player.STATE_IDLE -> "IDLE"
                                     Player.STATE_BUFFERING -> "BUFFERING"
@@ -429,8 +448,23 @@ class ShortsPlayerPool private constructor() {
                             )
                         }
 
-                        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                            ShortsStartupTrace.onState(_currentVideoId.value, "ERROR ${error.errorCodeName}: ${error.message}")
+                        override fun onPlayerError(error: PlaybackException) {
+                            // Attribute to the slot's owner, not the visible reel: a preloaded
+                            // neighbour can error while another short is on screen, and recovery
+                            // must reload the short that actually failed.
+                            val ownerIndex = playerOwnerIndices[slot]
+                            val ownerVideoId = playerVideoIds[slot]
+                            ShortsStartupTrace.onState(ownerVideoId, "ERROR ${error.errorCodeName}: ${error.message}")
+                            if (ownerIndex == null || ownerVideoId == null) return
+                            playerFailed[slot] = true
+                            _playbackErrors.tryEmit(
+                                ShortsPlaybackError(
+                                    index = ownerIndex,
+                                    videoId = ownerVideoId,
+                                    errorCode = error.errorCode,
+                                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                                ),
+                            )
                         }
 
                         override fun onTracksChanged(tracks: Tracks) {
@@ -524,20 +558,43 @@ class ShortsPlayerPool private constructor() {
         shouldPlay: Boolean,
         videoDashManifest: String? = null,
         audioDashManifest: String? = null,
+        startPositionMs: Long = 0L,
     ) {
         if (!isInitialized || index < 0) return
         val slot = index % effectivePoolSize
         val player = players[slot] ?: return
 
         val isSameVideo = playerVideoIds[slot] == videoId && playerOwnerIndices[slot] == index
+        val urlsChanged =
+            playerVideoUrls[slot] != videoUrl ||
+                playerAudioUrls[slot] != audioUrl ||
+                playerVideoManifests[slot] != videoDashManifest ||
+                playerAudioManifests[slot] != audioDashManifest
+        val reloadSameVideo =
+            isSameVideo &&
+                ShortsRecoveryPolicy.shouldReloadSameVideo(
+                    failed = playerFailed[slot],
+                    hasPlayerError = player.playerError != null,
+                    isIdle = player.playbackState == Player.STATE_IDLE,
+                    urlsChanged = urlsChanged,
+                )
 
-        if (isSameVideo) {
+        if (isSameVideo && !reloadSameVideo) {
             if (shouldPlay && !player.isPlaying) {
                 Log.d(TAG, "Player at index $index (slot $slot) already prepared. Resuming.")
                 activatePlayer(index, videoId)
             }
             return
         }
+
+        // A reload of the same short resumes where it froze; a new short starts at the top
+        // unless the caller asked for a position.
+        val effectiveStartMs =
+            when {
+                startPositionMs > 0L -> startPositionMs
+                isSameVideo -> player.currentPosition.coerceAtLeast(0L)
+                else -> 0L
+            }
 
         Log.d(TAG, "Preparing player at index $index (slot $slot) for video $videoId. AutoPlay: $shouldPlay")
 
@@ -552,11 +609,14 @@ class ShortsPlayerPool private constructor() {
         playerAudioUrls[slot] = audioUrl
         playerVideoManifests[slot] = videoDashManifest
         playerAudioManifests[slot] = audioDashManifest
+        playerFailed[slot] = false
+        RefusedStreamRecovery.register(videoId, listOf(videoUrl, audioUrl))
         bumpOwnership()
 
         // Load media
         if (shouldPlay) ShortsStartupTrace.onPrepared(videoId)
         preparePlayerInternal(player, videoUrl, audioUrl, videoDashManifest, audioDashManifest)
+        if (effectiveStartMs > 0L) player.seekTo(effectiveStartMs)
 
         // Set playback state
         player.setPlaybackSpeed(basePlaybackSpeed)
@@ -656,6 +716,7 @@ class ShortsPlayerPool private constructor() {
                 playerAudioUrls[i] = null
                 playerVideoManifests[i] = null
                 playerAudioManifests[i] = null
+                playerFailed[i] = false
                 released = true
             }
         }
@@ -684,6 +745,8 @@ class ShortsPlayerPool private constructor() {
         player.clearMediaItems()
         playerAudioUrls[slot] = newAudioUrl
         playerAudioManifests[slot] = newAudioDashManifest
+        playerFailed[slot] = false
+        RefusedStreamRecovery.register(videoId, listOf(videoUrl, newAudioUrl))
 
         preparePlayerInternal(player, videoUrl, newAudioUrl, playerVideoManifests[slot], newAudioDashManifest)
         player.setPlaybackSpeed(basePlaybackSpeed)
@@ -713,8 +776,10 @@ class ShortsPlayerPool private constructor() {
         player.clearMediaItems()
         playerVideoUrls[slot] = newVideoUrl
         playerVideoManifests[slot] = newVideoDashManifest
+        playerFailed[slot] = false
 
         val audioUrl = playerAudioUrls[slot]
+        RefusedStreamRecovery.register(videoId, listOf(newVideoUrl, audioUrl))
         preparePlayerInternal(player, newVideoUrl, audioUrl, newVideoDashManifest, playerAudioManifests[slot])
         player.setPlaybackSpeed(basePlaybackSpeed)
         player.playWhenReady = wasPlaying
@@ -768,9 +833,13 @@ class ShortsPlayerPool private constructor() {
      * playback will read.
      */
     suspend fun warmAhead(
+        videoId: String,
         videoUrl: String,
         maxBytes: Long = 8_000_000L,
     ) {
+        // Registered before warming so a refusal here demotes the client and swaps to a
+        // replacement instead of warming nothing and leaving the reel to freeze on arrival.
+        RefusedStreamRecovery.register(videoId, listOf(videoUrl))
         val dataSource =
             (cachedDataSourceFactory as? CacheDataSource.Factory)?.createDataSource() ?: return
         runCatching {
@@ -795,7 +864,30 @@ class ShortsPlayerPool private constructor() {
      */
     private fun findActivePlayer(): ExoPlayer? = ownedPlayer(activeIndex, activeVideoId)
 
+    /**
+     * A tap on a frozen reel asks the pager to re-resolve and reload it. Setting playWhenReady
+     * on an errored IDLE player plays nothing, so the tap used to do nothing at all.
+     */
+    private fun requestActiveRecoveryIfFailed(): Boolean {
+        val player = findActivePlayer() ?: return false
+        val slot = ShortsSlotRules.slotFor(activeIndex, effectivePoolSize)
+        if (!playerFailed[slot] && player.playerError == null) return false
+        val videoId = activeVideoId ?: return false
+        _playbackErrors.tryEmit(
+            ShortsPlaybackError(
+                index = activeIndex,
+                videoId = videoId,
+                errorCode =
+                    player.playerError?.errorCode
+                        ?: PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+            ),
+        )
+        return true
+    }
+
     fun play() {
+        if (requestActiveRecoveryIfFailed()) return
         findActivePlayer()?.let { player ->
             player.setPlaybackSpeed(basePlaybackSpeed)
             player.playWhenReady = true
@@ -807,6 +899,7 @@ class ShortsPlayerPool private constructor() {
     }
 
     fun togglePlayPause() {
+        if (requestActiveRecoveryIfFailed()) return
         val player = findActivePlayer() ?: return
         player.playWhenReady = !player.playWhenReady
     }
@@ -865,6 +958,7 @@ class ShortsPlayerPool private constructor() {
             playerAudioUrls[i] = null
             playerVideoManifests[i] = null
             playerAudioManifests[i] = null
+            playerFailed[i] = false
         }
         dataSourceFactory = null
         effectivePoolSize = POOL_SIZE

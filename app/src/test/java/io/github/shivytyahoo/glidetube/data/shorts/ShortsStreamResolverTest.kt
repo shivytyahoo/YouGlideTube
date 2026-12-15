@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class ShortsStreamResolverTest {
     private val extractions = AtomicInteger()
     private var now = 1_000_000L
+    private var gatedAt: Long? = null
     private var result: VideoExtractionResult? =
         reelExtraction(
             videoFormats =
@@ -67,6 +68,7 @@ class ShortsStreamResolverTest {
                 result
             },
             nowMillis = { now },
+            gatedAtMs = { client -> if (client == "VISIONOS") gatedAt else null },
         )
 
     @Test
@@ -127,6 +129,40 @@ class ShortsStreamResolverTest {
             result = null
             assertNull(resolver.resolve("reel1234567", targetHeight = 720, preferredAudioLanguage = ""))
             assertTrue(resolver.availableQualities("reel1234567").isEmpty())
+            assertEquals(2, extractions.get())
+        }
+
+    @Test
+    fun `invalidating a reel forces re-extraction and leaves other reels cached`() =
+        runBlocking {
+            resolver.resolve("reel1234567", targetHeight = 720, preferredAudioLanguage = "")
+            resolver.resolve("other123456", targetHeight = 720, preferredAudioLanguage = "")
+            assertEquals(2, extractions.get())
+
+            resolver.invalidate("reel1234567")
+
+            resolver.resolve("reel1234567", targetHeight = 720, preferredAudioLanguage = "")
+            assertEquals(3, extractions.get())
+            resolver.resolve("other123456", targetHeight = 720, preferredAudioLanguage = "")
+            assertEquals(3, extractions.get())
+        }
+
+    @Test
+    fun `streams minted before their client was gated are not served again`() =
+        runBlocking {
+            resolver.resolve("reel1234567", targetHeight = 720, preferredAudioLanguage = "")
+            assertEquals(1, extractions.get())
+
+            // The client is demoted after these URLs were minted: they are the refused ones,
+            // however long their unexpired lifetime says they should be trusted.
+            now += 1_000L
+            gatedAt = now
+            resolver.resolve("reel1234567", targetHeight = 720, preferredAudioLanguage = "")
+            assertEquals(2, extractions.get())
+
+            // The replacement was minted knowing about the gate, so it stays cached instead of
+            // re-extracting on every resolve.
+            resolver.resolve("reel1234567", targetHeight = 720, preferredAudioLanguage = "")
             assertEquals(2, extractions.get())
         }
 }

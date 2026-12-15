@@ -67,6 +67,21 @@ open class ClientGateRegistry(
         return true
     }
 
+    /**
+     * When [clientName] was demoted, or null while it is not gated. A stream minted before this
+     * moment belongs to the refusal that caused the demotion; one minted after it was chosen by
+     * the ladder knowing about the gate (the demoted retry), so caches treat the two differently.
+     */
+    fun gatedAtMs(clientName: String?): Long? {
+        val key = clientName?.takeIf { it.isNotBlank() }?.uppercase() ?: return null
+        val until = gatedUntilMs[key] ?: return null
+        if (clockMs() >= until) {
+            gatedUntilMs.remove(key, until)
+            return null
+        }
+        return until - ttlMs
+    }
+
     /** The clients currently demoted, for diagnostics. Lapsed entries are dropped on the way out. */
     fun gatedClients(): Set<String> {
         val now = clockMs()

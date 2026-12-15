@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.ShortVideo
 import io.github.shivytyahoo.glidetube.player.shorts.ShortsPlayerPool
+import io.github.shivytyahoo.glidetube.player.shorts.ShortsRecoveryPolicy
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalBatterySaver
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,9 @@ private const val SHOWN_DWELL_MS = 1_000L
 
 /** The audio track's first bytes warmed alongside the video: enough for the first second. */
 private const val AUDIO_WARM_BYTES = 1_000_000L
+
+/** A breath between recovery resolves, so a refused reel does not hammer the ladder. */
+private const val RECOVERY_RETRY_DELAY_MS = 500L
 
 /**
  * Prepares the settled reel and its neighbours whenever the pager rests, and re-resolves them when
@@ -52,6 +56,41 @@ internal fun ShortsPagerPlaybackEffects(
         val preferredLang = playerPreferences.preferredAudioLanguage.first()
 
         playerPool.activatePlayer(settledPage, current.id)
+        // A refused stream used to freeze the reel for good: the player errored to IDLE, the
+        // dead URLs stayed cached, and swiping back only resumed the dead player. Now the
+        // failure invalidates the cache and re-resolves fresh URLs from an ungated client,
+        // resuming near the freeze point. Bounded per settle so it cannot loop; swiping away
+        // cancels it, and swiping back grants a fresh budget. A neighbour's failure only
+        // invalidates its cache — its own settle-time prepare does the rest.
+        launch {
+            var attemptsUsed = 0
+            playerPool.playbackErrors.collect { error ->
+                if (error.index != settledPage || error.videoId != current.id) {
+                    viewModel.invalidatePlaybackStreams(error.videoId)
+                    return@collect
+                }
+                if (!ShortsRecoveryPolicy.shouldRecover(error.errorCode, attemptsUsed)) return@collect
+                while (attemptsUsed < ShortsRecoveryPolicy.MAX_ATTEMPTS_PER_SETTLE) {
+                    attemptsUsed++
+                    viewModel.invalidatePlaybackStreams(current.id)
+                    val recovered =
+                        prepareReel(
+                            playerPool,
+                            viewModel,
+                            settledPage,
+                            current,
+                            height,
+                            preferredLang,
+                            shouldPlay = true,
+                            startPositionMs = error.positionMs,
+                        )
+                    if (recovered) break
+                    if (attemptsUsed < ShortsRecoveryPolicy.MAX_ATTEMPTS_PER_SETTLE) {
+                        delay(RECOVERY_RETRY_DELAY_MS)
+                    }
+                }
+            }
+        }
         prepareReel(playerPool, viewModel, settledPage, current, height, preferredLang, shouldPlay = true)
         viewModel.loadShortDetails(current.id)
         // The reel's own AI chip reads the watch page, so it loads with the reel, not on sheet open.
@@ -121,9 +160,9 @@ internal fun ShortsPagerPlaybackEffects(
                 for (offset in listOf(2, 3, 4, 5, -2, -3, -4, -5)) {
                     val reel = shorts.getOrNull(settled + offset) ?: continue
                     val streams = runCatching { viewModel.getPlaybackStreams(reel.id, height, preferredLang) }.getOrNull() ?: continue
-                    runCatching { playerPool.warmAhead(streams.videoUrl) }
+                    runCatching { playerPool.warmAhead(reel.id, streams.videoUrl) }
                     streams.audioUrl?.let { audioUrl ->
-                        runCatching { playerPool.warmAhead(audioUrl, AUDIO_WARM_BYTES) }
+                        runCatching { playerPool.warmAhead(reel.id, audioUrl, AUDIO_WARM_BYTES) }
                     }
                 }
             }
@@ -161,12 +200,13 @@ private suspend fun prepareReel(
     targetHeight: Int,
     preferredLang: String,
     shouldPlay: Boolean,
-) {
+    startPositionMs: Long = 0L,
+): Boolean {
     try {
         val streams = viewModel.getPlaybackStreams(short.id, targetHeight, preferredLang)
         if (streams == null) {
             Log.w(TAG, "No stream URL resolved for ${short.id}")
-            return
+            return false
         }
         playerPool.prepare(
             index = index,
@@ -176,9 +216,12 @@ private suspend fun prepareReel(
             shouldPlay = shouldPlay,
             videoDashManifest = streams.videoDashManifest,
             audioDashManifest = streams.audioDashManifest,
+            startPositionMs = startPositionMs,
         )
+        return true
     } catch (e: Exception) {
         Log.e(TAG, "Failed to prepare player for ${short.id}", e)
+        return false
     }
 }
 

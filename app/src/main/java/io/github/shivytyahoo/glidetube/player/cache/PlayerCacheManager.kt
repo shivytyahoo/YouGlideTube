@@ -5,24 +5,16 @@ import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.SimpleCache
 import io.github.shivytyahoo.glidetube.BuildConfig
 import io.github.shivytyahoo.glidetube.data.local.MediaCacheLimits
 import io.github.shivytyahoo.glidetube.data.local.MediaCacheSizes
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
-import io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse
 import io.github.shivytyahoo.glidetube.player.datasource.FakeStreamWall
 import io.github.shivytyahoo.glidetube.player.datasource.FakeStreamWallDataSource
-import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamRetryDataSource
-import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamSwapper
-import io.github.shivytyahoo.glidetube.player.datasource.StreamSwapTable
+import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamRecovery
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
-import io.github.shivytyahoo.glidetube.player.error.StreamDenialKind
-import io.github.shivytyahoo.glidetube.player.stream.ClientGateTracker
-import io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor
-import io.github.shivytyahoo.glidetube.player.stream.TizenStreamResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -80,13 +72,6 @@ class PlayerCacheManager(
     }
 
     private val videoCacheKeys = VideoCacheKeys(currentVideoId)
-
-    private val refusedStreams =
-        RefusedStreamSwapper(
-            table = StreamSwapTable(),
-            reportDenied = ClientGateTracker::reportDenied,
-            resolve = ::resolveReplacement,
-        )
 
     private var cache: SimpleCache? = null
 
@@ -253,38 +238,9 @@ class PlayerCacheManager(
     fun registerStreams(
         videoId: String,
         urls: Collection<String?>,
-    ) = refusedStreams.register(videoId, urls)
+    ) = RefusedStreamRecovery.register(videoId, urls)
 
-    // A walled visitor's app clients and token-backed web clients all stop at the same minute, so a
-    // wall goes to TV_TIZEN; an expired URL only needs the same ladder to mint it again.
-    private suspend fun resolveReplacement(
-        videoId: String,
-        kind: StreamDenialKind,
-    ): List<PlayerResponse.StreamingData.Format>? {
-        val result =
-            when (kind) {
-                StreamDenialKind.URL_EXPIRED -> {
-                    InnerTubeVideoStreamExtractor.extract(videoId)
-                }
-
-                // A gated client is refused per visitor, not per quality: the same file
-                // minted by an ungated client is byte-identical, so the ladder runs first
-                // (it steps over the demoted client) and TV_TIZEN — whose signature
-                // solving needs the remote decoder — is only the fallback when the
-                // ladder yields nothing.
-                else -> {
-                    InnerTubeVideoStreamExtractor.extract(videoId)
-                        ?: TizenStreamResolver.resolve(videoId)
-                }
-            } ?: return null
-        return result.videoFormats + result.audioFormats
-    }
-
-    private fun DataSource.Factory.swappingRefusals(): DataSource.Factory =
-        RefusedStreamRetryDataSource.Factory(
-            ResolvingDataSource.Factory(this, refusedStreams::resolveDataSpec),
-            refusedStreams::onRefused,
-        )
+    private fun DataSource.Factory.swappingRefusals(): DataSource.Factory = RefusedStreamRecovery.wrap(this)
 
     private fun FakeStreamWall?.around(http: DataSource.Factory): DataSource.Factory =
         this?.let { FakeStreamWallDataSource.Factory(http, it) } ?: http

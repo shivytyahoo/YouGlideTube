@@ -399,6 +399,9 @@ class ShortsViewModel
             return resolved
         }
 
+        /** Drops [videoId]'s cached streams after a refusal, so recovery re-extracts fresh URLs. */
+        fun invalidatePlaybackStreams(videoId: String) = streams.invalidate(videoId)
+
         suspend fun availableQualities(videoId: String): List<ShortVideoQuality> = streams.availableQualities(videoId)
 
         suspend fun availableAudioTracks(videoId: String): List<ShortAudioTrack> = streams.availableAudioTracks(videoId)
