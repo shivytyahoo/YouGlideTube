@@ -7,15 +7,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
@@ -55,7 +57,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
@@ -64,9 +65,11 @@ import io.github.shivytyahoo.glidetube.ui.components.PlayingWaveform
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.icon
 import io.github.shivytyahoo.glidetube.ui.components.music.common.LocalMusicNowPlayingAnimates
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.morpheGlassFill
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_NOTIFICATIONS_ROUTE
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TV_SETTINGS_ROUTE
+import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 
 /**
  * The TV navigation rail: M3's wide rail with the user's tabs, and Notifications and Settings at
@@ -131,51 +134,65 @@ fun TvNavRail(
                 .then(if (hazeState != null) Modifier.morpheGlassFill(glass, RectangleShape, hazeState) else Modifier),
         state = state,
         colors = WideNavigationRailDefaults.colors(containerColor = railContainerColor),
-        header = { TvRailLogo() },
-        arrangement = LastItemAtBottom,
+        contentPadding = PaddingValues(0.dp),
     ) {
-        // The tabs share one child: the collapsed rail gives each child at least its 64 dp item height, which
-        // with Now playing added pushed Settings off the bottom of the screen.
-        Column {
-            // Music keeps playing under the browse screens; its entry sits right under Music (after the last
-            // tab when Music is hidden) and is the one stop away from the full player.
-            val nowPlayingAfter = tabs.lastOrNull { it == GlideTab.Music } ?: tabs.lastOrNull()
-            tabs.forEach { tab ->
-                val selected = tab.route == selectedRoute
-                TvRailItem(
-                    selected = selected,
-                    icon = tab.icon(selected),
-                    label = stringResource(tab.labelRes),
-                    expanded = expanded,
-                    onClick = { onSelect(tab.route) },
-                    modifier = if (selected) Modifier.focusRequester(selectedRequester) else Modifier,
-                )
-                if (tab == nowPlayingAfter && nowPlayingTitle != null) {
-                    TvRailNowPlayingItem(title = nowPlayingTitle, expanded = expanded, onClick = onOpenNowPlaying)
+        // The rail owns its full height instead of asking M3's arrangement to place separate
+        // children: with every tab present, their combined height exceeds shorter TV viewports,
+        // and an arrangement can only put the foot below the screen. Here the logo and foot keep
+        // their measured heights inside the overscan-safe area, while only the tabs scroll.
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxHeight()
+                    .padding(vertical = LocalTvDimens.current.overscanVertical),
+        ) {
+            TvRailLogo()
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+            ) {
+                // Music keeps playing under the browse screens; its entry sits right under Music (after the last
+                // tab when Music is hidden) and is the one stop away from the full player.
+                val nowPlayingAfter = tabs.lastOrNull { it == GlideTab.Music } ?: tabs.lastOrNull()
+                tabs.forEach { tab ->
+                    val selected = tab.route == selectedRoute
+                    TvRailItem(
+                        selected = selected,
+                        icon = tab.icon(selected),
+                        label = stringResource(tab.labelRes),
+                        expanded = expanded,
+                        onClick = { onSelect(tab.route) },
+                        modifier = if (selected) Modifier.focusRequester(selectedRequester) else Modifier,
+                    )
+                    if (tab == nowPlayingAfter && nowPlayingTitle != null) {
+                        TvRailNowPlayingItem(title = nowPlayingTitle, expanded = expanded, onClick = onOpenNowPlaying)
+                    }
                 }
             }
-        }
-        // Notifications and Settings share the foot child, so both pin to the rail's floor together
-        // with Settings last, as the official TV rail places it.
-        Column {
-            val notificationsSelected = selectedRoute == TV_NOTIFICATIONS_ROUTE
-            TvRailItem(
-                selected = notificationsSelected,
-                icon = if (notificationsSelected) Icons.Filled.Notifications else Icons.Outlined.Notifications,
-                label = stringResource(R.string.notifications),
-                expanded = expanded,
-                onClick = { onSelect(TV_NOTIFICATIONS_ROUTE) },
-                modifier = if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
-            )
-            val settingsSelected = selectedRoute == TV_SETTINGS_ROUTE
-            TvRailItem(
-                selected = settingsSelected,
-                icon = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
-                label = stringResource(R.string.settings),
-                expanded = expanded,
-                onClick = { onSelect(TV_SETTINGS_ROUTE) },
-                modifier = if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
-            )
+            // Notifications and Settings stay outside the scrolling tabs, pinned to the rail's
+            // floor together with Settings last, as the official TV rail places it.
+            Column {
+                val notificationsSelected = selectedRoute == TV_NOTIFICATIONS_ROUTE
+                TvRailItem(
+                    selected = notificationsSelected,
+                    icon = if (notificationsSelected) Icons.Filled.Notifications else Icons.Outlined.Notifications,
+                    label = stringResource(R.string.notifications),
+                    expanded = expanded,
+                    onClick = { onSelect(TV_NOTIFICATIONS_ROUTE) },
+                    modifier = if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+                )
+                val settingsSelected = selectedRoute == TV_SETTINGS_ROUTE
+                TvRailItem(
+                    selected = settingsSelected,
+                    icon = if (settingsSelected) Icons.Filled.Settings else Icons.Outlined.Settings,
+                    label = stringResource(R.string.settings),
+                    expanded = expanded,
+                    onClick = { onSelect(TV_SETTINGS_ROUTE) },
+                    modifier = if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+                )
+            }
         }
     }
 }
@@ -287,7 +304,7 @@ private fun TvRailItemLayout(
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp).dpadFocusHighlight(CircleShape),
         shape = CircleShape,
         color = if (selected) colors.selectedIndicatorColor else Color.Transparent,
         contentColor = if (selected) colors.selectedIconColor else colors.unselectedIconColor,
@@ -331,25 +348,6 @@ private val NowPlayingIconSize = 24.dp
 
 /** Keeps a long song title from widening the open rail past M3's wide-rail width. */
 private val RailLabelMaxWidth = 200.dp
-
-/** The tabs from the top, and the last child (the Notifications/Settings foot) on the rail's floor. */
-private object LastItemAtBottom : Arrangement.Vertical {
-    override fun Density.arrange(
-        totalSize: Int,
-        sizes: IntArray,
-        outPositions: IntArray,
-    ) {
-        var top = 0
-        sizes.forEachIndexed { index, size ->
-            if (index == sizes.lastIndex && index > 0) {
-                outPositions[index] = (totalSize - size).coerceAtLeast(top)
-            } else {
-                outPositions[index] = top
-                top += size
-            }
-        }
-    }
-}
 
 /** The D-pad direction that points from the content toward the rail, which sits at the start edge. */
 fun railFocusDirection(layoutDirection: LayoutDirection): FocusDirection =

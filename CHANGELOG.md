@@ -11,6 +11,7 @@
 - TV playback is pure black edge to edge: no blue or theme-coloured border above or below the video in any resize mode or aspect ratio, Shorts included
 - Zoom to fill is smart on TV and phone: it scales from the real screen size and the video's own dimensions, fills the screen with the smallest centred crop, never stretches the picture, and recomputes when the quality changes — for 16:9, 4:3, vertical, ultrawide and square videos alike
 - TV video no longer stops mid-playback and sits there: a stall steps quality down once instead of cascading reloads, Auto only climbs to 1080p on proven sustained speed, and a long stop reloads itself at the same position and keeps playing
+- Notifications and Settings are always visible at the bottom of the TV side navigation now: the tabs scroll between the logo and the pinned foot, so nothing falls below the screen on shorter TVs
 
 ## 1.1.6 — 2026-12-01
 
