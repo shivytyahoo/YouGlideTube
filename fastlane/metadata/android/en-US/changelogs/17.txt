@@ -1,0 +1,2 @@
+- Shorts no longer freeze mid-playback: a refused stream swaps to a fresh source and keeps playing, on phone and TV
+- Swiping away and back or tapping a frozen Short recovers it

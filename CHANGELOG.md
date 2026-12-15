@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.7 — 2026-12-15
+
+- Shorts no longer freeze for good: when a Short's stream is refused mid-playback, the app swaps to a fresh source and keeps playing — and if that fails it re-resolves and resumes near where it stopped, on phone and TV
+- Swiping away and back or tapping a frozen Short recovers it too, instead of leaving the last frame stuck on screen
+
 ## 1.1.6 — 2026-12-01
 
 - Comment activity notifications: when someone replies to or likes your comment — on a video, or on a channel's community post — you now get a notification, and the comment is in the inbox; tapping it opens the video's comments or the post's comments, on the comment itself. Off by default — turn it on in Settings → Notifications → Comment Activity
@@ -37,7 +42,6 @@
 - Fixed a crash when opening a short menu: item menus now open fully at their content's height instead of stopping half way, so a short menu can no longer bring the app down
 - Explore is in the TV left navigation now, like on desktop: news, live, gaming, sports and the other Explore sections open right from the rail
 - TV playback is smoother and lighter: low-memory TVs now bank a real buffer cushion instead of a few seconds, Auto quality can actually climb on TV, and the next video's preload no longer fights the playing video for network and disk
-- Shorts no longer freeze for good: when a Short's stream is refused mid-playback, the app swaps to a fresh source and keeps playing — and if that fails it re-resolves and resumes near where it stopped, on phone and TV. Swiping away and back or tapping a frozen Short recovers it too
 
 ## 1.1.5 — 2026-11-28
 

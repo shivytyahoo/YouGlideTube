@@ -1,0 +1,4 @@
+VERSION: 1.1.7
+DATE: 2026-12-15
+• ▶️ Shorts no longer freeze for good: when a Short's stream is refused mid-playback, the app swaps to a fresh source and keeps playing — and if that fails it re-resolves and resumes near where it stopped, on phone and TV
+• ▶️ Swiping away and back or tapping a frozen Short recovers it too, instead of leaving the last frame stuck on screen
