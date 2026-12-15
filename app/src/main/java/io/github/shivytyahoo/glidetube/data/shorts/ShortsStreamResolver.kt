@@ -38,6 +38,8 @@ data class ShortPlaybackStreams(
     val videoDashManifest: String? = null,
     val audioDashManifest: String? = null,
     val details: ShortDetails? = null,
+    /** The client that minted these URLs, so a later demotion can retire them from cache. */
+    val clientName: String? = null,
 )
 
 data class ShortVideoQuality(
@@ -221,8 +223,12 @@ class ShortsStreamResolver internal constructor(
     }
 
     private fun Expiring<ShortPlaybackStreams>.isStreamsFromGatedClient(): Boolean =
-        listOf(value.videoUrl, value.audioUrl).any { url ->
-            val gatedAt = gatedAtMs(StreamDenialClassifier.clientOf(url)) ?: return@any false
+        listOf(
+            value.clientName,
+            StreamDenialClassifier.clientOf(value.videoUrl),
+            StreamDenialClassifier.clientOf(value.audioUrl),
+        ).any { client ->
+            val gatedAt = gatedAtMs(client) ?: return@any false
             storedAtMillis < gatedAt
         }
 
@@ -253,6 +259,7 @@ class ShortsStreamResolver internal constructor(
             videoDashManifest = ShortsDashManifest.forVideo(video, videoUrl, durationMs),
             audioDashManifest = audio?.url?.let { ShortsDashManifest.forAudio(audio, it, durationMs) },
             details = playerResponse.videoDetails?.toShortDetails(durationMs),
+            clientName = usedClient.clientName,
         )
     }
 
