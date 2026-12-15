@@ -1,0 +1,4 @@
+- TV left navigation redesigned: Search first, Explore added, Settings pinned at the bottom
+- TV playback is lighter and smoother, with a deeper buffer for 1080p and 4K
+- Fixed a crash when opening short item menus on mobile
+- Bigger TV cards, working feed preview, and player controls that no longer cover the title
