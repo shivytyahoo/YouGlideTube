@@ -9,15 +9,23 @@ class TvTabsTest {
     private val allOn = NavigationVisibility(home = true, shorts = true, music = true, search = true, categories = true)
 
     @Test
-    fun `pins Search first and follows the user's order for the rest, leaving Explore off`() {
+    fun `pins Search first and follows the user's order for the rest, Explore included`() {
         val order = listOf(GlideTab.Library, GlideTab.Shorts, GlideTab.Music, GlideTab.Explore, GlideTab.Home).map(GlideTab::id)
 
         val tabs = tvNavigation(order, defaultTabId = GlideTab.Home.id, visibility = allOn).tabs
 
         assertThat(tabs.first()).isEqualTo(GlideTab.Search)
-        assertThat(tabs.drop(1).take(3)).containsExactly(GlideTab.Library, GlideTab.Shorts, GlideTab.Music).inOrder()
+        assertThat(tabs.drop(1).take(4))
+            .containsExactly(GlideTab.Library, GlideTab.Shorts, GlideTab.Music, GlideTab.Explore)
+            .inOrder()
         assertThat(tabs.count { it == GlideTab.Search }).isEqualTo(1)
-        assertThat(tabs).doesNotContain(GlideTab.Explore)
+    }
+
+    @Test
+    fun `always shows Explore, as the desktop left navigation does`() {
+        val tabs = tvNavigation(emptyList(), GlideTab.Home.id, NavigationVisibility(categories = false)).tabs
+
+        assertThat(tabs).contains(GlideTab.Explore)
     }
 
     @Test
@@ -51,9 +59,9 @@ class TvTabsTest {
         val fromShorts = tvNavigation(emptyList(), GlideTab.Shorts.id, allOn)
         assertThat(fromShorts.startTab).isEqualTo(GlideTab.Shorts)
 
-        // Explore is genuinely off on TV (categories forced off), so it falls back to the first tab.
+        // Explore is a TV tab now, so it can be the opening tab like any other.
         val fromExplore = tvNavigation(emptyList(), GlideTab.Explore.id, allOn)
-        assertThat(fromExplore.startTab).isEqualTo(fromExplore.tabs.first())
+        assertThat(fromExplore.startTab).isEqualTo(GlideTab.Explore)
     }
 
     @Test

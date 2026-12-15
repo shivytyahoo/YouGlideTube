@@ -24,6 +24,7 @@ import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
+import io.github.shivytyahoo.glidetube.ui.screens.categories.CategoriesScreen
 import io.github.shivytyahoo.glidetube.ui.screens.channel.ChannelScreen
 import io.github.shivytyahoo.glidetube.ui.screens.history.HistoryScreen
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeViewModel
@@ -164,6 +165,15 @@ fun TvNavHost(
                 onOpenMoods = { navController.navigate(TvRoutes.MOODS) },
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+        composable(GlideTab.Explore.route) {
+            TvScreenFrame {
+                CategoriesScreen(
+                    onVideoClick = onPlayVideo,
+                    onShortClick = { videoId -> onPlayVideoId(videoId) },
+                    onPlaylistClick = { playlistId -> navController.navigate(TvRoutes.playlist(playlistId)) },
+                )
+            }
         }
         composable(GlideTab.Library.route) {
             TvLibraryScreen(

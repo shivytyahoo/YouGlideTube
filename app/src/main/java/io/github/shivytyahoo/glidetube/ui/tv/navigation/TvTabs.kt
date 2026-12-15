@@ -22,17 +22,17 @@ data class TvNavigation(
 }
 
 /**
- * The user's tabs as TV shows them. Explore stays off TV, and Search is always on and pinned
- * first, as on the official TV app: a phone keeps it in the top bar, which TV does not have.
- * The remaining tabs keep the user's own order and visibility. Shorts follows the user's own
- * visibility now that TV has its own D-pad Shorts tab.
+ * The user's tabs as TV shows them. Search is always on and pinned first, as on the official TV
+ * app: a phone keeps it in the top bar, which TV does not have. Explore is always on too, as in
+ * the desktop app's left navigation. The remaining tabs keep the user's own order and
+ * visibility. Shorts follows the user's own visibility now that TV has its own D-pad Shorts tab.
  */
 fun tvNavigation(
     order: List<Int>,
     defaultTabId: Int,
     visibility: NavigationVisibility,
 ): TvNavigation {
-    val tvVisibility = visibility.copy(search = true, categories = false)
+    val tvVisibility = visibility.copy(search = true, categories = true)
     val tabs = visibleFlowTabs(order, tvVisibility)
     return TvNavigation(
         tabs = listOf(GlideTab.Search) + tabs.filter { it != GlideTab.Search },

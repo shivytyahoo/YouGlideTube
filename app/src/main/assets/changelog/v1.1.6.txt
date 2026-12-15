@@ -40,3 +40,4 @@ DATE: 2026-12-01
 • ⚡ TV runs lighter and smoother now: a bigger image cache on low-memory TVs, no crossfade on TV images, thumbnails warmed up ahead of scrolling, and the next video's stream prewarmed while you watch — on phone too
 • 🧭 TV left navigation redesigned like YouTube TV: Search sits first at the top of the rail, and Notifications and Settings pin together at the bottom with Settings last — your other tabs keep your order
 • 🛠️ Fixed a crash when opening a short menu: item menus now open fully at their content's height instead of stopping half way, so a short menu can no longer bring the app down
+• 🧭 Explore is in the TV left navigation now, like on desktop: news, live, gaming, sports and the other Explore sections open right from the rail
