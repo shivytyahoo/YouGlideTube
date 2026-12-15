@@ -84,8 +84,8 @@ fun <T> GlideChoiceDialog(
             // The selected row composes after the scroll and the dialog's enter pass, so
             // keep asking across a few frames until the requester is attached.
             repeat(FOCUS_REQUEST_ATTEMPTS) {
-                delay(FOCUS_REQUEST_RETRY_MS)
                 if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                delay(FOCUS_REQUEST_RETRY_MS)
             }
         }
     }

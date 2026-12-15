@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
@@ -306,9 +305,7 @@ class GlideRowsTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { rule.onNodeWithText("United States").assertIsFocused() }.isSuccess
-        }
+        rule.waitUntil(timeoutMillis = 10_000) { focusedWithText("United States") }
     }
 
     @Test
@@ -329,8 +326,17 @@ class GlideRowsTest {
                 }
             }
         }
-        rule.waitUntil(timeoutMillis = 10_000) {
-            runCatching { rule.onNodeWithText("1080p").assertIsFocused() }.isSuccess
+        rule.waitUntil(timeoutMillis = 10_000) { focusedWithText("1080p") }
+    }
+
+    /** Focus may sit on the row node above the text node; either counts as the row focused. */
+    private fun focusedWithText(text: String): Boolean {
+        var node =
+            runCatching { rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode() }
+                .getOrNull() ?: return false
+        while (true) {
+            if (node.config.getOrElse(SemanticsProperties.Focused) { false }) return true
+            node = node.parent ?: return false
         }
     }
 

@@ -47,8 +47,8 @@ fun <T> MediaQualitySelectorContent(
         if (dpad) {
             // The selected row may compose a few frames after the sheet's enter pass.
             repeat(FOCUS_REQUEST_ATTEMPTS) {
-                delay(FOCUS_REQUEST_RETRY_MS)
                 if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                delay(FOCUS_REQUEST_RETRY_MS)
             }
         }
     }
