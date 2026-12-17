@@ -55,6 +55,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnail
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnailDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.LocalVideoCardPreferences
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.VideoQuickActionsBottomSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.skipDpadFocus
 import io.github.shivytyahoo.glidetube.utils.formatYouTubeRelativeTime
 
 private val ProgressBarHeight: Dp = 3.dp
@@ -124,7 +125,16 @@ internal fun VideoDownloadItem(
             selected = selected,
             onClick = onClick,
             onLongClick = onLongClick,
-            leading = if (selectionMode) ({ Checkbox(checked = selected, onCheckedChange = { onClick() }) }) else null,
+            leading =
+                if (selectionMode) {
+                    (
+                        {
+                            Checkbox(checked = selected, onCheckedChange = { onClick() }, modifier = Modifier.skipDpadFocus())
+                        }
+                    )
+                } else {
+                    null
+                },
         ) {
             MediaThumbnail(
                 videoId = video.video.id,
@@ -155,6 +165,7 @@ internal fun MusicDownloadRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onDeleteClick: (() -> Unit)? = null,
 ) {
     val musicMenus = LocalMusicMenus.current
     MediaRow(
@@ -167,10 +178,31 @@ internal fun MusicDownloadRow(
         selected = selected,
         onClick = onClick,
         onLongClick = if (selectionMode) null else ({ musicMenus.openSong(downloadedTrack.track) }),
-        leading = if (selectionMode) ({ Checkbox(checked = selected, onCheckedChange = { onClick() }) }) else null,
+        leading =
+            if (selectionMode) {
+                (
+                    {
+                        Checkbox(checked = selected, onCheckedChange = { onClick() }, modifier = Modifier.skipDpadFocus())
+                    }
+                )
+            } else {
+                null
+            },
         subtitleLeading =
             if (downloadedTrack.track.isExplicit == true) {
                 { ExplicitBadge(modifier = Modifier.padding(end = 4.dp)) }
+            } else {
+                null
+            },
+        trailing =
+            if (onDeleteClick != null && !selectionMode) {
+                {
+                    MediaRowAction(
+                        icon = Icons.Outlined.Delete,
+                        contentDescription = stringResource(R.string.delete),
+                        onClick = onDeleteClick,
+                    )
+                }
             } else {
                 null
             },

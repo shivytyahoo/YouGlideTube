@@ -53,7 +53,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.settings.index.DestinationInde
 
 private enum class AboutDialog { CHANGELOG, DEVICE, NOTICES }
 
-private const val WEBSITE_URL = "https://github.com/shivytyahoo/YouGlideTube"
+private const val WEBSITE_URL = "https://shivytyahoo.github.io/YouGlideTube/"
 private const val GITHUB_URL = "https://github.com/shivytyahoo/YouGlideTube"
 private const val CREATOR_URL = "https://github.com/shivytyahoo"
 private const val NEWPIPE_URL = "https://github.com/TeamNewPipe/NewPipeExtractor"

@@ -37,7 +37,6 @@
     <string name="liked_videos">Вподобані відео</string>
     <string name="share_song">Поширити пісню</string>
     <string name="empty_liked">Немає вподобаних відео</string>
-    <string name="empty_liked_body">Ваш уподобаний уміст з’явиться тут</string>
     <string name="song">Пісня</string>
     <string name="video">Відео</string>
     <string name="share">Поширити</string>
@@ -1234,9 +1233,6 @@
     <string name="history_no_results_body">Спробуйте інший запит або фільтр</string>
     <string name="history_tab_videos">Відео</string>
     <string name="history_tab_shorts">Shorts</string>
-    <string name="empty_liked_videos">Немає вподобаних відео</string>
-    <string name="empty_liked_music">Немає вподобаної музики</string>
-    <string name="empty_liked_music_body">Вподобані пісні з’являться тут</string>
     <string name="hide_channel_shorts">Сховати Shorts з цього каналу</string>
     <string name="show_channel_shorts">Показати Shorts з цього каналу</string>
     <string name="appearance_system_defaults_title">Тема системи</string>

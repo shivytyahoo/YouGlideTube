@@ -1,10 +1,15 @@
 package io.github.shivytyahoo.glidetube.ui.screens.settings.index
 
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.settings.SettingAvailability
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingEntry
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestination
 
 internal object PlaybackIndex {
+    // Rows marked NotOnTv are touch gestures, phone hardware (calls, lock screen, PiP,
+    // haptics) or player-bar buttons the TV bar does not carry; showing them on TV would
+    // be dead settings. Captions, comments and next/previous button toggles are wired
+    // into the TV player bar instead.
     private val page = SettingsDestination.PLAYBACK
 
     val backgroundPlay =
@@ -81,6 +86,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_play_during_calls_subtitle,
             section = R.string.playback_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val rememberSpeed =
         SettingEntry(
@@ -137,6 +143,7 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.settings_section_speed,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val doubleTapSeek =
         SettingEntry(
@@ -145,6 +152,7 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val seekZoneWidth =
         SettingEntry(
@@ -153,6 +161,8 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            revealVia = "playback.double_tap_seek",
+            availability = SettingAvailability.NotOnTv,
         )
     val brightnessGesture =
         SettingEntry(
@@ -162,6 +172,7 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val rememberBrightness =
         SettingEntry(
@@ -170,6 +181,7 @@ internal object PlaybackIndex {
             summary = R.string.player_appearance_remember_brightness_subtitle,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val volumeGesture =
         SettingEntry(
@@ -179,6 +191,7 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val volumeBoost =
         SettingEntry(
@@ -195,6 +208,7 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val speedSwipeStep =
         SettingEntry(
@@ -202,6 +216,8 @@ internal object PlaybackIndex {
             title = R.string.player_settings_speed_swipe_step,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            revealVia = "playback.speed_swipe",
+            availability = SettingAvailability.NotOnTv,
         )
     val seekGesture =
         SettingEntry(
@@ -211,6 +227,7 @@ internal object PlaybackIndex {
             keywords = R.string.settings_keywords_gestures,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val haptics =
         SettingEntry(
@@ -219,6 +236,7 @@ internal object PlaybackIndex {
             summary = R.string.player_appearance_haptics_subtitle,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val controlsWhileLoading =
         SettingEntry(
@@ -227,6 +245,7 @@ internal object PlaybackIndex {
             summary = R.string.player_appearance_controls_while_loading_subtitle,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val castButton =
         SettingEntry(
@@ -235,6 +254,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_cast_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val captionsButton =
         SettingEntry(
@@ -252,6 +272,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_pip_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val autoplayButton =
         SettingEntry(
@@ -260,6 +281,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_autoplay_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val sleepTimerButton =
         SettingEntry(
@@ -268,6 +290,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_sleep_timer_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val lockButton =
         SettingEntry(
@@ -276,6 +299,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_lock_mode_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val speedIndicator =
         SettingEntry(
@@ -284,6 +308,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_speed_indicator_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val commentsButton =
         SettingEntry(
@@ -300,6 +325,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_overlay_sponsorblock_subtitle,
             section = R.string.settings_section_player_buttons,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val nextPrevButtons =
         SettingEntry(
@@ -317,6 +343,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_auto_pip_subtitle,
             section = R.string.settings_section_pip,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val continueWatchingMiniPlayer =
         SettingEntry(
@@ -325,6 +352,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_mini_player_continue_watching_subtitle,
             section = R.string.settings_section_pip,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val restoreMusicMiniPlayer =
         SettingEntry(
@@ -333,6 +361,7 @@ internal object PlaybackIndex {
             summary = R.string.content_settings_restored_music_mini_player_subtitle,
             section = R.string.settings_section_pip,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val openMusicPlayerOnPlay =
         SettingEntry(
@@ -341,6 +370,7 @@ internal object PlaybackIndex {
             summary = R.string.settings_open_music_player_on_play_summary,
             section = R.string.settings_section_pip,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val audioLanguage =
         SettingEntry(
@@ -373,6 +403,7 @@ internal object PlaybackIndex {
             summary = R.string.settings_show_related_videos_subtitle,
             section = R.string.settings_section_watch_page,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val relatedCardStyle =
         SettingEntry(
@@ -381,6 +412,7 @@ internal object PlaybackIndex {
             summary = R.string.content_settings_related_card_style_subtitle,
             section = R.string.settings_section_watch_page,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val titleLines =
         SettingEntry(
@@ -389,6 +421,7 @@ internal object PlaybackIndex {
             summary = R.string.content_settings_video_title_lines_subtitle,
             section = R.string.settings_section_watch_page,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val comments =
         SettingEntry(
@@ -405,6 +438,7 @@ internal object PlaybackIndex {
             summary = R.string.content_settings_comments_preview_subtitle,
             section = R.string.settings_section_watch_page,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val liveChat =
         SettingEntry(
@@ -444,6 +478,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_shorts_background_play_subtitle,
             section = R.string.settings_section_shorts_player,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val shortsPip =
         SettingEntry(
@@ -452,6 +487,7 @@ internal object PlaybackIndex {
             summary = R.string.player_settings_shorts_pip_subtitle,
             section = R.string.settings_section_shorts_player,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val shortsContinueIntoFeed =
         SettingEntry(
@@ -492,6 +528,7 @@ internal object PlaybackIndex {
             summary = R.string.settings_lock_screen_player_summary,
             section = R.string.settings_section_music,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
             keywords = R.string.settings_keywords_lock_screen_player,
         )
     val lyricsProviders =
@@ -509,6 +546,7 @@ internal object PlaybackIndex {
             summary = R.string.lyrics_in_mini_player_summary,
             section = R.string.settings_section_music,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val lyricsSponsorBlockTiming =
         SettingEntry(

@@ -3,20 +3,12 @@ package io.github.shivytyahoo.glidetube.ui.screens.playlists
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.playlist.PlaylistListOrder
 import io.github.shivytyahoo.glidetube.data.playlist.sortedFor
-import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistOwnershipFilter
 
 /**
- * Owned playlists lead saved ones in every order except [PlaylistListOrder.CUSTOM], where the
- * viewer's own arrangement decides.
+ * The playlists page in the viewer's chosen order. The account list is one list —
+ * it carries no owned-versus-saved split — so there is no ownership filter to apply.
  */
 internal fun orderedPlaylists(
-    owned: List<PlaylistInfo>,
-    saved: List<PlaylistInfo>,
-    filter: PlaylistOwnershipFilter,
+    playlists: List<PlaylistInfo>,
     order: PlaylistListOrder,
-): List<PlaylistInfo> =
-    if (order == PlaylistListOrder.CUSTOM) {
-        filter.select(owned, saved).sortedFor(order)
-    } else {
-        filter.select(owned.sortedFor(order), saved.sortedFor(order))
-    }
+): List<PlaylistInfo> = playlists.sortedFor(order)

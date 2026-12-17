@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,7 +44,9 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.PostAttachment
 import io.github.shivytyahoo.glidetube.ui.components.shared.FullSizeImageDialog
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.VideoThumbnailImage
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.toHighQualityAvatarUrl
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 import io.github.shivytyahoo.glidetube.utils.ImageGallerySaver
@@ -106,6 +109,11 @@ private fun PostImages(
 
     // A lone image runs edge to edge; a gallery insets so the next page peeks, which is the only cue
     // that there is one.
+    val dpad = LocalDpadNavigation.current
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    // On a short TV panel a 520dp image pushes the post's actions off screen; cap it
+    // to a share of the panel so text, image and actions stay reachable together.
+    val imageMaxHeight = if (dpad) minOf(520.dp, screenHeight * 0.55f) else 520.dp
     if (resolved.size == 1) {
         AsyncImage(
             model = resolved.first(),
@@ -117,9 +125,10 @@ private fun PostImages(
                         if (compact) {
                             Modifier.aspectRatio(VIDEO_ASPECT_RATIO)
                         } else {
-                            Modifier.heightIn(min = 120.dp, max = 520.dp)
+                            Modifier.heightIn(min = 120.dp, max = imageMaxHeight)
                         },
                     ).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .dpadFocusHighlight()
                     .clickable { fullSizeIndex = 0 },
             contentScale = if (compact) ContentScale.Crop else ContentScale.Fit,
         )
@@ -127,9 +136,11 @@ private fun PostImages(
     }
 
     val pagerState = rememberPagerState(pageCount = { resolved.size })
+    val galleryMaxHeight = if (dpad) minOf(420.dp, screenHeight * 0.5f) else 420.dp
     Box(modifier = modifier.fillMaxWidth()) {
         HorizontalPager(
             state = pagerState,
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(start = PostHorizontalPadding, end = GalleryPeek),
             pageSpacing = 8.dp,
@@ -140,9 +151,11 @@ private fun PostImages(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .heightIn(max = galleryMaxHeight)
                         .aspectRatio(1f)
                         .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .dpadFocusHighlight()
                         .clickable { fullSizeIndex = page },
                 contentScale = ContentScale.Crop,
             )

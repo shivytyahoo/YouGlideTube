@@ -25,7 +25,6 @@ import io.github.shivytyahoo.glidetube.data.search.SearchSuggestionsRepository
 import io.github.shivytyahoo.glidetube.data.shorts.ShortsContentFilter
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueHandoff
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
-import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchHeader
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchSuggestion
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -44,7 +43,6 @@ import javax.inject.Inject
 data class SearchUiState(
     val query: String = "",
     val filters: SearchFilter = SearchFilter.DEFAULT,
-    val header: SearchHeader = SearchHeader(),
 )
 
 @HiltViewModel
@@ -96,7 +94,6 @@ class SearchViewModel
                                 filter = key.filter,
                                 shortsEnabled = shortsEnabled,
                                 aiFilterEnabled = aiFilter,
-                                onHeader = ::onHeader,
                                 watchedVideos = watchedVideos,
                                 exclusions = { sessionExclusions.snapshot() },
                             )
@@ -137,8 +134,6 @@ class SearchViewModel
             rememberSearch(query, filters)
         }
 
-        fun onSearchHistoryCleared() = Unit
-
         fun updateFilters(filters: SearchFilter) {
             val currentQuery = _uiState.value.query
             _uiState.value = _uiState.value.copy(filters = filters)
@@ -163,8 +158,4 @@ class SearchViewModel
 
         suspend fun getSearchSuggestions(query: String): List<SearchSuggestion> =
             runCatching { suggestionsRepository.suggestions(query) }.getOrDefault(emptyList())
-
-        private fun onHeader(header: SearchHeader) {
-            _uiState.value = _uiState.value.copy(header = header)
-        }
     }

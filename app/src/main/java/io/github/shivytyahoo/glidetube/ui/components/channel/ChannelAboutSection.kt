@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelHeader
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
 /**
@@ -81,7 +82,8 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { uriHandler.openUri(link.url) },
+                                .clickable { uriHandler.openUri(link.url) }
+                                .dpadFocusHighlight(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

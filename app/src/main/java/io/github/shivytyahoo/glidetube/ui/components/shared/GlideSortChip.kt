@@ -8,11 +8,15 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
@@ -30,6 +34,14 @@ fun <T> GlideSortChip(
     modifier: Modifier = Modifier,
 ) {
     var open by remember { mutableStateOf(false) }
+    val selectedFocus = remember { FocusRequester() }
+    val dpad = LocalDpadNavigation.current
+    LaunchedEffect(open) {
+        if (open && dpad) {
+            withFrameNanos {}
+            runCatching { selectedFocus.requestFocus() }
+        }
+    }
     Box(modifier = modifier) {
         GlideDropdownFilterChip(label = label(selected), selected = selected != default, onClick = { open = true })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -37,7 +49,11 @@ fun <T> GlideSortChip(
                 DropdownMenuItem(
                     text = { Text(label(option)) },
                     trailingIcon = if (option == selected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
-                    modifier = Modifier.dpadFocusHighlight().semantics { this.selected = option == selected },
+                    modifier =
+                        Modifier
+                            .then(if (option == selected) Modifier.focusRequester(selectedFocus) else Modifier)
+                            .dpadFocusHighlight()
+                            .semantics { this.selected = option == selected },
                     onClick = {
                         open = false
                         onSelected(option)

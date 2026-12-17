@@ -47,6 +47,8 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.notice
 import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.settings.toggleGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.NetworkIndex
 import kotlinx.coroutines.launch
 
@@ -168,10 +170,12 @@ private fun SettingsTextField(
     shape: Shape,
 ) {
     Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        val editing = rememberDpadTextFieldEditing()
         OutlinedTextField(
+            readOnly = !editing.value,
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth().padding(FieldPadding),
+            modifier = Modifier.fillMaxWidth().padding(FieldPadding).dpadEditOnOk(editing),
             label = { Text(stringResource(entry.title)) },
             leadingIcon = { Icon(icon, contentDescription = null) },
             trailingIcon = options.trailing,

@@ -72,10 +72,6 @@
     <string name="liked_videos">Bəyənilən videolar</string>
     <string name="share_song">Mahnını paylaş</string>
     <string name="empty_liked">Bəyənilən məzmun yoxdur</string>
-    <string name="empty_liked_body">Bəyəndiyiniz videolar burada görünəcək</string>
-    <string name="empty_liked_videos">Bəyənilən video yoxdur</string>
-    <string name="empty_liked_music">Bəyənilən musiqi yoxdur</string>
-    <string name="empty_liked_music_body">Bəyəndiyiniz mahnılar burada görünəcək</string>
     <string name="song">Mahnı</string>
     <string name="video">Video</string>
     <string name="share">Paylaş</string>

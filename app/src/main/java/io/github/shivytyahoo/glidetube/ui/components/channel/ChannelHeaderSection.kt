@@ -49,10 +49,8 @@ import kotlinx.coroutines.launch
 internal fun ChannelHeaderSection(
     header: ChannelHeader,
     isSubscribed: Boolean,
-    isNotificationsEnabled: Boolean,
     onSubscribeClick: () -> Unit,
     onUnsubscribeClick: () -> Unit,
-    onNotificationChange: (Boolean) -> Unit,
     autoDownloadEnabled: Boolean? = null,
     onAutoDownloadChange: ((Boolean) -> Unit)? = null,
 ) {
@@ -100,10 +98,8 @@ internal fun ChannelHeaderSection(
 
             GlideSubscribeButton(
                 isSubscribed = isSubscribed,
-                isNotificationsEnabled = isNotificationsEnabled,
                 onSubscribeClick = onSubscribeClick,
                 onUnsubscribeClick = onUnsubscribeClick,
-                onNotificationChange = onNotificationChange,
             )
         }
 

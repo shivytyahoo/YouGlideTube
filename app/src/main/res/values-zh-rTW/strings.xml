@@ -48,10 +48,6 @@
     <string name="liked_videos">讚好</string>
     <string name="share_song">分享音樂</string>
     <string name="empty_liked">沒有讚好</string>
-    <string name="empty_liked_body">你按讚的內容會顯示在這裡</string>
-    <string name="empty_liked_videos">還未讚好任何影片</string>
-    <string name="empty_liked_music">還未讚好任何音樂</string>
-    <string name="empty_liked_music_body">您讚好的音樂會在此處顯示</string>
     <string name="song">歌曲</string>
     <string name="video">影片</string>
     <string name="share">分享</string>

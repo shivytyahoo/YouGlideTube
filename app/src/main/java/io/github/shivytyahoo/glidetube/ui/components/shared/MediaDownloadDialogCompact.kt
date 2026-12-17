@@ -230,11 +230,11 @@ fun MediaDownloadDialogCompact(
 
                 Spacer(Modifier.height(12.dp))
 
-                OutlinedTextField(
+                GlideDpadTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text(stringResource(R.string.download_title_label)) },
-                    leadingIcon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+                    label = stringResource(R.string.download_title_label),
+                    leadingIcon = Icons.Outlined.Edit,
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

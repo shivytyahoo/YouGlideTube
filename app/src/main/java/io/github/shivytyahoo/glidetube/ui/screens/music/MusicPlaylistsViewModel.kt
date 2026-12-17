@@ -10,17 +10,20 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.toPlaylistInfo
+import io.github.shivytyahoo.glidetube.data.local.LibraryLocalStore
 import io.github.shivytyahoo.glidetube.data.local.entity.DownloadCollectionKind
 import io.github.shivytyahoo.glidetube.data.model.Playlist
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.music.model.toMusicTrack
+import io.github.shivytyahoo.glidetube.data.playlist.withCustomPositions
+import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
 import io.github.shivytyahoo.glidetube.data.video.BackgroundDownloadQueuer
 import io.github.shivytyahoo.glidetube.data.video.downloader.collection.CollectionSpec
-import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -37,6 +40,7 @@ class MusicPlaylistsViewModel
         private val accountPlaylists: AccountPlaylists,
         private val youTubePlaylists: YouTubePlaylistRepository,
         private val downloadQueuer: BackgroundDownloadQueuer,
+        private val libraryLocalStore: LibraryLocalStore,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(MusicPlaylistsUiState())
         val uiState: StateFlow<MusicPlaylistsUiState> = _uiState.asStateFlow()
@@ -44,7 +48,9 @@ class MusicPlaylistsViewModel
         init {
             accountPlaylists.ensureLoaded()
             viewModelScope.launch {
-                accountPlaylists.playlists.collect { playlists ->
+                combine(accountPlaylists.playlists, libraryLocalStore.playlistCustomOrder) { playlists, customOrder ->
+                    playlists to customOrder
+                }.collect { (playlists, customOrder) ->
                     _uiState.update {
                         // Batch 96: same rule as the music home shelf — Liked
                         // videos is not a music playlist and must not appear here.
@@ -52,7 +58,8 @@ class MusicPlaylistsViewModel
                             playlists =
                                 playlists
                                     .filterNot { it.id == AccountPlaylistIds.LIKED_VIDEOS }
-                                    .map { playlist -> playlist.toPlaylistInfo() },
+                                    .map { playlist -> playlist.toPlaylistInfo() }
+                                    .withCustomPositions(customOrder),
                             isLoading = false,
                         )
                     }
@@ -149,11 +156,9 @@ class MusicPlaylistsViewModel
                 Toast.makeText(context, context.getString(R.string.toast_playlist_renamed), Toast.LENGTH_SHORT).show()
             }
         }
-
     }
 
 data class MusicPlaylistsUiState(
     val playlists: List<PlaylistInfo> = emptyList(),
-    val savedPlaylists: List<PlaylistInfo> = emptyList(),
     val isLoading: Boolean = false,
 )

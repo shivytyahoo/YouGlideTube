@@ -24,7 +24,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFlowSheetState
 
 private val OptionHorizontalPadding = 24.dp
@@ -62,26 +64,29 @@ fun <T> SettingsPreviewSheet(
         ) {
             items(options) { option ->
                 val isSelected = option == selected
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) })
-                            .padding(horizontal = OptionHorizontalPadding, vertical = OptionVerticalPadding),
-                    verticalArrangement = Arrangement.spacedBy(OptionSpacing),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = label(option),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (isSelected) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                DpadSelectedFocus(selected = isSelected) {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .dpadFocusHighlight(MaterialTheme.shapes.large)
+                                .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) })
+                                .padding(horizontal = OptionHorizontalPadding, vertical = OptionVerticalPadding),
+                        verticalArrangement = Arrangement.spacedBy(OptionSpacing),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = label(option),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            }
                         }
+                        preview(option)
                     }
-                    preview(option)
                 }
             }
         }

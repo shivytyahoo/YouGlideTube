@@ -95,6 +95,8 @@ internal fun ShortsReelPage(
     railFocusRequester: FocusRequester? = null,
     pagerFocusRequester: FocusRequester? = null,
     onRailFocusChanged: (Boolean) -> Unit = {},
+    metadataFocusRequester: FocusRequester? = null,
+    onMetadataFocusChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val style = settings.style
@@ -369,6 +371,10 @@ internal fun ShortsReelPage(
                     onSubscribeToggle = ::toggleSubscription,
                     onDescriptionClick = actions.onDescriptionClick,
                     onSoundClick = actions.onSoundClick,
+                    dpadEnabled = enableDpadPaging && isActive,
+                    metadataFocusRequester = if (isActive) metadataFocusRequester else null,
+                    pagerFocusRequester = if (isActive) pagerFocusRequester else null,
+                    onMetadataFocusChanged = onMetadataFocusChanged,
                     modifier =
                         Modifier
                             .weight(1f)
@@ -411,8 +417,8 @@ internal fun ShortsReelPage(
                     channelAvatarUrl = short.channelThumbnailUrl,
                     channelName = short.channelName,
                     isDiscSpinning = isActive && pageState.isPlaying,
-                    railFocusRequester = railFocusRequester,
-                    pagerFocusRequester = pagerFocusRequester,
+                    railFocusRequester = if (isActive) railFocusRequester else null,
+                    pagerFocusRequester = if (isActive) pagerFocusRequester else null,
                     onRailFocusChanged = onRailFocusChanged,
                 )
             }

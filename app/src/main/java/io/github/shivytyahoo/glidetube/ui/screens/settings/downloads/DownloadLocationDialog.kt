@@ -17,9 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSelectionRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 
 /**
  * Where a kind of download is saved: the default folder, a preset, a folder picked with the system
@@ -68,16 +71,18 @@ internal fun DownloadLocationDialog(
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                 Text(stringResource(R.string.location_dialog_subtitle))
                 presets.forEach { (path, label, supporting) ->
-                    GlideSelectionRow(
-                        title = label,
-                        supportingText = supporting,
-                        selected = selected == path,
-                        showSelectedContainer = false,
-                        onClick = {
-                            onSelect(path)
-                            onDismiss()
-                        },
-                    )
+                    DpadSelectedFocus(selected = selected == path) {
+                        GlideSelectionRow(
+                            title = label,
+                            supportingText = supporting,
+                            selected = selected == path,
+                            showSelectedContainer = false,
+                            onClick = {
+                                onSelect(path)
+                                onDismiss()
+                            },
+                        )
+                    }
                 }
                 GlideNavRow(
                     title = stringResource(R.string.location_custom_saf_label),
@@ -110,7 +115,10 @@ private fun ManualPathDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.location_manual_dialog_title)) },
         text = {
+            val editing = rememberDpadTextFieldEditing()
             OutlinedTextField(
+                readOnly = !editing.value,
+                modifier = Modifier.dpadEditOnOk(editing),
                 value = path,
                 onValueChange = { path = it },
                 label = { Text(stringResource(R.string.location_manual_hint)) },

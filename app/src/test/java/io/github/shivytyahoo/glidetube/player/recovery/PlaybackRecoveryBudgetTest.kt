@@ -38,6 +38,16 @@ class PlaybackRecoveryBudgetTest {
     }
 
     @Test
+    fun `isExhausted only once every rung is spent`() {
+        val budget = PlaybackRecoveryBudget(sameUrlReloadLimit = 1)
+        assertThat(budget.isExhausted).isFalse()
+        repeat(5) { budget.nextStep() }
+        assertThat(budget.isExhausted).isTrue()
+        budget.reset()
+        assertThat(budget.isExhausted).isFalse()
+    }
+
+    @Test
     fun `reset starts the ladder over for the next video or an explicit play`() {
         val budget = PlaybackRecoveryBudget()
         repeat(4) { budget.nextStep() }

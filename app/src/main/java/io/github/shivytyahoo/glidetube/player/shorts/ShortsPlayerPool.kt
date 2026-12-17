@@ -89,6 +89,7 @@ class ShortsPlayerPool private constructor() {
         private const val SESSION_ID = "flow_shorts_session"
         private const val TAG = "ShortsPlayerPool"
         private const val POOL_SIZE = 3
+        private const val WATCHDOG_TICK_MS = 1_000L
 
         @Volatile
         private var instance: ShortsPlayerPool? = null
@@ -148,6 +149,15 @@ class ShortsPlayerPool private constructor() {
     private var activeIndex: Int = -1
     private var activeVideoId: String? = null
 
+    // Stall watchdog: one recovery per settle. The settle generation moves only when
+    // a different reel becomes active, so swiping away and back earns a fresh one.
+    private var settleGeneration = 0
+    private var watchdogRecoveredGeneration = -1
+    private var watchdogJob: kotlinx.coroutines.Job? = null
+    private var watchdogStuckSinceMs = 0L
+    private var watchdogLastPositionMs = Long.MIN_VALUE
+    private var watchdogLastKey: Pair<Int, String?>? = null
+
     private val _ownershipGeneration = MutableStateFlow(0)
     val ownershipGeneration: StateFlow<Int> = _ownershipGeneration.asStateFlow()
 
@@ -206,14 +216,11 @@ class ShortsPlayerPool private constructor() {
     val hdrBadgeState: StateFlow<HdrBadgeState> get() = hdrBadgeVisibility.shownBadge
 
     private var hdrBadgeVideoId: String? = null
+    private var hdrBadgePrefJob: kotlinx.coroutines.Job? = null
 
     fun setCurrentVideo(video: ShortVideo?) {
         _currentVideo.value = video
     }
-
-    fun playbackPosition(): Long = findActivePlayer()?.currentPosition ?: 0L
-
-    fun playbackDuration(): Long = findActivePlayer()?.duration?.coerceAtLeast(0L) ?: 0L
 
     fun isPlaying(): Boolean = findActivePlayer()?.isPlaying == true
 
@@ -268,9 +275,15 @@ class ShortsPlayerPool private constructor() {
                 setBasePlaybackSpeed(speed)
             },
         )
-        poolScope?.launch {
-            preferences.showHdrBadge.collect { hdrBadgeVisibility.setEnabled(it) }
-        }
+        // hdrBadgeScope, not poolScope: poolScope only exists while the shared cache
+        // is still opening, so when the cache already existed this observer never ran
+        // and the badge ignored the preference for the whole session.
+        hdrBadgePrefJob?.cancel()
+        hdrBadgePrefJob =
+            hdrBadgeScope.launch {
+                preferences.showHdrBadge.collect { hdrBadgeVisibility.setEnabled(it) }
+            }
+        startStallWatchdog()
 
         val effects = EntryPointAccessors.fromApplication(appContext, AudioEffectsEntryPoint::class.java)
         val equalizerSpec = effects.equalizerRepository().processingSpec
@@ -541,8 +554,6 @@ class ShortsPlayerPool private constructor() {
         return playerVideoUrls[ShortsSlotRules.slotFor(index, effectivePoolSize)]
     }
 
-    fun getCurrentVideoId(): String? = _currentVideoId.value
-
     // MEDIA LOADING
 
     /**
@@ -658,6 +669,7 @@ class ShortsPlayerPool private constructor() {
         if (!isInitialized) return
         val activeSlot = index % effectivePoolSize
 
+        if (activeIndex != index || activeVideoId != videoId) settleGeneration++
         activeIndex = index
         activeVideoId = videoId
 
@@ -697,6 +709,71 @@ class ShortsPlayerPool private constructor() {
             hdrBadgeVisibility.onVideoChanged()
         }
         findActivePlayer()?.let { refreshShortsHdrBadge(it) }
+    }
+
+    /**
+     * Notices the active reel stopped without an error — buffering forever or READY
+     * with a frozen position — and hands it to the same re-resolve/reload path a
+     * player error takes, once per settle. Without this a wedged reel stayed frozen
+     * until the viewer swiped away and back.
+     */
+    private fun startStallWatchdog() {
+        watchdogJob?.cancel()
+        watchdogStuckSinceMs = 0L
+        watchdogLastPositionMs = Long.MIN_VALUE
+        watchdogLastKey = null
+        watchdogJob =
+            hdrBadgeScope.launch {
+                while (true) {
+                    kotlinx.coroutines.delay(WATCHDOG_TICK_MS)
+                    if (!isInitialized) continue
+                    val player = findActivePlayer() ?: continue
+                    val videoId = activeVideoId ?: continue
+                    val key = activeIndex to videoId
+                    val positionMs = player.currentPosition.coerceAtLeast(0L)
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    val stuck =
+                        player.playWhenReady &&
+                            !player.isPlaying &&
+                            (
+                                player.playbackState == Player.STATE_BUFFERING ||
+                                    player.playbackState == Player.STATE_READY
+                            )
+                    if (!stuck || key != watchdogLastKey || positionMs != watchdogLastPositionMs) {
+                        watchdogLastKey = key
+                        watchdogLastPositionMs = positionMs
+                        watchdogStuckSinceMs = if (stuck) nowMs else 0L
+                        continue
+                    }
+                    if (watchdogStuckSinceMs == 0L) watchdogStuckSinceMs = nowMs
+                    val generation = settleGeneration
+                    if (!ShortsRecoveryPolicy.isStalled(
+                            playbackState = player.playbackState,
+                            playWhenReady = player.playWhenReady,
+                            isPlaying = player.isPlaying,
+                            stuckForMs = nowMs - watchdogStuckSinceMs,
+                            swapInFlight = RefusedStreamRecovery.isSwapInFlight(videoId),
+                            alreadyRecoveredThisSettle = watchdogRecoveredGeneration == generation,
+                        )
+                    ) {
+                        continue
+                    }
+                    watchdogRecoveredGeneration = generation
+                    val slot = ShortsSlotRules.slotFor(activeIndex, effectivePoolSize)
+                    // Mark failed so the recovery prepare reloads the slot instead of
+                    // resuming the wedged player.
+                    playerFailed[slot] = true
+                    Log.w(TAG, "Shorts stall watchdog: $videoId stuck at ${positionMs}ms state=${player.playbackState}; re-resolving")
+                    _playbackErrors.tryEmit(
+                        ShortsPlaybackError(
+                            index = activeIndex,
+                            videoId = videoId,
+                            errorCode = PlaybackException.ERROR_CODE_TIMEOUT,
+                            positionMs = positionMs,
+                        ),
+                    )
+                }
+            }
     }
 
     fun releaseUnusedPlayers(currentIndex: Int) {
@@ -921,8 +998,6 @@ class ShortsPlayerPool private constructor() {
         findActivePlayer()?.setPlaybackSpeed(speed)
     }
 
-    fun getBasePlaybackSpeed(): Float = basePlaybackSpeed
-
     /** Pause ALL players */
     fun pauseAll() {
         for (i in 0 until effectivePoolSize) {
@@ -938,6 +1013,10 @@ class ShortsPlayerPool private constructor() {
         Log.d(TAG, "Releasing player pool")
         preferenceObservers.stop()
         hdrBadgeVisibility.onVideoChanged()
+        watchdogJob?.cancel()
+        watchdogJob = null
+        hdrBadgePrefJob?.cancel()
+        hdrBadgePrefJob = null
         poolScope?.cancel()
         poolScope = null
         cachedDataSourceFactory = null

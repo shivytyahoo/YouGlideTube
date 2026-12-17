@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -59,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.chrisbanes.haze.HazeState
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.PlayingWaveform
@@ -330,9 +332,18 @@ private fun TvRailItemLayout(
     }
 }
 
-/** The two-layer brand badge, tinted from the scheme so it follows every theme. */
+/** The brand badge at the rail's head, hidden when the Show app logo setting is off. */
 @Composable
 private fun TvRailLogo() {
+    val context = LocalContext.current
+    val preferences =
+        remember(context) {
+            io.github.shivytyahoo.glidetube.data.local
+                .PlayerPreferences(context)
+        }
+    val showLogo by preferences.showAppLogoIcon
+        .collectAsStateWithLifecycle(initialValue = true)
+    if (!showLogo) return
     Box(modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp)) {
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),

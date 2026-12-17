@@ -30,6 +30,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvLetterKeyboard
 
 /**
@@ -44,8 +45,12 @@ internal fun TvCommentComposer(
     onPosted: () -> Unit,
     modifier: Modifier = Modifier,
     submitLabel: String = stringResource(R.string.post_comment),
+    titleText: String = stringResource(R.string.write_a_comment),
+    initialText: String = "",
+    placeholderText: String = stringResource(R.string.add_comment_placeholder),
+    failureText: String = stringResource(R.string.comment_post_failed),
 ) {
-    var text by rememberSaveable { mutableStateOf("") }
+    var text by rememberSaveable(initialText) { mutableStateOf(initialText) }
     var posting by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val firstKeyRequester = remember { FocusRequester() }
@@ -61,12 +66,15 @@ internal fun TvCommentComposer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = stringResource(R.string.write_a_comment),
+                text = titleText,
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onCancel) {
+            IconButton(
+                onClick = onCancel,
+                modifier = Modifier.dpadFocusHighlight(CircleShape),
+            ) {
                 Icon(
                     Icons.Rounded.Close,
                     contentDescription = stringResource(R.string.close),
@@ -74,7 +82,7 @@ internal fun TvCommentComposer(
             }
         }
         Text(
-            text = text.ifBlank { stringResource(R.string.add_comment_placeholder) },
+            text = text.ifBlank { placeholderText },
             style = MaterialTheme.typography.bodyLarge,
             color =
                 if (text.isBlank()) {
@@ -85,13 +93,13 @@ internal fun TvCommentComposer(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 72.dp, max = 160.dp)
+                    .heightIn(min = 40.dp, max = 96.dp)
                     .verticalScroll(scrollState)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
         )
         if (failed) {
             Text(
-                text = stringResource(R.string.comment_post_failed),
+                text = failureText,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -125,7 +133,7 @@ internal fun TvCommentComposer(
             punctuation = ".,!?'-",
             keyWidth = 54.dp,
             initialFocusRequester = firstKeyRequester,
-            modifier = Modifier.padding(start = 16.dp, top = 8.dp),
+            modifier = Modifier.weight(1f).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
         )
         if (posting) {
             Row(

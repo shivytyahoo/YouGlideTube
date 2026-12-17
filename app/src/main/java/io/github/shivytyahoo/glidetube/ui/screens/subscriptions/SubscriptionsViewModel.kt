@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.shivytyahoo.glidetube.data.engagement.FeedExclusions
 import io.github.shivytyahoo.glidetube.data.engagement.FeedInvalidationBus
+import io.github.shivytyahoo.glidetube.data.local.LibraryLocalStore
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.model.Video
@@ -55,6 +56,7 @@ class SubscriptionsViewModel
         private val playerPreferences: PlayerPreferences,
         private val subscriptionWatchedVideos: SubscriptionWatchedVideos,
         private val accountSubscriptions: io.github.shivytyahoo.glidetube.data.account.AccountSubscriptions,
+        private val libraryLocalStore: LibraryLocalStore,
     ) : ViewModel() {
         companion object {
             private const val TAG = "SubsViewModel"
@@ -63,6 +65,7 @@ class SubscriptionsViewModel
             private const val DURATION_METADATA_TIMEOUT_MS = 4_000L
             private const val DURATION_RETRY_AFTER_MS = 30 * 60 * 1_000L
             private const val RELATIVE_TIME_TICK_MS = 60L * 1000L
+            private const val MAX_FEED_VIDEOS = 300
         }
 
         private val _uiState = MutableStateFlow(SubscriptionsUiState())
@@ -79,6 +82,8 @@ class SubscriptionsViewModel
         private var visibleVideoIds: Set<String> = emptySet()
         private var hasPendingVisibleEnrichment = false
         private var hasStarted = false
+        private var feedContinuation: String? = null
+        private var isLoadingMoreFeed = false
 
         // Bulk lengths per channel, once per run: the Videos tab answers every on-screen video
         // of a channel in one request, so a channel is never fetched twice for the same feed.
@@ -95,6 +100,12 @@ class SubscriptionsViewModel
         fun ensureStarted() {
             if (hasStarted) return
             hasStarted = true
+
+            viewModelScope.launch(PerformanceDispatcher.diskIO) {
+                libraryLocalStore.mutedChannelIds.collect { muted ->
+                    _uiState.update { it.copy(mutedChannelIds = muted) }
+                }
+            }
 
             viewModelScope.launch(PerformanceDispatcher.diskIO) {
                 playerPreferences.effectiveShortsShelfEnabled.collect { enabled ->
@@ -264,6 +275,19 @@ class SubscriptionsViewModel
                     continuation = page.continuation
                     pages++
                 } while (continuation != null && pages < 3)
+                if (videos.isEmpty() && pages == 0) {
+                    // The feed could not be read at all: keep what is on screen and say so,
+                    // instead of wiping the feed and stamping a fresh refresh time on it.
+                    val known = _uiState.value.subscribedChannels
+                    _uiState.update {
+                        it.copy(
+                            failedChannelIds = known.mapTo(HashSet()) { channel -> channel.id },
+                            failedChannelReasons = known.associate { channel -> channel.id to "feed unavailable" },
+                        )
+                    }
+                    return
+                }
+                feedContinuation = continuation
                 // Continuation pages repeat videos the first page already carried; the feed's
                 // lazy grid keys rows by video id, so a repeat is a duplicate-key crash.
                 val uniqueVideos = videos.distinctBy { it.id }
@@ -494,10 +518,6 @@ class SubscriptionsViewModel
                 }
         }
 
-        fun selectChannel(channelId: String?) {
-            _uiState.update { it.copy(selectedChannelId = channelId) }
-        }
-
         /** Explicit user refresh: every channel shown, regardless of how recently it was fetched. */
         fun refreshFeed() {
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
@@ -545,8 +565,33 @@ class SubscriptionsViewModel
             channelId: String,
             enabled: Boolean,
         ) {
-            // Per-channel notification preference lived in the local store; subscriptions are
-            // account-only now and carry no local notification level.
+            // The account carries no per-channel notification level, so the bell is this
+            // device's choice; the background check honours the same muted set.
+            libraryLocalStore.setChannelNotificationsEnabled(channelId, enabled)
+        }
+
+        /** Appends the next feed page as the viewer nears the end; capped so a TV never holds the whole feed. */
+        fun loadMoreFeed() {
+            val continuation = feedContinuation ?: return
+            if (isLoadingMoreFeed || !signedIn()) return
+            if (latestFeedVideos.size >= MAX_FEED_VIDEOS) return
+            isLoadingMoreFeed = true
+            _uiState.update { it.copy(isLoadingMore = true) }
+            viewModelScope.launch(PerformanceDispatcher.networkIO) {
+                try {
+                    val page = YouTube.serverSubscriptions(continuation).getOrNull() ?: return@launch
+                    feedContinuation = page.continuation
+                    val known = latestFeedVideos.mapTo(HashSet()) { it.id }
+                    val fresh = (page.videos + page.shorts).filter { it.id !in known }
+                    if (fresh.isNotEmpty()) {
+                        latestFeedVideos = (latestFeedVideos + fresh).take(MAX_FEED_VIDEOS)
+                        updateVideos(latestFeedVideos)
+                    }
+                } finally {
+                    isLoadingMoreFeed = false
+                    _uiState.update { it.copy(isLoadingMore = false) }
+                }
+            }
         }
 
         fun setShortsChannelExcluded(

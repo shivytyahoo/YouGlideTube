@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadMoveButtons
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitch
 import io.github.shivytyahoo.glidetube.ui.components.shared.ReorderHandle
@@ -148,6 +149,12 @@ internal fun LyricsProvidersSheet(
                                     )
                                 }
                             }
+                            DpadMoveButtons(
+                                canMoveUp = index > 0,
+                                canMoveDown = index < providers.lastIndex,
+                                onMoveUp = { move(index, index - 1) },
+                                onMoveDown = { move(index, index + 1) },
+                            )
                             GlideSwitch(
                                 checked = provider.enabled,
                                 onCheckedChange = { viewModel.setLyricsProviderEnabled(provider.name, it) },

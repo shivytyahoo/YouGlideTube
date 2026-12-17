@@ -97,7 +97,9 @@ internal fun SpeedPresetEditor(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EditorSpacing)) {
+            val editing = rememberDpadTextFieldEditing()
             OutlinedTextField(
+                readOnly = !editing.value,
                 value = input,
                 onValueChange = {
                     input = it
@@ -109,7 +111,7 @@ internal fun SpeedPresetEditor(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(onDone = { add() }),
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).dpadEditOnOk(editing),
             )
             FilledTonalIconButton(onClick = ::add, enabled = input.isNotBlank()) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.settings_speed_preset_add))

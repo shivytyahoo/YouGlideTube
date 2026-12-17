@@ -18,6 +18,8 @@ internal fun TvPlayerStatus(
     error: String?,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Offered only when the failure looks like a stale session, as on the phone. */
+    onResetSession: (() -> Unit)? = null,
 ) {
     if (loading) GlideLoadingIndicator(modifier = modifier)
     if (error != null) {
@@ -26,7 +28,7 @@ internal fun TvPlayerStatus(
             shape = MaterialTheme.shapes.extraLarge,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            GlideErrorState(error = error, onRetry = onRetry)
+            GlideErrorState(error = error, onRetry = onRetry, onResetSession = onResetSession)
         }
     }
 }

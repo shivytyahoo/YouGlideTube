@@ -22,7 +22,6 @@ import io.github.shivytyahoo.glidetube.ui.components.library.LibraryMediaShelf
 import io.github.shivytyahoo.glidetube.ui.components.library.LibrarySection
 import io.github.shivytyahoo.glidetube.ui.components.library.LibraryShelf
 import io.github.shivytyahoo.glidetube.ui.components.library.LibraryShelfPlaceholder
-import io.github.shivytyahoo.glidetube.ui.components.library.LibraryShortsShelf
 import io.github.shivytyahoo.glidetube.ui.components.library.LibraryVideoCard
 import kotlinx.coroutines.flow.StateFlow
 
@@ -156,36 +155,6 @@ internal fun LibraryVideoShelf(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun LibraryShortsShelfRoute(
-    section: LibrarySection,
-    shortsFlow: StateFlow<List<Video>?>,
-    onTitleClick: () -> Unit,
-    onShortClick: (Video) -> Unit,
-) {
-    val shorts by shortsFlow.collectAsStateWithLifecycle()
-    val title = section.title
-    when {
-        shorts == null -> {
-            LibraryShelfPlaceholder(title = title, icon = section.icon, portrait = true)
-        }
-
-        shorts.isNullOrEmpty() -> {
-            Unit
-        }
-
-        else -> {
-            LibraryShortsShelf(
-                title = title,
-                icon = section.icon,
-                shorts = shorts.orEmpty(),
-                onTitleClick = onTitleClick,
-                onShortClick = onShortClick,
-            )
         }
     }
 }

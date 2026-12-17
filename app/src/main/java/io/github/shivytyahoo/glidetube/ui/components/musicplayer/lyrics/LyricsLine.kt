@@ -35,9 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -57,6 +57,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.LyricsAnimationStyle
 import io.github.shivytyahoo.glidetube.data.local.LyricsGlow
 import io.github.shivytyahoo.glidetube.data.lyrics.LyricsEntry
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -227,14 +228,15 @@ internal fun LyricsLine(
                         null
                     }
             }.clip(RoundedCornerShape(8.dp))
+            // The remote needs to see which line it is standing on; touch shows no ring.
+            .dpadFocusHighlight(RoundedCornerShape(8.dp))
             .combinedClickable(
                 interactionSource = null,
                 // Lyric lines are text, not buttons: no pressed layer, the tap just plays from the line (#2147).
                 indication = null,
                 onClickLabel = if (isSynced) playFromHere else null,
                 onClick = onClick,
-            )
-            .padding(
+            ).padding(
                 start = 24.dp,
                 end = 24.dp,
                 top = if (item.isBackground) 0.dp else 12.dp,

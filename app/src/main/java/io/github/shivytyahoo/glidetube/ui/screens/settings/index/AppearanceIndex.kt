@@ -26,6 +26,9 @@ internal object AppearanceIndex {
             section = R.string.settings_section_style,
             destination = page,
         )
+
+    // Not on TV: the TV home is fixed official-style rows, so display mode and cards
+    // per row have nothing to act on there.
     val homeViewMode =
         SettingEntry(
             key = "appearance.home_view_mode",
@@ -33,14 +36,17 @@ internal object AppearanceIndex {
             summary = R.string.content_settings_home_layout_subtitle,
             section = R.string.settings_section_layout,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val homeColumns =
         SettingEntry(
             key = "appearance.home_columns",
+            revealVia = "appearance.home_view_mode",
             title = R.string.content_settings_home_columns_title,
             summary = R.string.content_settings_home_columns_subtitle,
             section = R.string.settings_section_layout,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val musicArtworkSize =
         SettingEntry(
@@ -82,6 +88,9 @@ internal object AppearanceIndex {
             section = R.string.settings_section_layout,
             destination = page,
         )
+
+    // Not on TV: inline card buttons would add a D-pad focus stop to every card;
+    // the remote's Menu key opens the same actions.
     val cardLikeButtons =
         SettingEntry(
             key = "appearance.card_like_buttons",
@@ -89,6 +98,7 @@ internal object AppearanceIndex {
             summary = R.string.content_settings_video_card_actions_subtitle,
             section = R.string.settings_section_video_cards,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val cardWatchProgress =
         SettingEntry(
@@ -105,6 +115,7 @@ internal object AppearanceIndex {
             summary = R.string.content_settings_video_card_mark_watched_subtitle,
             section = R.string.settings_section_video_cards,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
 
     val all =
@@ -131,6 +142,7 @@ internal object NavigationBarIndex {
         key: String,
         title: Int,
         summary: Int,
+        availability: SettingAvailability = SettingAvailability.Always,
     ) = SettingEntry(
         key = "navigation_bar.$key",
         title = title,
@@ -138,12 +150,22 @@ internal object NavigationBarIndex {
         keywords = R.string.settings_keywords_nav_bar,
         section = R.string.settings_section_tabs,
         destination = page,
+        availability = availability,
     )
 
     val home = tab("home", R.string.settings_home_nav_tab_title, R.string.settings_home_nav_tab_subtitle)
     val shorts = tab("shorts", R.string.settings_shorts_nav_tab_title, R.string.settings_shorts_nav_tab_subtitle)
     val music = tab("music", R.string.settings_music_nav_tab_title, R.string.settings_music_nav_tab_subtitle)
-    val search = tab("search", R.string.settings_search_nav_tab_title, R.string.settings_search_nav_tab_subtitle)
+
+    // The TV rail always shows Search, pinned first (TV has no top bar to search from),
+    // so this switch only means something on a phone.
+    val search =
+        tab(
+            "search",
+            R.string.settings_search_nav_tab_title,
+            R.string.settings_search_nav_tab_subtitle,
+            SettingAvailability.NotOnTv,
+        )
     val hideOnScroll =
         SettingEntry(
             key = "navigation_bar.hide_on_scroll",
@@ -152,6 +174,8 @@ internal object NavigationBarIndex {
             keywords = R.string.settings_keywords_nav_bar,
             section = R.string.settings_section_tabs,
             destination = page,
+            // The TV rail never hides on scroll; only the phone's bottom bar does.
+            availability = SettingAvailability.NotOnTv,
         )
     val order =
         SettingEntry(
@@ -204,6 +228,7 @@ internal object ThemeIndex {
             title = R.string.appearance_variant_title,
             keywords = R.string.settings_keywords_style,
             destination = page,
+            revealVia = followSystem.key,
         )
     val palettes =
         SettingEntry(
@@ -211,6 +236,7 @@ internal object ThemeIndex {
             title = R.string.settings_theme_palettes,
             keywords = R.string.settings_keywords_theme,
             destination = page,
+            revealVia = followSystem.key,
         )
     val materialYou =
         SettingEntry(
@@ -218,7 +244,7 @@ internal object ThemeIndex {
             title = R.string.theme_name_material_you,
             summary = R.string.theme_desc_material_you,
             destination = page,
-            revealVia = palettes.key,
+            revealVia = palettes.key + SettingEntry.REVEAL_SEPARATOR + followSystem.key,
             availability = SettingAvailability.MinSdk(android.os.Build.VERSION_CODES.S),
         )
 

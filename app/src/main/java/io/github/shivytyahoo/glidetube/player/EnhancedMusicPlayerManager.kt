@@ -90,8 +90,6 @@ object EnhancedMusicPlayerManager {
         }
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob() + exceptionHandler)
 
-    private var retryCount = 0
-    private const val MAX_RETRIES = 3
     private var positionUpdateJob: kotlinx.coroutines.Job? = null
 
     // Persistence
@@ -352,7 +350,6 @@ object EnhancedMusicPlayerManager {
                         appContext?.getString(io.github.shivytyahoo.glidetube.R.string.music_playback_warning_generic)
                             ?: "Music playback failed. Try again or switch networks.",
                     )
-                    retryCount = 0
                 }
             },
         )
@@ -525,10 +522,6 @@ object EnhancedMusicPlayerManager {
 
     private fun updatePlayerState() {
         player?.let { p ->
-            if (p.playbackState == Player.STATE_READY && p.isPlaying) {
-                retryCount = 0
-            }
-
             _playerState.value =
                 _playerState.value.copy(
                     isPlaying = p.isPlaying,
@@ -593,15 +586,6 @@ object EnhancedMusicPlayerManager {
             )
     }
 
-    fun setCurrentTrack(
-        track: MusicTrack,
-        sourceName: String?,
-    ) {
-        clearPendingPlayNext()
-        _currentTrack.value = track
-        sourceName?.let { _playingFrom.value = it }
-    }
-
     fun showPlaybackWarning(message: String) {
         _playbackWarnings.tryEmit(message)
     }
@@ -662,37 +646,6 @@ object EnhancedMusicPlayerManager {
         player?.play()
 
         prefetchNextTrack()
-    }
-
-    fun updateQueue(newQueue: List<MusicTrack>) {
-        if (newQueue.isEmpty()) return
-
-        _queue.value = newQueue
-        if (pendingPlayNextMediaId != null && newQueue.none { it.videoId == pendingPlayNextMediaId }) {
-            clearPendingPlayNext()
-        }
-        triggerQueueSave()
-
-        scope.launch {
-            val currentMediaId = player?.currentMediaItem?.mediaId
-            val currentPosition = player?.currentPosition ?: 0L
-
-            val mediaItems = newQueue.map { track -> buildMediaItem(track) }
-
-            val newIndex =
-                MusicQueuePlanner
-                    .currentQueueIndex(
-                        queueIds = newQueue.map { it.videoId },
-                        playerIndex = player?.currentMediaItemIndex ?: _currentQueueIndex.value,
-                        currentTrackId = currentMediaId,
-                    ).coerceAtLeast(0)
-
-            player?.let { p ->
-                if (p.mediaItemCount != mediaItems.size || p.currentMediaItem?.mediaId != currentMediaId) {
-                    p.setMediaItems(mediaItems, newIndex, currentPosition)
-                }
-            }
-        }
     }
 
     /**
@@ -839,27 +792,6 @@ object EnhancedMusicPlayerManager {
         }
     }
 
-    /**
-     * Force save current queue immediately.
-     * Uses cached position from StateFlow for thread safety.
-     */
-    fun saveQueueNow() {
-        scope.launch(Dispatchers.IO) {
-            val currentQ = _queue.value
-            if (currentQ.isNotEmpty()) {
-                queuePersistence?.saveQueueImmediate(
-                    queue = currentQ,
-                    currentIndex = _currentQueueIndex.value,
-                    currentPosition = _currentPosition.value, // Use StateFlow for thread safety
-                    currentTrackId = _currentTrack.value?.videoId,
-                    shuffleEnabled = _shuffleEnabled.value,
-                    repeatMode = _repeatMode.value.savedCode,
-                    automix = _automixItems.value,
-                )
-            }
-        }
-    }
-
     fun togglePlayPause() {
         scope.launch {
             player?.let { p ->
@@ -999,29 +931,6 @@ object EnhancedMusicPlayerManager {
             _currentPosition.value = target
             _playerState.value = _playerState.value.copy(position = target)
             player?.seekTo(target)
-        }
-    }
-
-    fun switchMode(url: String) {
-        scope.launch {
-            player?.let { p ->
-                val currentPos = p.currentPosition
-                val wasPlaying = p.isPlaying
-
-                val currentItem = p.currentMediaItem ?: return@let
-                val newItem =
-                    currentItem
-                        .buildUpon()
-                        .setUri(Uri.parse(url))
-                        .build()
-
-                val currentIndex = p.currentMediaItemIndex
-                if (currentIndex >= 0 && currentIndex < p.mediaItemCount) {
-                    p.replaceMediaItem(currentIndex, newItem)
-                    p.seekTo(currentPos)
-                    if (wasPlaying) p.play()
-                }
-            }
         }
     }
 
@@ -1194,28 +1103,6 @@ object EnhancedMusicPlayerManager {
             player?.let { p ->
                 if (fromIndex < p.mediaItemCount && toIndex < p.mediaItemCount) {
                     p.moveMediaItem(fromIndex, toIndex)
-                }
-            }
-            triggerQueueSave()
-        }
-    }
-
-    fun insertMediaItem(
-        index: Int,
-        track: MusicTrack,
-    ) {
-        scope.launch {
-            val currentQ = _queue.value.toMutableList()
-            val insertIndex = index.coerceIn(0, currentQ.size)
-            currentQ.add(insertIndex, track)
-            _queue.value = currentQ
-            if (pendingPlayNextMediaIndex >= insertIndex) {
-                pendingPlayNextMediaIndex++
-            }
-
-            player?.let { p ->
-                if (insertIndex <= p.mediaItemCount) {
-                    p.addMediaItem(insertIndex, buildMediaItem(track))
                 }
             }
             triggerQueueSave()

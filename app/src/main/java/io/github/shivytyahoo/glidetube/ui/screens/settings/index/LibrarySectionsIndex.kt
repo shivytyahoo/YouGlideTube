@@ -20,6 +20,14 @@ internal object LibrarySectionsIndex {
                         R.string.library_section_header
                     },
                 destination = SettingsDestination.LIBRARY,
+                // The combined Playlists row and the split Video/Music rows replace each
+                // other with the separate-playlists setting; land on whichever is showing.
+                revealVia =
+                    when (section) {
+                        LibrarySection.PLAYLISTS -> "library.video_playlists"
+                        LibrarySection.VIDEO_PLAYLISTS, LibrarySection.MUSIC_PLAYLISTS -> "library.playlists"
+                        else -> null
+                    },
             )
         }
 

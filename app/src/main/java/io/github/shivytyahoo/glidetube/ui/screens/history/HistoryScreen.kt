@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.history
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -67,6 +67,7 @@ fun HistoryScreen(
     val contentFilter by viewModel.contentFilter.collectAsStateWithLifecycle()
     val sortOrder by viewModel.sortOrder.collectAsStateWithLifecycle()
     val yearFilter by viewModel.yearFilter.collectAsStateWithLifecycle()
+    val watchHistoryPaused by viewModel.watchHistoryPaused.collectAsStateWithLifecycle()
 
     var showClearDialog by remember { mutableStateOf(false) }
     var showClearShortsDialog by remember { mutableStateOf(false) }
@@ -127,6 +128,19 @@ fun HistoryScreen(
                                         ),
                                     )
                                 }
+                                add(
+                                    GlideTopBarMenuItem(
+                                        label =
+                                            stringResource(
+                                                if (watchHistoryPaused) {
+                                                    R.string.resume_watch_history_title
+                                                } else {
+                                                    R.string.pause_watch_history_title
+                                                },
+                                            ),
+                                        onClick = { viewModel.setWatchHistoryPaused(!watchHistoryPaused) },
+                                    ),
+                                )
                                 add(
                                     GlideTopBarMenuItem(
                                         label = stringResource(R.string.clear_all),

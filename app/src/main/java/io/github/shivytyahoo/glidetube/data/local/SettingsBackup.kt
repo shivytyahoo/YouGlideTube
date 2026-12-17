@@ -12,6 +12,9 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.shivytyahoo.glidetube.platform.AppIconController
+import io.github.shivytyahoo.glidetube.util.AppIcons
+import io.github.shivytyahoo.glidetube.utils.AppLanguageManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -34,12 +37,20 @@ import javax.inject.Singleton
  * before touching anything, and the current files are kept beside the new ones first, so a bad
  * import can be undone by putting the kept files back. Stores never opened in this session are
  * not in the file — they hold nothing but defaults.
+ *
+ * Secrets never enter the file: scrobble accounts and their tokens, the viewer's own
+ * Last.fm key, the proxy credentials and the SponsorBlock user ID are excluded on export
+ * and ignored on import (an old backup may still carry them). An import also keeps the
+ * secrets already on this device, instead of the clear wiping the sign-ins, and
+ * re-applies the restored app icon and language, which live outside the stores.
  */
 @Singleton
 class SettingsBackup
     @Inject
     constructor(
         @ApplicationContext private val context: Context,
+        private val appIconController: AppIconController,
+        private val playerPreferences: PlayerPreferences,
     ) {
         companion object {
             private const val TAG = "SettingsBackup"
@@ -50,6 +61,26 @@ class SettingsBackup
                     prettyPrint = true
                     ignoreUnknownKeys = true
                 }
+
+            /** Keys whose values are credentials or account identity, never settings. */
+            private val SECRET_KEYS =
+                setOf(
+                    "proxy_password",
+                    "proxy_username",
+                    "sb_user_id",
+                    "lastfm_own_api_key",
+                    "lastfm_own_secret",
+                )
+
+            /** Scrobble account entries: `<SERVICE>_user`, `_secret`, `_queue`, `_loves`. */
+            private val SCROBBLE_ACCOUNT_KEY = Regex("^(LASTFM|LIBREFM|LISTENBRAINZ)_(user|secret|queue|loves)$")
+
+            internal fun isSecretKey(name: String): Boolean =
+                name in SECRET_KEYS ||
+                    SCROBBLE_ACCOUNT_KEY.matches(name) ||
+                    name.contains("password") ||
+                    name.contains("token") ||
+                    name.contains("cookie")
         }
 
         sealed interface ImportResult {
@@ -84,9 +115,12 @@ class SettingsBackup
                 val encoded =
                     stores.entries.associate { (name, store) ->
                         name to
-                            store.data.first().asMap().entries.associate { (key, value) ->
-                                key.name to encode(value)
-                            }
+                            store.data
+                                .first()
+                                .asMap()
+                                .entries
+                                .filter { (key, _) -> !isSecretKey(key.name) }
+                                .associate { (key, value) -> key.name to encode(value) }
                     }
                 json.encodeToString(
                     BackupFile.serializer(),
@@ -117,6 +151,8 @@ class SettingsBackup
                     val store = stores[name] ?: continue
                     val decoded = mutableListOf<Pair<Preferences.Key<*>, Any>>()
                     for ((key, encoded) in entries) {
+                        // An old backup may carry secrets; they are not restored.
+                        if (isSecretKey(key)) continue
                         decoded += decode(key, encoded) ?: return@withContext ImportResult.Invalid
                     }
                     plan += Triple(name, store, decoded)
@@ -124,15 +160,37 @@ class SettingsBackup
                 if (plan.isEmpty()) return@withContext ImportResult.Invalid
                 preserveCurrent(plan.map { it.first })
                 for ((_, store, decoded) in plan) {
+                    // Secrets already on this device survive the clear: the file does
+                    // not carry them, so restoring settings must not sign anyone out.
+                    val keptSecrets =
+                        store.data
+                            .first()
+                            .asMap()
+                            .entries
+                            .filter { (key, _) -> isSecretKey(key.name) }
                     store.edit { prefs ->
                         prefs.clear()
+                        for ((key, value) in keptSecrets) {
+                            prefs[key as Preferences.Key<Any>] = value
+                        }
                         for ((key, value) in decoded) {
                             prefs[key as Preferences.Key<Any>] = value
                         }
                     }
                 }
+                reapplyIconAndLanguage()
                 ImportResult.Restored(plan.size)
             }
+
+        /** The icon alias and app language live outside the stores, so a restore re-applies them. */
+        private suspend fun reapplyIconAndLanguage() {
+            runCatching {
+                playerPreferences.selectedAppIcon.first()?.let { suffix ->
+                    if (suffix in AppIcons.ALL_SUFFIXES) appIconController.apply(suffix)
+                }
+                AppLanguageManager.applyLanguageTag(context, playerPreferences.appLanguage.first())
+            }.onFailure { Log.w(TAG, "Could not re-apply icon/language after import", it) }
+        }
 
         private fun encode(value: Any): BackupValue =
             when (value) {

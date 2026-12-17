@@ -21,6 +21,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoiceDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 import io.github.shivytyahoo.glidetube.ui.theme.CustomTheme
 import io.github.shivytyahoo.glidetube.ui.theme.ThemeCatalog
 import io.github.shivytyahoo.glidetube.ui.theme.ThemeCatalogEntry
@@ -51,12 +53,14 @@ internal fun ThemeNameDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing)) {
+                val editing = rememberDpadTextFieldEditing()
                 OutlinedTextField(
+                    readOnly = !editing.value,
                     value = name,
                     onValueChange = { name = it.take(CustomTheme.MAX_NAME_LENGTH) },
                     label = { Text(stringResource(R.string.settings_custom_theme_name)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().dpadEditOnOk(editing),
                 )
                 if (palettes != null) {
                     GlideNavRow(

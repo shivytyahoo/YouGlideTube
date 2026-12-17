@@ -21,16 +21,20 @@ class BufferSettingsViewModel
         val diskReadAheadEnabled = preferences.diskReadAheadEnabled.asState(true)
         val longBufferEnabled = preferences.longBufferEnabled.asState(false)
 
-        fun setProfile(value: BufferProfile) =
-            write {
-                preferences.setBufferProfile(value)
-                if (value != BufferProfile.CUSTOM) {
-                    preferences.setMinBufferMs(value.minBuffer)
-                    preferences.setMaxBufferMs(value.maxBuffer)
-                    preferences.setBufferForPlaybackMs(value.playbackBuffer)
-                    preferences.setBufferForPlaybackAfterRebufferMs(value.rebufferBuffer)
-                }
-            }
+        /** The durations playback resolves from the profile (TV window included). */
+        val effective =
+            preferences.effectiveBufferDurations.asState(
+                PlayerPreferences.BufferDurations(
+                    BufferProfile.STABLE.minBuffer,
+                    BufferProfile.STABLE.maxBuffer,
+                    BufferProfile.STABLE.playbackBuffer,
+                    BufferProfile.STABLE.rebufferBuffer,
+                ),
+            )
+
+        // setBufferProfile already writes a preset's four durations in the same edit;
+        // writing them again here was five DataStore edits for one tap.
+        fun setProfile(value: BufferProfile) = write { preferences.setBufferProfile(value) }
 
         /** Keeps the maximum at or above the minimum, so the player never receives an inverted pair. */
         fun setMinBuffer(ms: Int) =

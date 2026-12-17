@@ -282,9 +282,4 @@ class SponsorBlockHandler(
      * Get the current segments list.
      */
     fun getSegments(): List<SponsorBlockSegment> = _sponsorSegments.value
-
-    /**
-     * Check if segments have been loaded.
-     */
-    fun hasSegments(): Boolean = _sponsorSegments.value.isNotEmpty()
 }

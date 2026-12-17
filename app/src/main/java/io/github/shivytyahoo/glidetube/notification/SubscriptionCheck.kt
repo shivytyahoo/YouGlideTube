@@ -2,7 +2,9 @@ package io.github.shivytyahoo.glidetube.notification
 
 import android.content.Context
 import android.util.Log
+import io.github.shivytyahoo.glidetube.data.local.LibraryLocalStore
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.data.local.withoutMutedChannels
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -87,8 +89,10 @@ suspend fun collectFreshSubscriptionVideos(context: Context): List<NotificationH
         // video is filtered out.
         val lastCheck =
             preferences.lastSubscriptionCheckMs.first().takeIf { it > 0 } ?: (now - RECENT_UPLOAD_WINDOW_MS)
+        val mutedChannelIds = LibraryLocalStore(context).mutedChannelIdsNow()
         val freshVideos =
             currentVideos
+                .withoutMutedChannels(mutedChannelIds) { it.channelId }
                 .filter { it.id !in seen }
                 .map { video -> video to parseRelativePublishedTime(video.uploadDate, now) }
                 .filter { (_, publishedAt) -> publishedAt >= lastCheck }

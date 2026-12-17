@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.tv.navigation
 
 import android.net.Uri
+import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
 import io.github.shivytyahoo.glidetube.innertube.pages.MoodAndGenres
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
 import io.github.shivytyahoo.glidetube.ui.screens.music.collection.MUSIC_COLLECTION_ARG as COLLECTION_ROUTE_ARG
@@ -26,6 +27,9 @@ object TvRoutes {
     const val ARTIST_ITEMS_PARAMS_ARG = "params"
     const val ARTIST_ITEMS = "artistItems/{$ARTIST_ITEMS_CHANNEL_ARG}/{$ARTIST_ITEMS_BROWSE_ARG}?params={$ARTIST_ITEMS_PARAMS_ARG}"
 
+    const val SHORTS_SOURCE_ARG = "source"
+    const val SHORTS_DETAIL = "shortsDetail/{$SHORTS_SOURCE_ARG}"
+
     const val HISTORY = "history"
 
     const val DOWNLOADS = "downloads"
@@ -44,6 +48,8 @@ object TvRoutes {
     const val MUSIC_BROWSE = "youtube_browse/{$MUSIC_BROWSE_ID_ARG}?params={$MUSIC_BROWSE_PARAMS_ARG}"
 
     const val MOODS = "moodsAndGenres"
+
+    const val EQUALIZER = "equalizer"
 
     /** [channelRef] is a full channel URL (preferred) or a bare channel id. */
     fun channel(channelRef: String): String = "channel?ref=${Uri.encode(channelRef)}"
@@ -74,6 +80,9 @@ object TvRoutes {
     }
 
     fun playlist(playlistId: String): String = "playlist/${Uri.encode(playlistId)}"
+
+    /** A Shorts queue opened from a shelf, channel tab, search or history rather than the tab. */
+    fun shorts(source: ShortsQueueSource): String = "shortsDetail/${Uri.encode(source.encode())}"
 
     fun musicCollection(collectionId: String): String = "musicCollection/${Uri.encode(collectionId)}"
 

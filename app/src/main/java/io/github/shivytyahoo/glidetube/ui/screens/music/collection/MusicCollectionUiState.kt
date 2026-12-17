@@ -30,11 +30,6 @@ data class MusicCollectionUiState(
     /** Your own playlist or Liked music, where songs can be taken out. */
     val canRemove: Boolean get() = kind == MusicCollectionKind.OWN || kind == MusicCollectionKind.LIKED
 
-    /** Collections live on the account now: sharing is always by link, never by local file. */
-    val sharesAsFile: Boolean get() = false
-
-    val canExport: Boolean get() = false
-
     val showsSuggestions: Boolean get() = kind != null && kind != MusicCollectionKind.ALBUM && kind != MusicCollectionKind.DAILY_MIX
 }
 
@@ -53,4 +48,3 @@ internal fun PlaylistDetails.appending(
     val added = more.filter { known.add(it.videoId) }
     return copy(tracks = tracks + added, continuation = next, trackCount = maxOf(trackCount, tracks.size + added.size))
 }
-

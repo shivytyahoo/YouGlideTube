@@ -59,6 +59,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSegmentedGap
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadReadableBlock
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowSegmentShape
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFlowSheetState
 import kotlinx.coroutines.Dispatchers
@@ -235,6 +237,7 @@ private fun LazyItemScope.BodyItem(
         Modifier
             .animateItem()
             .fillMaxWidth()
+            .dpadReadableBlock(RectangleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh, RectangleShape)
             .padding(horizontal = RowPadding)
             .then(innerModifier),
@@ -263,6 +266,7 @@ private fun ReleaseHeader(
             modifier
                 .fillMaxWidth()
                 .clip(shape)
+                .dpadFocusHighlight(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .clickable(onClickLabel = toggleLabel, role = Role.Button, onClick = onToggle)
                 .padding(horizontal = RowPadding, vertical = HeaderVerticalPadding),

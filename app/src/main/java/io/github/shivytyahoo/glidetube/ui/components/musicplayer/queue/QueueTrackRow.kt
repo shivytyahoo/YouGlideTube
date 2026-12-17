@@ -25,9 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Explicit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Sensors
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -60,6 +64,9 @@ import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.ui.components.PlayingWaveform
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.common.formatTime
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.motion.QueueRowSwipeGestureHandler
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -93,7 +100,11 @@ internal fun QueueTrackRow(
     onClick: () -> Unit,
     onSwipe: (QueueRowSwipe) -> Unit,
     modifier: Modifier = Modifier,
+    /** The remote's version of the swipe actions, shown on the Menu key and the D-pad ⋮. */
+    menuActions: List<Pair<String, () -> Unit>> = emptyList(),
 ) {
+    var showMenu by remember { mutableStateOf(false) }
+    val dpad = LocalDpadNavigation.current
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
@@ -151,6 +162,8 @@ internal fun QueueTrackRow(
                     .fillMaxWidth()
                     .graphicsLayer { translationX = offsetX.value }
                     .clip(RoundedCornerShape(rowCorner))
+                    .dpadFocusHighlight(RoundedCornerShape(rowCorner))
+                    .onMenuKey { if (menuActions.isNotEmpty()) showMenu = true }
                     .clickable(enabled = offsetX.value == 0f, onClick = onClick)
                     .then(
                         if (swipeEnabled) {
@@ -267,6 +280,33 @@ internal fun QueueTrackRow(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
+                }
+                if (dpad && menuActions.isNotEmpty()) {
+                    Box {
+                        IconButton(
+                            onClick = { showMenu = true },
+                            modifier = Modifier.size(40.dp).dpadFocusHighlight(CircleShape),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = stringResource(R.string.more_options),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            menuActions.forEach { (label, action) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    modifier = Modifier.dpadFocusHighlight(),
+                                    onClick = {
+                                        showMenu = false
+                                        action()
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
                 if (isRadioItem) {
                     Icon(

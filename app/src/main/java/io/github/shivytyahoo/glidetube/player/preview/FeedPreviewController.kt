@@ -69,11 +69,6 @@ object FeedPreviewController {
     private var playJob: Job? = null
     private var playGeneration = 0
 
-    // Whether the live (or last) preview is the TV one: stop() clears its media so a
-    // prepared 360p stream, its buffer and its codec are not held on a low-RAM TV
-    // while the main player or Shorts needs them. The phone preview keeps its media.
-    private var lastPreviewWasTv = false
-
     private val _previewVideoId = MutableStateFlow<String?>(null)
     val previewVideoId: StateFlow<String?> = _previewVideoId.asStateFlow()
 
@@ -162,7 +157,6 @@ object FeedPreviewController {
         tvLight: Boolean,
     ) {
         if (_previewVideoId.value == videoId) return
-        lastPreviewWasTv = tvLight
         playJob?.cancel()
         _previewReady.value = false
         val generation = ++playGeneration
@@ -266,13 +260,13 @@ object FeedPreviewController {
         // starts playing under the player that was just opened.
         playGeneration++
         player?.playWhenReady = false
-        if (lastPreviewWasTv) {
-            // Release the prepared stream, buffer and codec, not just pause them:
-            // on a 2 GB TV the retained preview decoder competes with the main
-            // player and Shorts for the same hardware blocks.
-            player?.stop()
-            player?.clearMediaItems()
-        }
+        // Release the prepared stream, buffer and codec on every form factor, not
+        // just pause them: the retained preview decoder competes with the main
+        // player and Shorts for the same hardware blocks, and re-playing a card
+        // re-extracts and re-prepares anyway, so clearing costs no latency. The
+        // player instance itself stays for the next preview.
+        player?.stop()
+        player?.clearMediaItems()
         _previewVideoId.value = null
         _previewReady.value = false
     }

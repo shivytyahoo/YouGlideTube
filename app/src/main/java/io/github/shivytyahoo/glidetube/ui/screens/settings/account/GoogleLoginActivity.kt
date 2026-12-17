@@ -57,6 +57,7 @@ class GoogleLoginActivity : ComponentActivity() {
         styleSystemBars()
 
         val density = resources.displayMetrics.density
+
         fun dp(value: Int) = (value * density).toInt()
 
         progressBar =
@@ -110,6 +111,10 @@ class GoogleLoginActivity : ComponentActivity() {
                         }
                     }
                 loadUrl(LOGIN_URL)
+                // A remote needs focus inside the page to walk Google's form.
+                isFocusable = true
+                isFocusableInTouchMode = true
+                requestFocus()
             }
 
         loadVeil = buildLoadVeil(::dp)
@@ -216,7 +221,8 @@ class GoogleLoginActivity : ComponentActivity() {
                 background =
                     with(TypedValue()) {
                         theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, this, true)
-                        androidx.core.content.ContextCompat.getDrawable(this@GoogleLoginActivity, resourceId)
+                        androidx.core.content.ContextCompat
+                            .getDrawable(this@GoogleLoginActivity, resourceId)
                     }
                 contentDescription = getString(R.string.back)
                 setOnClickListener { finishAnimated() }

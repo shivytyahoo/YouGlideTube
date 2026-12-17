@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.screens.home
 
 import androidx.activity.compose.ReportDrawnWhen
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedGridSkeleton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.ChipFeed
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipContent
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipsState
@@ -187,7 +189,6 @@ internal fun HomeFeedBody(
     isListView: Boolean,
     homeFeedEnabled: Boolean,
     onVideoClick: (Video) -> Unit,
-    onPlayMix: (videos: List<Video>, title: String) -> Unit,
     onShortClick: (ShortsQueueSource) -> Unit,
     onNavigateToHistory: () -> Unit,
     onOpenShortsFeed: () -> Unit,
@@ -208,7 +209,6 @@ internal fun HomeFeedBody(
                 isListView = isListView,
                 gridState = gridStates.forChips(chips),
                 onVideoClick = onVideoClick,
-                onPlayMix = { mix -> onPlayMix(mix.videos, context.getString(R.string.home_mix_title, mix.seed.title)) },
                 onRefresh = viewModel::refreshSelectedChip,
                 onRetryLoadMore = viewModel::retryChipLoadMore,
                 onEnrichVideo = viewModel::enrichChipVideo,
@@ -310,17 +310,29 @@ private fun GuestEmptyState(
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val dpad = LocalDpadNavigation.current
             GlideSearchField(
                 query = query,
                 onQueryChange = { query = it },
                 placeholder = stringResource(R.string.search_videos_channels_placeholder),
-                modifier = Modifier.fillMaxWidth(),
+                // A remote cannot type into the field: on TV it opens the letter-keyboard
+                // search instead of trapping focus in a text box.
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .then(
+                            if (dpad) {
+                                Modifier.clickable { onOpenSearch(query.trim()) }.dpadFocusHighlight()
+                            } else {
+                                Modifier
+                            },
+                        ),
                 onSearch = { if (query.isNotBlank()) onOpenSearch(query.trim()) },
             )
-            Button(onClick = onSignIn) {
+            Button(onClick = onSignIn, modifier = Modifier.dpadFocusHighlight()) {
                 Text(stringResource(R.string.home_guest_sign_in))
             }
-            TextButton(onClick = onRetry) {
+            TextButton(onClick = onRetry, modifier = Modifier.dpadFocusHighlight()) {
                 Text(stringResource(R.string.action_retry))
             }
         }

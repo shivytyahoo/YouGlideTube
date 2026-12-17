@@ -38,7 +38,6 @@
     <string name="liked_videos">Beğenilen Videolar</string>
     <string name="share_song">Şarkıyı paylaş</string>
     <string name="empty_liked">Beğeni yok</string>
-    <string name="empty_liked_body">Beğendiğin videolar burada görünecek</string>
     <string name="song">Şarkı</string>
     <string name="video">Video</string>
     <string name="share">Paylaş</string>
@@ -119,9 +118,6 @@
     <string name="history_tab_videos">Videolar</string>
     <string name="history_tab_shorts">Shorts</string>
     <string name="liked">Beğenilenler</string>
-    <string name="empty_liked_videos">Beğenilen video yok</string>
-    <string name="empty_liked_music">Beğenilen müzik yok</string>
-    <string name="empty_liked_music_body">Beğendiğin şarkılar burada görünecek</string>
     <string name="download_all">Hepsini indir</string>
     <string name="saved">Kaydedildi</string>
     <string name="resume">Devam et</string>

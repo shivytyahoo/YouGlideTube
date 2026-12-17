@@ -59,6 +59,8 @@ fun SettingsMenuDialog(
     onAmbientModeToggle: (Boolean) -> Unit = {},
     onCastClick: () -> Unit = {},
     onPipClick: () -> Unit = {},
+    /** False on TV, where there is no picture-in-picture window to enter. */
+    showPictureInPicture: Boolean = true,
     onSleepTimerClick: () -> Unit = {},
     sponsorBlockSegmentCount: Int = 0,
     sponsorBlockOffForVideo: Boolean = false,
@@ -152,6 +154,7 @@ fun SettingsMenuDialog(
                         },
                         onCastClick = { leaveFor(onCastClick) },
                         onPipClick = { sheetState.dismiss(onPipClick) },
+                        showPictureInPicture = showPictureInPicture,
                         onSleepTimerClick = { leaveFor(onSleepTimerClick) },
                         onLoopToggle = onLoopToggle,
                         onAutoplayToggle = onAutoplayToggle,

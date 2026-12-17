@@ -40,6 +40,7 @@ internal fun DownloadDropdownRow(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .dpadFocusHighlight(MaterialTheme.shapes.extraSmall)
                     .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
         )
         ExposedDropdownMenu(
@@ -49,6 +50,7 @@ internal fun DownloadDropdownRow(
             options.forEach { (optLabel, onSelect) ->
                 DropdownMenuItem(
                     text = { Text(optLabel, style = MaterialTheme.typography.bodyLarge) },
+                    modifier = Modifier.dpadFocusHighlight(),
                     onClick = {
                         onSelect()
                         expanded = false

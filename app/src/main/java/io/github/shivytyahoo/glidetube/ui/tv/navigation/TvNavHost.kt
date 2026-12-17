@@ -20,12 +20,14 @@ import io.github.shivytyahoo.glidetube.data.music.DownloadedTrack
 import io.github.shivytyahoo.glidetube.data.music.model.toMusicTrack
 import io.github.shivytyahoo.glidetube.data.music.model.toVideo
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
+import io.github.shivytyahoo.glidetube.data.shorts.queue.openAtVideoId
 import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
 import io.github.shivytyahoo.glidetube.ui.screens.categories.CategoriesScreen
 import io.github.shivytyahoo.glidetube.ui.screens.channel.ChannelScreen
+import io.github.shivytyahoo.glidetube.ui.screens.equalizer.EqualizerScreen
 import io.github.shivytyahoo.glidetube.ui.screens.history.HistoryScreen
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.library.DownloadsScreen
@@ -61,11 +63,30 @@ fun TvNavHost(
     onPlayVideo: (Video) -> Unit,
     onPlayPlaylist: (videos: List<Video>, startIndex: Int, title: String, shuffle: Boolean) -> Unit,
     onPlayVideoId: (String) -> Unit,
+    shortsContentEnabled: Boolean = true,
+    disableShortsPlayer: Boolean = false,
     onSelectRoot: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val openChannel: (String) -> Unit = { channelRef ->
         navController.navigate(TvRoutes.channel(channelRef))
+    }
+    // One decision for every tapped reel, mirroring the phone: with the Shorts player
+    // disabled the tapped short plays in the normal player; otherwise its queue opens.
+    val openShorts: (ShortsQueueSource) -> Unit = { source ->
+        val tappedId = source.openAtVideoId
+        if (disableShortsPlayer && tappedId != null) {
+            onPlayVideoId(tappedId)
+        } else {
+            navController.navigate(TvRoutes.shorts(source))
+        }
+    }
+    val openVideo: (Video) -> Unit = { video ->
+        if (video.isShort && shortsContentEnabled) {
+            openShorts(ShortsQueueSource.SeededFeed(video.id))
+        } else {
+            onPlayVideo(video)
+        }
     }
     val downloadsTitle = stringResource(R.string.library_downloads_label)
     val localTitle = stringResource(R.string.local_media_title)
@@ -106,8 +127,10 @@ fun TvNavHost(
         composable(GlideTab.Home.route) {
             TvHomeScreen(
                 viewModel = homeViewModel,
-                onVideoClick = onPlayVideo,
-                onPlayPlaylist = { videos, title -> onPlayPlaylist(videos, 0, title, false) },
+                onVideoClick = openVideo,
+                onShortClick = openShorts,
+                onOpenShortsFeed = { openShorts(ShortsQueueSource.Feed) },
+                onOpenSearch = { query -> navController.navigate(TvRoutes.search(query = query)) },
                 onOpenLibrary = { onSelectRoot(GlideTab.Library.route) },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -115,7 +138,9 @@ fun TvNavHost(
         composable(GlideTab.Subscriptions.route) {
             TvSubscriptionsScreen(
                 viewModel = subscriptionsViewModel,
-                onVideoClick = onPlayVideo,
+                onVideoClick = openVideo,
+                onShortClick = openShorts,
+                showShorts = shortsContentEnabled,
                 onChannelClick = { channel -> openChannel(channel.url.ifBlank { channel.id }) },
                 modifier = Modifier.fillMaxSize(),
             )
@@ -123,6 +148,24 @@ fun TvNavHost(
         composable(GlideTab.Shorts.route) {
             ShortsScreen(
                 source = ShortsQueueSource.Feed,
+                enableDpadPaging = true,
+                onBack = { navController.popBackStack() },
+                onChannelClick = { channelId -> openChannel(channelId) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        composable(
+            route = TvRoutes.SHORTS_DETAIL,
+            arguments = listOf(navArgument(TvRoutes.SHORTS_SOURCE_ARG) { type = NavType.StringType }),
+        ) { entry ->
+            val source =
+                ShortsQueueSource.decode(
+                    entry.arguments?.getString(TvRoutes.SHORTS_SOURCE_ARG)?.let {
+                        java.net.URLDecoder.decode(it, "UTF-8")
+                    },
+                )
+            ShortsScreen(
+                source = source,
                 enableDpadPaging = true,
                 onBack = { navController.popBackStack() },
                 onChannelClick = { channelId -> openChannel(channelId) },
@@ -153,7 +196,9 @@ fun TvNavHost(
                 initialKind = initialKind,
                 initialQuery = entry.arguments?.getString(TvRoutes.SEARCH_QUERY_ARG).orEmpty(),
                 viewModel = searchViewModel,
-                onVideoClick = onPlayVideo,
+                onVideoClick = openVideo,
+                onShortsQueue = openShorts,
+                shortsEnabled = shortsContentEnabled,
                 onChannelClick = { channel -> openChannel(channel.url.ifBlank { channel.id }) },
                 onPlaylistClick = { playlist -> navController.navigate(TvRoutes.playlist(playlist.id)) },
                 onPlayTrack = musicPlayerViewModel::loadAndPlayTrack,
@@ -169,8 +214,8 @@ fun TvNavHost(
         composable(GlideTab.Explore.route) {
             TvScreenFrame {
                 CategoriesScreen(
-                    onVideoClick = onPlayVideo,
-                    onShortClick = { videoId -> onPlayVideoId(videoId) },
+                    onVideoClick = openVideo,
+                    onShortClick = { videoId -> openShorts(ShortsQueueSource.SeededFeed(videoId)) },
                     onPlaylistClick = { playlistId -> navController.navigate(TvRoutes.playlist(playlistId)) },
                 )
             }
@@ -185,6 +230,7 @@ fun TvNavHost(
                 onOpenMusicPlaylist = { navController.navigate(TvRoutes.musicCollection(it)) },
                 onOpenDownloads = { navController.navigate(TvRoutes.DOWNLOADS) },
                 onOpenLocalMedia = { navController.navigate(TvRoutes.LOCAL_MEDIA) },
+                onOpenSettings = { onSelectRoot(TV_SETTINGS_ROUTE) },
                 onDownloadedVideoClick = playDownloadedVideos,
                 onDownloadedMusicClick = playDownloadedMusic,
                 modifier = Modifier.fillMaxSize(),
@@ -202,7 +248,13 @@ fun TvNavHost(
                         val start = if (shuffle) tracks.first() else tracks[index]
                         musicPlayerViewModel.loadAndPlayTrack(start, tracks, localTitle)
                     },
-                    onOpenSettings = { onSelectRoot(TV_SETTINGS_ROUTE) },
+                    // The gear deep-links to the Local media settings page, and Back
+                    // returns here, instead of dropping the viewer on the settings list.
+                    onOpenSettings = {
+                        navController.navigate(
+                            "$TV_SETTINGS_ROUTE?target=local_media&nonce=${System.currentTimeMillis()}",
+                        )
+                    },
                 )
             }
         }
@@ -223,9 +275,9 @@ fun TvNavHost(
         composable(TvRoutes.HISTORY) {
             TvScreenFrame {
                 HistoryScreen(
-                    onVideoClick = { track -> onPlayVideo(track.toVideo()) },
+                    onVideoClick = { track -> openVideo(track.toVideo()) },
                     onBackClick = { navController.popBackStack() },
-                    onShortsQueue = {},
+                    onShortsQueue = openShorts,
                     onMusicClick = { track, queue -> musicPlayerViewModel.loadAndPlayTrack(track, queue) },
                 )
             }
@@ -287,12 +339,14 @@ fun TvNavHost(
                     channelUrl = channelRef,
                     openPostId = entry.arguments?.getString(TvRoutes.CHANNEL_OPEN_POST_ARG),
                     highlightCommentId = entry.arguments?.getString(TvRoutes.CHANNEL_COMMENT_ARG),
-                    onVideoClick = onPlayVideo,
+                    onVideoClick = openVideo,
                     onChannelClick = openChannel,
-                    onShortClick = { videoId, _ -> onPlayVideoId(videoId) },
+                    onShortClick = { videoId, sortIndex ->
+                        openShorts(ShortsQueueSource.Channel(channelRef, videoId, sortIndex))
+                    },
                     onPlaylistClick = { navController.navigate(TvRoutes.playlist(it)) },
                     onBackClick = { navController.popBackStack() },
-                    showShorts = false,
+                    showShorts = shortsContentEnabled,
                 )
             }
         }
@@ -335,6 +389,13 @@ fun TvNavHost(
                         navController.navigate(TvRoutes.channelWithPost(channelId, postId, commentId))
                     },
                     onOpenSettings = { onSelectRoot(TV_SETTINGS_ROUTE) },
+                )
+            }
+        }
+        composable(TvRoutes.EQUALIZER) {
+            TvScreenFrame {
+                EqualizerScreen(
+                    onBack = { navController.popBackStack() },
                 )
             }
         }

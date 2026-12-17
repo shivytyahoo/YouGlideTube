@@ -99,6 +99,23 @@ object SleepTimerManager {
         currentPlayer = null
     }
 
+    /**
+     * Moves the attachment from a released player to its replacement, but only when
+     * the timer was attached to [oldPlayer]: an in-place video rebuild must not steal
+     * a music attachment, and the end-of-media listener must not stay on a dead player.
+     * True when the attachment moved.
+     */
+    fun replacePlayer(
+        oldPlayer: Player,
+        newPlayer: Player,
+        pauseFn: () -> Unit,
+    ): Boolean {
+        if (currentPlayer !== oldPlayer) return false
+        detachPlayer()
+        attachToPlayer(newPlayer, pauseFn)
+        return true
+    }
+
     /** Register the callback invoked instead of pausing when [closeAppOnExpiry] is true; the app sets it once. */
     fun attachExitCallback(fn: () -> Unit) {
         exitCallback = fn

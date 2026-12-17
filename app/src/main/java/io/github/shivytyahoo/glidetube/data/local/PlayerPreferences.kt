@@ -302,6 +302,8 @@ class PlayerPreferences(
         val SUBSCRIPTION_CHECK_SEEDED = booleanPreferencesKey("subscription_check_seeded")
         val SUBSCRIPTION_CHECK_LAST_MS = longPreferencesKey("subscription_check_last_ms")
         val SUBSCRIPTION_CHECK_LAST_FOREGROUND_MS = longPreferencesKey("subscription_check_last_foreground_ms")
+        val COMMENT_CHECK_LAST_FOREGROUND_MS = longPreferencesKey("comment_check_last_foreground_ms")
+        val UPDATE_CHECK_LAST_FOREGROUND_MS = longPreferencesKey("update_check_last_foreground_ms")
         val NOTIF_COMMENT_INTERACTIONS_ENABLED = booleanPreferencesKey("notif_comment_interactions_enabled")
         val COMMENT_INTERACTION_SEEN_IDS = stringSetPreferencesKey("comment_interaction_seen_ids")
         val COMMENT_INTERACTION_CHECK_SEEDED = booleanPreferencesKey("comment_interaction_check_seeded")
@@ -366,11 +368,6 @@ class PlayerPreferences(
         val SUBS_LAST_REFRESH_TIME = longPreferencesKey("subs_last_refresh_time")
         val SUBS_LAST_REFRESHED_COUNT = intPreferencesKey("subs_last_refreshed_count")
         val SUBS_SHOW_CHECKED_VIDEO_COUNT = booleanPreferencesKey("subs_show_checked_video_count")
-
-        // Donation / support prompt
-        val DONATION_FIRST_LAUNCH_TIME = longPreferencesKey("donation_first_launch_time")
-        val DONATION_PROMPT_LAST_SHOWN = longPreferencesKey("donation_prompt_last_shown")
-        val DONATION_PROMPT_DISABLED = booleanPreferencesKey("donation_prompt_disabled")
 
         // Navigation tab preferences
         val NAV_TAB_ORDER = stringPreferencesKey("nav_tab_order")
@@ -603,13 +600,8 @@ class PlayerPreferences(
         context.playerPreferencesDataStore.edit { it[Keys.DATE_MODE_DESCRIPTION] = mode.name }
     }
 
-    // Swipe gestures (brightness/volume) enabled preference
-    val swipeGesturesEnabled: Flow<Boolean> =
-        context.playerPreferencesDataStore.data
-            .map { preferences ->
-                preferences[Keys.SWIPE_GESTURES_ENABLED] ?: true
-            }
-
+    // Per-gesture swipe switches. The old master key stays as their fallback, so a
+    // viewer who turned swipe gestures off before the split keeps them off.
     val brightnessSwipeGesturesEnabled: Flow<Boolean> =
         context.playerPreferencesDataStore.data
             .map { preferences ->
@@ -645,12 +637,6 @@ class PlayerPreferences(
                     ?: preferences[Keys.SWIPE_GESTURES_ENABLED]
                     ?: true
             }
-
-    suspend fun setSwipeGesturesEnabled(enabled: Boolean) {
-        context.playerPreferencesDataStore.edit { preferences ->
-            preferences[Keys.SWIPE_GESTURES_ENABLED] = enabled
-        }
-    }
 
     suspend fun setBrightnessSwipeGesturesEnabled(enabled: Boolean) {
         context.playerPreferencesDataStore.edit { preferences ->
@@ -767,6 +753,7 @@ class PlayerPreferences(
         return PlayerOverlayPreferences(
             castEnabled = this[Keys.OVERLAY_CAST_ENABLED] ?: overlayDefaults.castEnabled,
             captionsEnabled = this[Keys.OVERLAY_CC_ENABLED] ?: overlayDefaults.captionsEnabled,
+            captionsButtonChosen = this[Keys.OVERLAY_CC_ENABLED] != null,
             pipEnabled = this[Keys.OVERLAY_PIP_ENABLED] ?: overlayDefaults.pipEnabled,
             autoplayEnabled = this[Keys.OVERLAY_AUTOPLAY_ENABLED] ?: overlayDefaults.autoplayEnabled,
             sleepTimerEnabled = this[Keys.OVERLAY_SLEEPTIMER_ENABLED] ?: overlayDefaults.sleepTimerEnabled,
@@ -2009,6 +1996,28 @@ class PlayerPreferences(
         }
     }
 
+    /** Last time opening the app ran a comment-interaction check; throttles the foreground check. */
+    val lastForegroundCommentCheckMs: Flow<Long> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.COMMENT_CHECK_LAST_FOREGROUND_MS] ?: 0L }
+
+    suspend fun setLastForegroundCommentCheckMs(millis: Long) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.COMMENT_CHECK_LAST_FOREGROUND_MS] = millis
+        }
+    }
+
+    /** Last time opening the app ran an update check (the TV catch-up); throttles it. */
+    val lastForegroundUpdateCheckMs: Flow<Long> =
+        context.playerPreferencesDataStore.data
+            .map { preferences -> preferences[Keys.UPDATE_CHECK_LAST_FOREGROUND_MS] ?: 0L }
+
+    suspend fun setLastForegroundUpdateCheckMs(millis: Long) {
+        context.playerPreferencesDataStore.edit { preferences ->
+            preferences[Keys.UPDATE_CHECK_LAST_FOREGROUND_MS] = millis
+        }
+    }
+
     private fun Preferences.inboxEntries(): List<InboxNotification> {
         val raw = this[Keys.NOTIFICATION_INBOX].orEmpty()
         if (raw.isBlank()) return emptyList()
@@ -2716,37 +2725,6 @@ class PlayerPreferences(
         context.playerPreferencesDataStore.edit { preferences ->
             preferences[Keys.SUBS_LAST_REFRESH_TIME] = timeMillis
             preferences[Keys.SUBS_LAST_REFRESHED_COUNT] = count
-        }
-    }
-
-    // ── Donation / support prompt ───────────────────────────────────────────
-    val donationFirstLaunchTime: Flow<Long> =
-        context.playerPreferencesDataStore.data
-            .map { preferences -> preferences[Keys.DONATION_FIRST_LAUNCH_TIME] ?: 0L }
-
-    val donationPromptLastShownTime: Flow<Long> =
-        context.playerPreferencesDataStore.data
-            .map { preferences -> preferences[Keys.DONATION_PROMPT_LAST_SHOWN] ?: 0L }
-
-    val donationPromptDisabled: Flow<Boolean> =
-        context.playerPreferencesDataStore.data
-            .map { preferences -> preferences[Keys.DONATION_PROMPT_DISABLED] ?: false }
-
-    suspend fun setDonationFirstLaunchTime(timeMillis: Long) {
-        context.playerPreferencesDataStore.edit { preferences ->
-            preferences[Keys.DONATION_FIRST_LAUNCH_TIME] = timeMillis
-        }
-    }
-
-    suspend fun setDonationPromptShown(timeMillis: Long) {
-        context.playerPreferencesDataStore.edit { preferences ->
-            preferences[Keys.DONATION_PROMPT_LAST_SHOWN] = timeMillis
-        }
-    }
-
-    suspend fun setDonationPromptDisabled(disabled: Boolean) {
-        context.playerPreferencesDataStore.edit { preferences ->
-            preferences[Keys.DONATION_PROMPT_DISABLED] = disabled
         }
     }
 

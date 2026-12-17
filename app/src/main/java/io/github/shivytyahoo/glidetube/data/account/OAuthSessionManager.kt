@@ -1,6 +1,8 @@
 package io.github.shivytyahoo.glidetube.data.account
 
 import io.github.shivytyahoo.glidetube.innertube.YouTube
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -15,6 +17,9 @@ class OAuthSessionManager
     constructor(
         private val store: AccountCookieStore,
     ) {
+        // Concurrent 401s all reach refreshNow together; one refresh serves them all.
+        private val refreshMutex = Mutex()
+
         /** Loads any stored OAuth session into the InnerTube layer, refreshing first if it aged out. */
         suspend fun restore() {
             val tokens = store.restoreOAuth() ?: return
@@ -38,10 +43,22 @@ class OAuthSessionManager
 
         /** The [YouTube.onOAuthTokenExpired] hook: swap the aged access token for a fresh one. */
         suspend fun refreshNow(): String? {
-            val refreshToken = YouTube.oauthRefreshToken ?: store.restoreOAuth()?.refreshToken ?: return null
-            val fresh = TvOAuth.refreshAccessToken(refreshToken).getOrNull() ?: return null
-            onSignedIn(fresh)
-            return fresh.accessToken
+            val staleAccessToken = YouTube.oauthAccessToken
+            return refreshMutex.withLock {
+                // Double-check: a caller that queued behind a completed refresh gets
+                // the fresh token instead of spending another refresh round trip
+                // (and racing the stored refresh token rotation).
+                val current = YouTube.oauthAccessToken
+                if (current != null && current != staleAccessToken &&
+                    YouTube.oauthExpiresAtMs > System.currentTimeMillis() + REFRESH_SKEW_MS
+                ) {
+                    return@withLock current
+                }
+                val refreshToken = YouTube.oauthRefreshToken ?: store.restoreOAuth()?.refreshToken ?: return@withLock null
+                val fresh = TvOAuth.refreshAccessToken(refreshToken).getOrNull() ?: return@withLock null
+                onSignedIn(fresh)
+                fresh.accessToken
+            }
         }
 
         fun signOut() {

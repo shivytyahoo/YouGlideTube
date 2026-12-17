@@ -48,6 +48,15 @@ class PlaylistListOrderTest {
     }
 
     @Test
+    fun `custom positions stamp only the arranged playlists`() {
+        val stamped = playlists.withCustomPositions(listOf("c", "a"))
+        assertThat(stamped.first { it.id == "c" }.position).isEqualTo(1)
+        assertThat(stamped.first { it.id == "a" }.position).isEqualTo(2)
+        assertThat(stamped.first { it.id == "b" }.position).isEqualTo(0)
+        assertThat(playlists.withCustomPositions(emptyList())).isEqualTo(playlists)
+    }
+
+    @Test
     fun `an unknown stored value falls back to newest`() {
         assertThat(PlaylistListOrder.fromStorageValue("bogus")).isEqualTo(PlaylistListOrder.NEWEST)
         assertThat(PlaylistListOrder.fromStorageValue("custom")).isEqualTo(PlaylistListOrder.CUSTOM)

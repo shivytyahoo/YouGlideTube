@@ -40,7 +40,6 @@
     <string name="liked_videos">Omiljeni videi</string>
     <string name="share_song">Podijeli pjesmu</string>
     <string name="empty_liked">Nema omiljenih videa</string>
-    <string name="empty_liked_body">Videi koje voliš pojavit će se ovdje</string>
     <string name="song">Pjesma</string>
     <string name="video">Video</string>
     <string name="share">Podijeli</string>
@@ -459,9 +458,6 @@
     <string name="history_tab_shorts">Shorts</string>
     <string name="history_tab_local_videos">Lokalni videi</string>
     <string name="history_tab_local_music">Lokalna muzika</string>
-    <string name="empty_liked_videos">Nema omiljenih videa</string>
-    <string name="empty_liked_music">Nema omiljene muzike</string>
-    <string name="empty_liked_music_body">Pjesme koje volite će se ovdje pojaviti</string>
     <string name="download_all">Preuzmi sve</string>
     <string name="subscriptions_sort_default">zadano</string>
 </resources>

@@ -14,6 +14,7 @@ internal object NotificationsIndex {
         section: Int,
         summary: Int? = null,
         availability: SettingAvailability = SettingAvailability.Always,
+        revealVia: String? = null,
     ) = SettingEntry(
         key = "notifications.$key",
         title = title,
@@ -22,6 +23,7 @@ internal object NotificationsIndex {
         keywords = R.string.settings_keywords_notifications,
         availability = availability,
         destination = page,
+        revealVia = revealVia,
     )
 
     private val schedule = R.string.notif_check_interval_section_header
@@ -29,6 +31,16 @@ internal object NotificationsIndex {
 
     val enabled = entry("enabled", R.string.notif_master_toggle, schedule, R.string.notif_master_toggle_subtitle)
     val interval = entry("interval", R.string.notif_check_interval, schedule)
+
+    // Only shown while background work is restricted; otherwise land on the master switch.
+    val restricted =
+        entry(
+            "restricted",
+            R.string.notif_background_restricted_title,
+            schedule,
+            R.string.notif_background_restricted_subtitle,
+            revealVia = enabled.key,
+        )
     val newVideos = entry("new_videos", R.string.notif_type_new_videos, types, R.string.notif_type_new_videos_subtitle)
     val commentInteractions =
         entry(
@@ -52,5 +64,5 @@ internal object NotificationsIndex {
     val system =
         entry("system", R.string.notif_system_settings, R.string.settings_section_more, R.string.notif_system_settings_subtitle)
 
-    val all = listOf(enabled, interval, newVideos, commentInteractions, shorts, downloads, reminders, updates, general, system)
+    val all = listOf(enabled, restricted, interval, newVideos, commentInteractions, shorts, downloads, reminders, updates, general, system)
 }

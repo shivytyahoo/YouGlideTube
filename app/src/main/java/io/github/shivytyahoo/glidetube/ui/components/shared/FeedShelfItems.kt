@@ -191,7 +191,7 @@ internal fun ShelfHeader(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .then(if (hasMore) Modifier.clickable(onClick = onClick) else Modifier)
+                .then(if (hasMore) Modifier.clickable(onClick = onClick).dpadFocusHighlight() else Modifier)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -223,7 +223,7 @@ internal fun ShelfExpander(
         modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
-        IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = onClick, shapes = IconButtonDefaults.shapes(), modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
                 contentDescription = null,

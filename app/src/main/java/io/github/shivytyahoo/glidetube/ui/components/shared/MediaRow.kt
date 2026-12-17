@@ -64,6 +64,8 @@ fun MediaRow(
             modifier
                 .fillMaxWidth()
                 .background(background)
+                .dpadFocusHighlight(MaterialTheme.shapes.medium)
+                .onMenuKey { onLongClick?.invoke() }
                 .then(
                     if (onClick != null || onLongClick != null) {
                         Modifier.combinedClickable(

@@ -245,7 +245,7 @@ class ChannelViewModel
                 return
             }
             // Signed out, subscriptions are account-only: the button starts unsubscribed.
-            _uiState.update { it.copy(isSubscribed = false, isNotificationsEnabled = false) }
+            _uiState.update { it.copy(isSubscribed = false) }
         }
 
         fun toggleSubscription() {
@@ -291,11 +291,6 @@ class ChannelViewModel
                 )
                 return
             }
-        }
-
-        fun setNotificationState(enabled: Boolean) {
-            // Per-channel notification preference lived in the local store; subscriptions are
-            // account-only now and carry no local notification level.
         }
 
         fun selectTab(kind: ChannelTabKind) {
@@ -367,12 +362,22 @@ class ChannelViewModel
 
         // ── Channel search ────────────────────────────────────────────────────────
 
+        private var searchJob: kotlinx.coroutines.Job? = null
+        private var searchMoreJob: kotlinx.coroutines.Job? = null
+
         fun setSearchActive(active: Boolean) {
+            if (!active) {
+                searchJob?.cancel()
+                searchMoreJob?.cancel()
+            }
             _uiState.update {
                 it.copy(
                     searchActive = active,
                     searchQuery = if (!active) "" else it.searchQuery,
                     searchResults = if (!active) emptyList() else it.searchResults,
+                    searchContinuation = if (!active) null else it.searchContinuation,
+                    isSearching = if (!active) false else it.isSearching,
+                    isLoadingMoreSearch = if (!active) false else it.isLoadingMoreSearch,
                     searchErrorLog = null,
                 )
             }
@@ -391,62 +396,117 @@ class ChannelViewModel
             }
 
             if (trimmed.isBlank()) {
-                _uiState.update { it.copy(searchResults = emptyList(), isSearching = false) }
+                searchJob?.cancel()
+                searchMoreJob?.cancel()
+                _uiState.update {
+                    it.copy(
+                        searchResults = emptyList(),
+                        searchContinuation = null,
+                        isSearching = false,
+                        isLoadingMoreSearch = false,
+                    )
+                }
                 return
             }
 
-            viewModelScope.launch(PerformanceDispatcher.networkIO) {
-                _uiState.update { it.copy(isSearching = true) }
-                try {
-                    val result =
-                        YouTube.channelSearch(
-                            channelId = channelId,
-                            channelName = header.title,
-                            channelThumbnailUrl = header.avatarUrl,
-                            query = trimmed,
+            // A slower earlier query must never overwrite a newer one.
+            searchJob?.cancel()
+            searchMoreJob?.cancel()
+            searchJob =
+                viewModelScope.launch(PerformanceDispatcher.networkIO) {
+                    _uiState.update { it.copy(isSearching = true) }
+                    try {
+                        val result =
+                            YouTube.channelSearch(
+                                channelId = channelId,
+                                channelName = header.title,
+                                channelThumbnailUrl = header.avatarUrl,
+                                query = trimmed,
+                            )
+                        result.fold(
+                            onSuccess = { page ->
+                                _uiState.update {
+                                    it.copy(
+                                        searchResults = page.videos.distinctByNonBlankKey(Video::id),
+                                        searchContinuation = page.continuation,
+                                        isSearching = false,
+                                        searchErrorLog = null,
+                                    )
+                                }
+                            },
+                            onFailure = { e ->
+                                Log.e(TAG, "Channel search failed", e)
+                                _uiState.update {
+                                    it.copy(
+                                        isSearching = false,
+                                        searchErrorLog =
+                                            buildChannelRequestErrorLog(
+                                                operation = "channel_search",
+                                                channelId = channelId,
+                                                query = trimmed,
+                                                error = e,
+                                            ),
+                                    )
+                                }
+                            },
                         )
-                    result.fold(
-                        onSuccess = { page ->
-                            _uiState.update {
-                                it.copy(
-                                    searchResults = page.videos.distinctByNonBlankKey(Video::id),
-                                    searchContinuation = page.continuation,
-                                    isSearching = false,
-                                    searchErrorLog = null,
-                                )
-                            }
-                        },
-                        onFailure = { e ->
-                            Log.e(TAG, "Channel search failed", e)
-                            _uiState.update {
-                                it.copy(
-                                    isSearching = false,
-                                    searchErrorLog =
-                                        buildChannelRequestErrorLog(
-                                            operation = "channel_search",
-                                            channelId = channelId,
-                                            query = trimmed,
-                                            error = e,
-                                        ),
-                                )
-                            }
-                        },
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Channel search error", e)
-                    _uiState.update {
-                        it.copy(
-                            isSearching = false,
-                            searchErrorLog =
-                                buildChannelRequestErrorLog(
-                                    operation = "channel_search",
-                                    channelId = channelId,
-                                    query = trimmed,
-                                    error = e,
-                                ),
-                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Channel search error", e)
+                        _uiState.update {
+                            it.copy(
+                                isSearching = false,
+                                searchErrorLog =
+                                    buildChannelRequestErrorLog(
+                                        operation = "channel_search",
+                                        channelId = channelId,
+                                        query = trimmed,
+                                        error = e,
+                                    ),
+                            )
+                        }
                     }
                 }
+
+            /** The next page of channel search results, appended distinct by video id. */
+            fun loadMoreSearch() {
+                val state = _uiState.value
+                val channelId = state.channelId ?: return
+                val header = state.header ?: return
+                val continuation = state.searchContinuation ?: return
+                if (state.isLoadingMoreSearch || state.isSearching) return
+                val query = state.searchQuery
+                _uiState.update { it.copy(isLoadingMoreSearch = true) }
+                searchMoreJob =
+                    viewModelScope.launch(PerformanceDispatcher.networkIO) {
+                        val result =
+                            YouTube.channelSearchContinuation(
+                                channelId = channelId,
+                                channelName = header.title,
+                                channelThumbnailUrl = header.avatarUrl,
+                                continuation = continuation,
+                            )
+                        result.fold(
+                            onSuccess = { page ->
+                                _uiState.update { current ->
+                                    if (current.channelId != channelId || current.searchQuery != query) {
+                                        current
+                                    } else {
+                                        current.copy(
+                                            searchResults =
+                                                (current.searchResults + page.videos)
+                                                    .distinctByNonBlankKey(Video::id),
+                                            searchContinuation = page.continuation,
+                                            isLoadingMoreSearch = false,
+                                        )
+                                    }
+                                }
+                            },
+                            onFailure = { e ->
+                                Log.e(TAG, "Channel search continuation failed", e)
+                                _uiState.update { it.copy(isLoadingMoreSearch = false) }
+                            },
+                        )
+                    }
             }
         }
     }

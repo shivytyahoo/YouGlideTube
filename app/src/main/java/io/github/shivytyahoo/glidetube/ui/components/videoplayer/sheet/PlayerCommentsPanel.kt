@@ -65,6 +65,11 @@ fun PlayerCommentsPanel(
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit = { _, _ -> },
     onRequireSignIn: (() -> Unit)? = null,
+    /** D-pad surfaces type on their own letter keyboard, so reply and edit leave the list. */
+    onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onEditWithKeyboard: ((Comment) -> Unit)? = null,
+    /** False where the caller already offers a composer, so no dead duplicate field shows. */
+    showInlineComposer: Boolean = true,
     /** A notification tap's target: the list scrolls to it once loaded, and the row is highlighted. */
     highlightCommentId: String? = null,
 ) {
@@ -131,10 +136,12 @@ fun PlayerCommentsPanel(
             hasMore = hasMore,
             emptyMessageRes = if (timedOnly) R.string.no_timed_comments else R.string.no_comments_yet,
             tint = tint,
+            onReplyWithKeyboard = onReplyWithKeyboard,
+            onEditWithKeyboard = onEditWithKeyboard,
             highlightCommentId = highlightCommentId,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
-        if (canPostComment && onPostComment != null) {
+        if (showInlineComposer && canPostComment && onPostComment != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
             GlideMessageComposer(
                 placeholderRes = R.string.add_comment_placeholder,

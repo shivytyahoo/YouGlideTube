@@ -23,6 +23,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.notification.InboxNotification
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnail
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,6 +41,7 @@ internal fun NotificationRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .dpadFocusHighlight(MaterialTheme.shapes.medium)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

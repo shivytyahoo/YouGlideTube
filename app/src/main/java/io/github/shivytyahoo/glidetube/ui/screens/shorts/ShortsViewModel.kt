@@ -98,7 +98,7 @@ class ShortsViewModel
         /**
          * Whether this session pages like a TV: detected from the form factor,
          * and the TV Shorts screen may also set it explicitly through
-         * [setTvMode] with its D-pad flag. On TV the queue pages 4 reels
+         * On TV the queue pages 4 reels
          * ahead instead of 12, so the pager never holds a dozen resolved
          * streams on a 2 GB box.
          */
@@ -109,26 +109,6 @@ class ShortsViewModel
                 prefetchAheadItemCount = TvMemoryPolicy.shortsPrefetchAhead(tvMode),
                 triggerRemainingItems = TvMemoryPolicy.shortsPrefetchTrigger(tvMode),
             )
-
-        /**
-         * Lets the screen state the mode outright — the TV Shorts screen
-         * passes its D-pad paging flag. Rebuilding the queue drops any
-         * in-flight target, which the next viewport report re-arms.
-         */
-        fun setTvMode(enabled: Boolean) {
-            if (enabled == tvMode) return
-            tvMode = enabled
-            queue?.setRetentionBounds(TvMemoryPolicy.shortsQueueMax(tvMode), TvMemoryPolicy.shortsSeenMax(tvMode))
-            publishQueue()
-            prefetch =
-                FeedPrefetchQueue(
-                    prefetchAheadItemCount = TvMemoryPolicy.shortsPrefetchAhead(tvMode),
-                    triggerRemainingItems = TvMemoryPolicy.shortsPrefetchTrigger(tvMode),
-                )
-        }
-
-        /** Whether this session pages with the TV numbers (4 ahead, trigger 2). */
-        fun isTvMode(): Boolean = tvMode
 
         private val comments =
             CommentsPager(
@@ -141,6 +121,17 @@ class ShortsViewModel
 
         val commentsState: StateFlow<List<Comment>> = comments.comments
         val isLoadingComments: StateFlow<Boolean> = comments.isLoading
+        val commentsHasMore: StateFlow<Boolean> = comments.hasMore
+        val isLoadingMoreComments: StateFlow<Boolean> = comments.isLoadingMore
+
+        fun loadMoreComments() {
+            val videoId =
+                _uiState.value.shorts
+                    .getOrNull(_uiState.value.currentIndex)
+                    ?.id ?: return
+            comments.loadMore(videoId)
+        }
+
         val commentSortOptions: StateFlow<List<VideoCommentSort>> = comments.sortOptions
         val commentTotalText: StateFlow<String?> = comments.totalText
 

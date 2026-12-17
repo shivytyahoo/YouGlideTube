@@ -37,6 +37,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.DEFAULT_NAV_TAB_ORDER
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.icon
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadMoveButtons
 import io.github.shivytyahoo.glidetube.ui.components.shared.ReorderHandle
 import sh.calvin.reorderable.ReorderableColumn
 
@@ -118,6 +119,12 @@ internal fun NavTabOrderList(
                                 text = stringResource(tab.labelRes),
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
+                            )
+                            DpadMoveButtons(
+                                canMoveUp = index > 0,
+                                canMoveDown = index < tabs.lastIndex,
+                                onMoveUp = { move(index, index - 1) },
+                                onMoveDown = { move(index, index + 1) },
                             )
                             Box(
                                 modifier =

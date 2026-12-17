@@ -170,14 +170,6 @@ object GlobalPlayerState {
     }
 
     /**
-     * Set the mini player expansion state.
-     */
-    fun setMiniPlayerExpansionState(state: MiniPlayerExpansionState) {
-        _miniPlayerExpansionState.value = state
-        _isMiniPlayerVisible.value = state != MiniPlayerExpansionState.HIDDEN
-    }
-
-    /**
      * Collapse the mini player to corner position.
      */
     fun collapseMiniPlayer() {

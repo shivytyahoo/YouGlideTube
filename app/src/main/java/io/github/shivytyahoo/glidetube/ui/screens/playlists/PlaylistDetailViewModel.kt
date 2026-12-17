@@ -13,18 +13,19 @@ import io.github.shivytyahoo.glidetube.data.account.toPlaylistInfo
 import io.github.shivytyahoo.glidetube.data.engagement.LikedMediaUseCase
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.WatchLaterCleanup
+import io.github.shivytyahoo.glidetube.data.local.dao.DownloadCollectionSummary
+import io.github.shivytyahoo.glidetube.data.local.entity.DownloadCollectionKind
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.music.YouTubeMusicService
+import io.github.shivytyahoo.glidetube.data.playlist.playlistMove
 import io.github.shivytyahoo.glidetube.data.repository.RemotePlaylistPage
-import io.github.shivytyahoo.glidetube.data.local.dao.DownloadCollectionSummary
-import io.github.shivytyahoo.glidetube.data.local.entity.DownloadCollectionKind
 import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
+import io.github.shivytyahoo.glidetube.data.repository.walkPlaylistPages
 import io.github.shivytyahoo.glidetube.data.video.BackgroundDownloadQueuer
 import io.github.shivytyahoo.glidetube.data.video.DownloadBatch
 import io.github.shivytyahoo.glidetube.data.video.downloader.collection.CollectionSpec
 import io.github.shivytyahoo.glidetube.data.video.downloader.collection.DownloadedCollections
-import io.github.shivytyahoo.glidetube.data.repository.walkPlaylistPages
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistSortOrder
 import io.github.shivytyahoo.glidetube.ui.components.library.sortedForPlaylist
@@ -189,7 +190,12 @@ class PlaylistDetailViewModel
                 accountPlaylists.markSaved(playlistId)
                 _uiState.update { it.copy(isLocalPlaylist = true, isSaved = true) }
                 accountPlaylists.refresh()
-                val saved = if (_uiState.value.isFromMusic) R.string.toast_saved_playlist_to_music_library else R.string.ui_playlist_saved_to_library
+                val saved =
+                    if (_uiState.value.isFromMusic) {
+                        R.string.toast_saved_playlist_to_music_library
+                    } else {
+                        R.string.ui_playlist_saved_to_library
+                    }
                 _messages.send(PlaylistUiMessage(stringRes = saved))
             }
         }
@@ -206,7 +212,16 @@ class PlaylistDetailViewModel
                     _messages.send(PlaylistUiMessage(stringRes = R.string.ui_playlist_still_in_library))
                     return@launch
                 }
-                val result = if (YouTube.isSignedIn()) YouTube.likePlaylist(playlistId, false, params = _uiState.value.removeLikeParams) else null
+                val result =
+                    if (YouTube.isSignedIn()) {
+                        YouTube.likePlaylist(
+                            playlistId,
+                            false,
+                            params = _uiState.value.removeLikeParams,
+                        )
+                    } else {
+                        null
+                    }
                 // A failed unlike leaves the playlist saved: the old code toasted
                 // "removed" either way, and the merge kept the row regardless.
                 if (result?.isFailure != false) {
@@ -331,7 +346,27 @@ class PlaylistDetailViewModel
         }
 
         fun reorderVideos(orderedVideoIds: List<String>) {
-            // Account playlists keep the account's order; there is no reorder API here.
+            val current = _uiState.value.videos
+            val move = playlistMove(current.map { it.id }, orderedVideoIds) ?: return
+            val moved = current.firstOrNull { it.id == move.first } ?: return
+            val setVideoId = moved.playlistSetVideoId ?: return
+            val successorSetVideoId =
+                move.second?.let { successorId ->
+                    current.firstOrNull { it.id == successorId }?.playlistSetVideoId ?: return
+                }
+            val reordered = orderedVideoIds.mapNotNull { id -> current.firstOrNull { it.id == id } }
+            if (reordered.size != current.size) return
+            _uiState.update { it.copy(videos = reordered) }
+            viewModelScope.launch {
+                val result = YouTube.movePlaylistVideo(playlistId, setVideoId, successorSetVideoId)
+                if (result.isFailure) {
+                    // The server refused: put the list back rather than show an order it does not hold.
+                    _uiState.update { it.copy(videos = current) }
+                    _messages.send(PlaylistUiMessage(stringRes = R.string.playlist_reorder_failed))
+                } else {
+                    playlistRepository.invalidateComplete(playlistId)
+                }
+            }
         }
 
         fun updatePlaylist(
@@ -365,7 +400,11 @@ class PlaylistDetailViewModel
 
         fun mergeIntoPlaylist(targetPlaylistId: String) {
             viewModelScope.launch {
-                val targetName = userCreatedPlaylists.value.firstOrNull { it.id == targetPlaylistId }?.name.orEmpty()
+                val targetName =
+                    userCreatedPlaylists.value
+                        .firstOrNull { it.id == targetPlaylistId }
+                        ?.name
+                        .orEmpty()
                 _messages.send(mergeVideosIntoPlaylist(playlistRepository, _uiState.value.videos, targetPlaylistId, targetName))
             }
         }
@@ -437,7 +476,14 @@ class PlaylistDetailViewModel
             if (isWatchLater) sweepWatched(videos)
             // The page's own rows are the truth for this list: the aggregation
             // can carry a stale 0 for it, which is what the card showed.
-            accountPlaylists.updateEntry(playlistId, _uiState.value.videos.size, _uiState.value.videos.firstOrNull()?.thumbnailUrl.orEmpty())
+            accountPlaylists.updateEntry(
+                playlistId,
+                _uiState.value.videos.size,
+                _uiState.value.videos
+                    .firstOrNull()
+                    ?.thumbnailUrl
+                    .orEmpty(),
+            )
         }
 
         private suspend fun sweepWatched(videos: List<Video>) {

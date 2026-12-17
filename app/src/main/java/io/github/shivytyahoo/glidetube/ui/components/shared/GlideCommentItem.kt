@@ -114,6 +114,8 @@ fun GlideCommentItem(
      * opens its own letter keyboard. Null keeps the inline composer.
      */
     onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    /** The edit counterpart of [onReplyWithKeyboard]: the caller opens its letter keyboard. */
+    onEditWithKeyboard: ((Comment) -> Unit)? = null,
     /**
      * Without vote endpoints the row is read-only by design; with this set, tapping the
      * vote still answers — the caller explains why there is nothing to do, instead of
@@ -131,6 +133,7 @@ fun GlideCommentItem(
     var commentTextLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
     var showFullSizeImage by remember { mutableStateOf(false) }
 
+    val isDpad = LocalDpadNavigation.current
     val uriHandler = LocalUriHandler.current
     val navigator = LocalMediaNavigator.current
 
@@ -170,9 +173,13 @@ fun GlideCommentItem(
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .dpadFocusHighlight(CircleShape)
                         .clickable {
-                            onAvatarClick(comment.authorThumbnail)
-                            showFullSizeImage = true
+                            // The callback takes the author's channel reference, never
+                            // the thumbnail URL. On TV that opens the channel; on the
+                            // phone the avatar still opens full-size.
+                            onAvatarClick(commentAuthorChannelRef(comment))
+                            if (!isDpad) showFullSizeImage = true
                         },
             )
 
@@ -261,7 +268,10 @@ fun GlideCommentItem(
                         modifier =
                             Modifier
                                 .padding(top = 4.dp)
-                                .clickable { isExpanded = true },
+                                .clip(CircleShape)
+                                .dpadFocusHighlight(CircleShape)
+                                .clickable { isExpanded = true }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
 
@@ -286,7 +296,13 @@ fun GlideCommentItem(
                     onVoteUnavailable = onVoteUnavailable,
                     onEditClick =
                         if (comment.isOwn && comment.editParams != null) {
-                            { showEditComposer = true }
+                            {
+                                if (onEditWithKeyboard != null) {
+                                    onEditWithKeyboard(comment)
+                                } else {
+                                    showEditComposer = true
+                                }
+                            }
                         } else {
                             null
                         },
@@ -362,6 +378,7 @@ fun GlideCommentItem(
                 onEditComment = onEditComment,
                 onDeleteComment = onDeleteComment,
                 onReplyWithKeyboard = onReplyWithKeyboard,
+                onEditWithKeyboard = onEditWithKeyboard,
                 onVoteUnavailable = onVoteUnavailable,
                 onLoadMore = {
                     isLoadingReplies = true
@@ -395,6 +412,7 @@ private fun ReplyThread(
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit,
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit,
     onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onEditWithKeyboard: ((Comment) -> Unit)? = null,
     onVoteUnavailable: (() -> Unit)? = null,
     onLoadMore: () -> Unit,
 ) {
@@ -425,6 +443,7 @@ private fun ReplyThread(
                         onEditComment = onEditComment,
                         onDeleteComment = onDeleteComment,
                         onReplyWithKeyboard = onReplyWithKeyboard,
+                        onEditWithKeyboard = onEditWithKeyboard,
                         onVoteUnavailable = onVoteUnavailable,
                         tint = tint,
                     )
@@ -443,6 +462,7 @@ private fun ReplyThread(
                             onEditComment = onEditComment,
                             onDeleteComment = onDeleteComment,
                             onReplyWithKeyboard = onReplyWithKeyboard,
+                            onEditWithKeyboard = onEditWithKeyboard,
                             onVoteUnavailable = onVoteUnavailable,
                             onLoadMore = onLoadMore,
                         )
@@ -467,6 +487,7 @@ private fun ReplyThread(
                         Modifier
                             .padding(start = ThreadLineGap)
                             .clip(RoundedCornerShape(4.dp))
+                            .dpadFocusHighlight(RoundedCornerShape(4.dp))
                             .clickable(onClick = onLoadMore)
                             .padding(vertical = 8.dp),
                 )
@@ -610,7 +631,7 @@ private fun CommentAuthorName(
 ) {
     val name = formatAuthorName(comment.author)
     val clickable =
-        modifier.clickable(
+        modifier.dpadFocusHighlight(CircleShape).clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = ripple(),
             onClick = { onAuthorClick(commentAuthorChannelRef(comment)) },
@@ -697,6 +718,7 @@ internal fun CommentEngagementRow(
                 modifier =
                     Modifier
                         .clip(CircleShape)
+                        .dpadFocusHighlight(CircleShape)
                         .clickable(onClick = onToggleLike)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
             ) {
@@ -707,6 +729,7 @@ internal fun CommentEngagementRow(
                 modifier =
                     Modifier
                         .clip(CircleShape)
+                        .dpadFocusHighlight(CircleShape)
                         .clickable(onClick = onToggleDislike)
                         .padding(4.dp),
             ) {
@@ -728,6 +751,7 @@ internal fun CommentEngagementRow(
                 modifier =
                     Modifier
                         .clip(CircleShape)
+                        .dpadFocusHighlight(CircleShape)
                         .clickable(onClick = onVoteUnavailable)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
             ) {
@@ -746,6 +770,7 @@ internal fun CommentEngagementRow(
                 modifier =
                     Modifier
                         .clip(CircleShape)
+                        .dpadFocusHighlight(CircleShape)
                         .clickable(onClick = onReplyClick)
                         .padding(horizontal = 4.dp, vertical = 2.dp),
             )
@@ -774,7 +799,10 @@ private fun CommentOptionsMenu(
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(28.dp)) {
+        IconButton(
+            onClick = { open = true },
+            modifier = Modifier.size(28.dp).dpadFocusHighlight(CircleShape),
+        ) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
                 contentDescription = stringResource(R.string.comment_options),
@@ -786,6 +814,7 @@ private fun CommentOptionsMenu(
             if (onEditClick != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.comment_edit)) },
+                    modifier = Modifier.dpadFocusHighlight(),
                     onClick = {
                         open = false
                         onEditClick()
@@ -795,6 +824,7 @@ private fun CommentOptionsMenu(
             if (onDeleteClick != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.delete)) },
+                    modifier = Modifier.dpadFocusHighlight(),
                     onClick = {
                         open = false
                         onDeleteClick()

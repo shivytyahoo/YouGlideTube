@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.SponsorBlockAction
 import io.github.shivytyahoo.glidetube.data.model.SponsorBlockSegment
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrim
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimPanel
@@ -41,6 +45,8 @@ fun SponsorBlockSkipButton(
     playbackEnded: Boolean,
     onSkipClick: (endPositionMs: Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** On TV the button takes D-pad focus when a segment starts, or the remote cannot reach it. */
+    autoFocusOnDpad: Boolean = false,
 ) {
     var skippedUuids by remember(sponsorSegments) { mutableStateOf(emptySet<String>()) }
 
@@ -64,6 +70,14 @@ fun SponsorBlockSkipButton(
     var displaySegment by remember { mutableStateOf<SponsorBlockSegment?>(null) }
     LaunchedEffect(activeSegment) {
         if (activeSegment != null) displaySegment = activeSegment
+    }
+
+    val skipFocusRequester = remember { FocusRequester() }
+    val dpad = LocalDpadNavigation.current
+    LaunchedEffect(activeSegment?.uuid, autoFocusOnDpad) {
+        if (autoFocusOnDpad && dpad && activeSegment != null) {
+            runCatching { skipFocusRequester.requestFocus() }
+        }
     }
 
     var isDimmed by remember { mutableStateOf(false) }
@@ -111,7 +125,11 @@ fun SponsorBlockSkipButton(
             contentColor = PlayerScrimContent,
             shape = CircleShape,
             tonalElevation = 0.dp,
-            modifier = Modifier.graphicsLayer { alpha = buttonAlpha.value },
+            modifier =
+                Modifier
+                    .graphicsLayer { alpha = buttonAlpha.value }
+                    .focusRequester(skipFocusRequester)
+                    .dpadFocusHighlight(CircleShape),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),

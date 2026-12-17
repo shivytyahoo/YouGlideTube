@@ -11,7 +11,6 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelfStyle
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.videoOrNull
-import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchHeader
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchResultsPage
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchSection
 import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
@@ -31,7 +30,6 @@ class SearchPagingSource(
     private val filter: SearchFilter = SearchFilter.DEFAULT,
     private val shortsEnabled: Boolean = true,
     private val aiFilterEnabled: Boolean = false,
-    private val onHeader: (SearchHeader) -> Unit = {},
     private val loadPage: SearchPageLoader = DefaultSearchPageLoader,
     private val watchedVideos: WatchedVideoLookup = WatchedVideoLookup { emptySet() },
     private val exclusions: suspend () -> FeedExclusions = { FeedExclusions.NONE },
@@ -52,7 +50,6 @@ class SearchPagingSource(
             var requests = 0
             do {
                 val page = loadPage(query, filter.toSearchParams(), continuation)
-                if (params.key == null && requests == 0) onHeader(page.header)
                 requests++
                 val items = page.toResultItems(shortsEnabled).withoutHidden(hidden).withoutAiDisclosed(aiFilterEnabled)
                 results +=

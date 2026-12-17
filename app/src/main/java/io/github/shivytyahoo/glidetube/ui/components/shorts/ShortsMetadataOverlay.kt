@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,6 +27,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -49,6 +52,7 @@ import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.LocalMedi
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButtonSize
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimPanel
@@ -81,31 +85,57 @@ internal fun ShortsMetadataOverlay(
     onDescriptionClick: () -> Unit,
     onSoundClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** TV: this page is the active reel, so its metadata joins the D-pad route. */
+    dpadEnabled: Boolean = false,
+    metadataFocusRequester: FocusRequester? = null,
+    pagerFocusRequester: FocusRequester? = null,
+    onMetadataFocusChanged: (Boolean) -> Unit = {},
 ) {
-    Column(modifier = modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.clickable(onClick = onChannelClick),
-        ) {
-            ChannelAvatarImage(
-                url = short.channelThumbnailUrl,
-                contentDescription = short.channelName,
+    // Right from any metadata item returns to the pager; Down/Up walk the column.
+    val metadataItem =
+        if (dpadEnabled && pagerFocusRequester != null) {
+            Modifier.focusProperties { right = pagerFocusRequester }.dpadFocusHighlight()
+        } else {
+            Modifier
+        }
+    Column(
+        modifier =
+            modifier.onFocusChanged { onMetadataFocusChanged(it.hasFocus) },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier =
                     Modifier
-                        .size(AvatarSize)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-            )
-            Spacer(modifier = Modifier.width(ChannelRowSpacing))
-            Text(
-                text = short.channelName,
-                style = MaterialTheme.typography.titleMedium.copy(shadow = ShortsOverlayDefaults.TextShadow),
-                fontWeight = FontWeight.Bold,
-                color = PlayerScrimContent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
+                        .then(
+                            if (metadataFocusRequester != null) {
+                                Modifier.focusRequester(metadataFocusRequester)
+                            } else {
+                                Modifier
+                            },
+                        ).then(metadataItem)
+                        .clickable(onClick = onChannelClick),
+            ) {
+                ChannelAvatarImage(
+                    url = short.channelThumbnailUrl,
+                    contentDescription = short.channelName,
+                    modifier =
+                        Modifier
+                            .size(AvatarSize)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                )
+                Spacer(modifier = Modifier.width(ChannelRowSpacing))
+                Text(
+                    text = short.channelName,
+                    style = MaterialTheme.typography.titleMedium.copy(shadow = ShortsOverlayDefaults.TextShadow),
+                    fontWeight = FontWeight.Bold,
+                    color = PlayerScrimContent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
             Spacer(modifier = Modifier.width(ChannelRowSpacing))
             when (style.subscribeControl) {
                 ShortsSubscribeControl.IconToggle -> {
@@ -113,6 +143,7 @@ internal fun ShortsMetadataOverlay(
                         isSubscribed = isSubscribed,
                         channelName = short.channelName,
                         onToggle = onSubscribeToggle,
+                        modifier = metadataItem,
                     )
                 }
 
@@ -122,6 +153,7 @@ internal fun ShortsMetadataOverlay(
                         onSubscribeClick = onSubscribeToggle,
                         onUnsubscribeClick = onSubscribeToggle,
                         size = GlideSubscribeButtonSize.Compact,
+                        modifier = metadataItem,
                     )
                 }
             }
@@ -135,7 +167,7 @@ internal fun ShortsMetadataOverlay(
             color = PlayerScrimContent,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable(onClick = onDescriptionClick),
+            modifier = metadataItem.clickable(onClick = onDescriptionClick),
         )
 
         val metadata = videoMetadataLine(video, isUpcoming = false)
@@ -150,7 +182,7 @@ internal fun ShortsMetadataOverlay(
 
         short.linkedVideo?.let { linkedVideo ->
             Spacer(modifier = Modifier.height(LinkedVideoSpacing))
-            ShortsLinkedVideoChip(linkedVideo)
+            ShortsLinkedVideoChip(linkedVideo, modifier = metadataItem)
         }
 
         if (short.soundTitle.isNotBlank()) {
@@ -159,6 +191,7 @@ internal fun ShortsMetadataOverlay(
                 title = short.soundTitle,
                 animate = isPlaying,
                 onClick = onSoundClick,
+                modifier = metadataItem,
             )
         }
 
@@ -166,6 +199,7 @@ internal fun ShortsMetadataOverlay(
             Spacer(modifier = Modifier.height(SoundPillSpacing))
             AssistChip(
                 onClick = onDescriptionClick,
+                modifier = metadataItem,
                 label = {
                     Text(
                         text = stringResource(R.string.made_with_ai),
@@ -194,6 +228,7 @@ internal fun ShortsMetadataOverlay(
             Spacer(modifier = Modifier.height(SoundPillSpacing))
             AssistChip(
                 onClick = onDescriptionClick,
+                modifier = metadataItem,
                 label = {
                     Text(
                         text = stringResource(R.string.auto_dubbed),
@@ -226,6 +261,7 @@ private fun ShortsSubscribeIconToggle(
     isSubscribed: Boolean,
     channelName: String,
     onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -246,7 +282,7 @@ private fun ShortsSubscribeIconToggle(
         shape = MaterialTheme.shapes.small,
         color = Color.Transparent,
         contentColor = contentColor,
-        modifier = Modifier.size(SubscribeToggleTouchSize),
+        modifier = modifier.size(SubscribeToggleTouchSize),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Surface(
@@ -269,10 +305,14 @@ private fun ShortsSubscribeIconToggle(
 }
 
 @Composable
-private fun ShortsLinkedVideoChip(linkedVideo: ShortLinkedVideo) {
+private fun ShortsLinkedVideoChip(
+    linkedVideo: ShortLinkedVideo,
+    modifier: Modifier = Modifier,
+) {
     val navigator = LocalMediaNavigator.current
     AssistChip(
         onClick = { navigator.openLink(YouTubeLink.Video(linkedVideo.id, isMusic = false)) },
+        modifier = modifier,
         label = {
             Text(
                 text = linkedVideo.title ?: stringResource(R.string.shorts_linked_video),
@@ -302,17 +342,17 @@ private fun ShortsSoundPill(
     title: String,
     animate: Boolean,
     onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             if (onClick == null) {
-                Modifier
+                modifier
             } else {
-                Modifier
+                modifier
                     .clip(CircleShape)
                     .clickable(onClick = onClick)
-                    .focusable()
                     .semantics {
                         contentDescription = title
                         role = Role.Button

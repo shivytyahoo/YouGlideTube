@@ -15,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Comment
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -23,7 +22,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +37,9 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.CommentSortChips
 import io.github.shivytyahoo.glidetube.ui.components.shared.CommentSortFilter
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideCommentsList
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInUnavailableDialog
 
 /**
  * The TV Shorts comments panel: the shared comments list inside the TV side panel,
@@ -67,18 +67,23 @@ internal fun ShortsTvCommentsPanel(
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit,
     onAuthorClick: (String) -> Unit,
     onClose: () -> Unit,
+    isLoadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
+    hasMore: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var composing by remember { mutableStateOf(false) }
     var replyTarget by remember { mutableStateOf<Comment?>(null) }
+    var editTarget by remember { mutableStateOf<Comment?>(null) }
     var showSignIn by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val composerInteractionSource = remember { MutableInteractionSource() }
-    BackHandler(enabled = composing || replyTarget != null) {
+    BackHandler(enabled = composing || replyTarget != null || editTarget != null) {
         composing = false
         replyTarget = null
+        editTarget = null
     }
-    BackHandler(enabled = !composing && replyTarget == null) { onClose() }
+    BackHandler(enabled = !composing && replyTarget == null && editTarget == null) { onClose() }
     Column(modifier.fillMaxSize()) {
         when {
             composing -> {
@@ -86,6 +91,21 @@ internal fun ShortsTvCommentsPanel(
                     onPost = onPostComment,
                     onCancel = { composing = false },
                     onPosted = { composing = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            editTarget != null -> {
+                val target = editTarget
+                TvCommentComposer(
+                    onPost = { text, onResult ->
+                        target?.let { onEditComment(it, text, onResult) } ?: onResult(false)
+                    },
+                    onCancel = { editTarget = null },
+                    onPosted = { editTarget = null },
+                    submitLabel = stringResource(R.string.save),
+                    initialText = target?.editPrefill ?: target?.text.orEmpty(),
+                    titleText = stringResource(R.string.comment_edit_placeholder),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -99,6 +119,25 @@ internal fun ShortsTvCommentsPanel(
                     onCancel = { replyTarget = null },
                     onPosted = { replyTarget = null },
                     submitLabel = stringResource(R.string.reply),
+                    titleText = stringResource(R.string.reply),
+                    placeholderText = stringResource(R.string.add_reply_placeholder),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            editTarget != null -> {
+                val target = editTarget
+                TvCommentComposer(
+                    onPost = { text, onResult ->
+                        target?.let { onEditComment(it, text, onResult) } ?: onResult(false)
+                    },
+                    onCancel = { editTarget = null },
+                    onPosted = { editTarget = null },
+                    submitLabel = stringResource(R.string.save),
+                    titleText = stringResource(R.string.comment_edit),
+                    initialText = target?.editPrefill ?: target?.text.orEmpty(),
+                    placeholderText = stringResource(R.string.comment_edit_placeholder),
+                    failureText = stringResource(R.string.comment_update_failed),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -125,7 +164,7 @@ internal fun ShortsTvCommentsPanel(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onClose) {
+                    IconButton(onClick = onClose, modifier = Modifier.dpadFocusHighlight()) {
                         Icon(
                             Icons.Rounded.Close,
                             contentDescription = stringResource(R.string.close),
@@ -191,25 +230,17 @@ internal fun ShortsTvCommentsPanel(
                     onEditComment = onEditComment,
                     onDeleteComment = onDeleteComment,
                     onReplyWithKeyboard = { replyTarget = it },
+                    onEditWithKeyboard = { editTarget = it },
                     onVoteUnavailable = { showSignIn = true },
-                    isLoadingMore = false,
-                    onLoadMore = {},
-                    hasMore = false,
+                    isLoadingMore = isLoadingMore,
+                    onLoadMore = onLoadMore,
+                    hasMore = hasMore,
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 )
             }
         }
     }
     if (showSignIn) {
-        AlertDialog(
-            onDismissRequest = { showSignIn = false },
-            title = { Text(stringResource(R.string.tv_signin_unavailable_title)) },
-            text = { Text(stringResource(R.string.tv_signin_unavailable_text)) },
-            confirmButton = {
-                TextButton(onClick = { showSignIn = false }) {
-                    Text(stringResource(R.string.dismiss))
-                }
-            },
-        )
+        TvSignInUnavailableDialog(onDismiss = { showSignIn = false })
     }
 }

@@ -15,7 +15,6 @@ data class ChannelUiState(
     val error: String? = null,
     val videosError: String? = null,
     val isSubscribed: Boolean = false,
-    val isNotificationsEnabled: Boolean = false,
     /** A signed-out tap on Subscribe asks for the account first (there is no local subscribe). */
     val showSignInPrompt: Boolean = false,
     /** Null until the tab list lands: the channel decides which tab is first, not the app. */

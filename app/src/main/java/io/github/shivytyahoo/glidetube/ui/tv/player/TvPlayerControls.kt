@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -17,8 +18,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
@@ -33,19 +37,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.data.local.PlayerOverlayPreferences
+import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.data.local.SliderStyle
 import io.github.shivytyahoo.glidetube.data.model.SponsorBlockSegment
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSeekBar
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.ScrimEdge
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.playerEdgeScrim
@@ -87,6 +98,7 @@ internal class TvPlayerUtilityActions(
     val onLiveChat: () -> Unit,
     val onInfo: () -> Unit,
     val onSettings: () -> Unit,
+    val onMore: () -> Unit = {},
     val onDownload: () -> Unit,
     val onLike: () -> Unit,
     val onDislike: () -> Unit,
@@ -170,9 +182,21 @@ internal fun BoxScope.TvPlayerControls(
     upNext: @Composable () -> Unit,
     /** The Like button's count, as the phone's like pill shows it; null hides the count. */
     likeCountText: String? = null,
+    isAtLiveEdge: Boolean = true,
+    onGoLive: () -> Unit = {},
+    showFrameStep: Boolean = false,
+    onStepFrame: (Boolean) -> Unit = {},
 ) {
+    var showRemaining by remember { mutableStateOf(false) }
     val dimens = LocalTvDimens.current
     val motion = MaterialTheme.motionScheme
+    // The player-button toggles, fullscreen seek-bar width, slider style and frame-step
+    // setting mean the same on TV as on a phone, so the bar reads them directly.
+    val context = LocalContext.current
+    val preferences = remember(context) { PlayerPreferences(context) }
+    val overlayPreferences by preferences.overlayPreferences
+        .collectAsStateWithLifecycle(initialValue = PlayerOverlayPreferences())
+    val sliderStyle by preferences.sliderStyle.collectAsStateWithLifecycle(initialValue = SliderStyle.COMPACT)
     var focusedLabel by remember { mutableStateOf<String?>(null) }
     val upNextScrollState = rememberScrollState()
     // The rail's cap, from this bar's own chrome: a live stream has no seek row, so its rail
@@ -245,13 +269,27 @@ internal fun BoxScope.TvPlayerControls(
                 }
                 val durationSeconds by remember { derivedStateOf { (durationMs() / 1_000L).toInt() } }
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = overlayPreferences.fullscreenSeekbarHorizontalPaddingDp.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formatDuration(positionSeconds.coerceAtLeast(0)),
+                        text =
+                            if (showRemaining) {
+                                "-" + formatDuration((durationSeconds - positionSeconds).coerceAtLeast(0))
+                            } else {
+                                formatDuration(positionSeconds.coerceAtLeast(0))
+                            },
                         style = MaterialTheme.typography.labelLarge,
                         color = if (scrubTargetMs != null) MaterialTheme.colorScheme.primary else PlayerScrimContent,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .dpadFocusHighlight(CircleShape)
+                                .clickable { showRemaining = !showRemaining }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                     MediaSeekBar(
                         value = {
@@ -264,6 +302,7 @@ internal fun BoxScope.TvPlayerControls(
                         sponsorColors = sponsorColors,
                         duration = durationMs(),
                         bufferedValue = bufferedFraction,
+                        sliderStyle = sliderStyle,
                         modifier =
                             Modifier
                                 .weight(1f)
@@ -277,6 +316,27 @@ internal fun BoxScope.TvPlayerControls(
                         text = formatDuration(durationSeconds.coerceAtLeast(0)),
                         style = MaterialTheme.typography.labelLarge,
                         color = PlayerScrimContentSecondary,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .dpadFocusHighlight(CircleShape)
+                                .clickable { showRemaining = !showRemaining }
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (isLive && !seekOnly) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.status_live),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isAtLiveEdge) MaterialTheme.colorScheme.primary else PlayerScrimContent,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .dpadFocusHighlight(CircleShape)
+                                .clickable(enabled = !isAtLiveEdge, onClick = onGoLive)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                     )
                 }
             }
@@ -294,12 +354,23 @@ internal fun BoxScope.TvPlayerControls(
                             horizontalArrangement = Arrangement.spacedBy(TransportSpacing),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            TvIconButton(
-                                icon = Icons.Rounded.SkipPrevious,
-                                contentDescription = previousLabel,
-                                onClick = playActions.onPrevious,
-                                onFocusChanged = { focused -> reportFocus(previousLabel, focused) },
-                            )
+                            if (overlayPreferences.nextPrevButtonsEnabled) {
+                                TvIconButton(
+                                    icon = Icons.Rounded.SkipPrevious,
+                                    contentDescription = previousLabel,
+                                    onClick = playActions.onPrevious,
+                                    onFocusChanged = { focused -> reportFocus(previousLabel, focused) },
+                                )
+                            }
+                            if (showFrameStep) {
+                                val previousFrameLabel = stringResource(R.string.previous_frame)
+                                TvIconButton(
+                                    icon = Icons.Rounded.KeyboardArrowLeft,
+                                    contentDescription = previousFrameLabel,
+                                    onClick = { onStepFrame(false) },
+                                    onFocusChanged = { focused -> reportFocus(previousFrameLabel, focused) },
+                                )
+                            }
                             TvIconButton(
                                 icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = playPauseLabel,
@@ -317,12 +388,23 @@ internal fun BoxScope.TvPlayerControls(
                                 onFocusChanged = { focused -> reportFocus(playPauseLabel, focused) },
                                 loading = isBuffering,
                             )
-                            TvIconButton(
-                                icon = Icons.Rounded.SkipNext,
-                                contentDescription = nextLabel,
-                                onClick = playActions.onNext,
-                                onFocusChanged = { focused -> reportFocus(nextLabel, focused) },
-                            )
+                            if (showFrameStep) {
+                                val nextFrameLabel = stringResource(R.string.next_frame)
+                                TvIconButton(
+                                    icon = Icons.Rounded.KeyboardArrowRight,
+                                    contentDescription = nextFrameLabel,
+                                    onClick = { onStepFrame(true) },
+                                    onFocusChanged = { focused -> reportFocus(nextFrameLabel, focused) },
+                                )
+                            }
+                            if (overlayPreferences.nextPrevButtonsEnabled) {
+                                TvIconButton(
+                                    icon = Icons.Rounded.SkipNext,
+                                    contentDescription = nextLabel,
+                                    onClick = playActions.onNext,
+                                    onFocusChanged = { focused -> reportFocus(nextLabel, focused) },
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.weight(1f))
                         TvPlayerUtilities(
@@ -331,6 +413,9 @@ internal fun BoxScope.TvPlayerControls(
                             subtitlesOn = subtitlesOn,
                             actions = utilityActions,
                             likeCountText = likeCountText,
+                            captionsButton =
+                                !overlayPreferences.captionsButtonChosen || overlayPreferences.captionsEnabled,
+                            commentsButton = overlayPreferences.commentsEnabled,
                             onFocusChanged = reportFocus,
                         )
                     }

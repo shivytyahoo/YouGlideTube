@@ -19,6 +19,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnailDefaul
 import io.github.shivytyahoo.glidetube.ui.components.shared.ReorderHandle
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.LocalVideoCardPreferences
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.VideoQuickActionsBottomSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.skipDpadFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
 import io.github.shivytyahoo.glidetube.utils.formatYouTubeRelativeTime
 
@@ -59,7 +60,7 @@ internal fun PlaylistVideoRow(
         leading =
             when {
                 inSelectionMode -> {
-                    { Checkbox(checked = isSelected, onCheckedChange = { onClick() }) }
+                    { Checkbox(checked = isSelected, onCheckedChange = { onClick() }, modifier = Modifier.skipDpadFocus()) }
                 }
 
                 showDragHandle -> {

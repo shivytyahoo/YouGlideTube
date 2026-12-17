@@ -126,7 +126,6 @@ class SearchPageParserTest {
         val page = page(SearchFixture.ALL_SAM_SULEK)
 
         assertThat(page.continuation).isNotNull()
-        assertThat(page.header.chips.mapNotNull { it.continuation }).doesNotContain(page.continuation)
     }
 
     @Test
@@ -140,40 +139,6 @@ class SearchPageParserTest {
     @Test
     fun `reads the estimated result count`() {
         assertThat(page(SearchFixture.ALL_SAM_SULEK).estimatedResults).isEqualTo(589_705L)
-    }
-
-    @Test
-    fun `reads the chip cloud youtube puts above the results`() {
-        val chips = page(SearchFixture.HEADER_CHIPS_AND_FILTERS).header.chips
-
-        assertThat(chips.map { it.label })
-            .containsExactly("All", "Shorts", "Unwatched", "Watched", "Videos", "Recently uploaded", "Live")
-            .inOrder()
-        assertThat(chips.first().selected).isTrue()
-        assertThat(chips.first().continuation).isNull()
-        assertThat(chips.drop(1).all { it.continuation != null }).isTrue()
-    }
-
-    @Test
-    fun `reads the five filter groups and their params`() {
-        val groups = page(SearchFixture.HEADER_CHIPS_AND_FILTERS).header.filterGroups
-
-        assertThat(groups.map { it.title })
-            .containsExactly("Type", "Duration", "Upload date", "Features", "Prioritize")
-            .inOrder()
-        assertThat(groups.first { it.title == "Type" }.options.map { it.params })
-            .containsExactly("EgIQAQ%3D%3D", "EgIQCQ%3D%3D", "EgIQAg%3D%3D", "EgIQAw%3D%3D", "EgIQBA%3D%3D")
-            .inOrder()
-        assertThat(groups.first { it.title == "Prioritize" }.options.map { it.label })
-            .containsExactly("Relevance", "Popularity")
-            .inOrder()
-        assertThat(
-            groups
-                .first { it.title == "Prioritize" }
-                .options
-                .first()
-                .selected,
-        ).isTrue()
     }
 
     @Test

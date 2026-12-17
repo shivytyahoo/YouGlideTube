@@ -1,7 +1,6 @@
 package io.github.shivytyahoo.glidetube.player.stream
 
 import android.net.Uri
-import io.github.shivytyahoo.glidetube.player.config.DeviceCapabilities
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 object VideoCodecUtils {
@@ -267,32 +266,6 @@ object VideoCodecUtils {
         weakDevice: Boolean = false,
         familyOrder: List<String>? = null,
     ): Int = codecRankWithPreference(codecKeyFromStream(stream), preferred, weakDevice, familyOrder)
-
-    /**
-     * Codec families ordered by the tallest height this device decodes, tallest first — the
-     * order a TV's ladder anchor ranks by. Ties keep AV1 first: where every family decodes
-     * the same height, AV1 is the best use of the bandwidth. Families that decode nothing
-     * are left out; the caller falls back to the built-in order for them.
-     */
-    fun codecFamilyOrderByDecodableHeight(): List<String> {
-        val keys = listOf("av1", "vp9", "hevc", "h264", "vp8")
-        return keys
-            .map { key -> key to DeviceCapabilities.maxDecodableHeight(MIME_TYPE_BY_CODEC_KEY.getValue(key)) }
-            .filter { it.second > 0 }
-            .sortedByDescending { it.second }
-            .map { it.first }
-    }
-
-    /**
-     * The track selector's mime order on TV: codec families by the tallest height they
-     * decode, everything else in the default order behind them. Reordering, not filtering:
-     * a family that decodes nothing stays available.
-     */
-    fun tvOrderedVideoMimeTypes(): Array<String> {
-        val ordered = codecFamilyOrderByDecodableHeight().mapNotNull { MIME_TYPE_BY_CODEC_KEY[it] }
-        if (ordered.isEmpty()) return DEFAULT_VIDEO_MIME_TYPES
-        return (ordered + DEFAULT_VIDEO_MIME_TYPES.filterNot { it in ordered }).toTypedArray()
-    }
 
     /** The track selector's mime order: lightest codec first, matching [playbackCodecRank]. */
     private val DEFAULT_VIDEO_MIME_TYPES =

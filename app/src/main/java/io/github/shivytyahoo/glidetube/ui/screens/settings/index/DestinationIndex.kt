@@ -9,13 +9,10 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestinatio
 internal object DestinationIndex {
     private const val KEY_PREFIX = "dest."
 
-    /** Pages about phone hardware or features TV leaves out: widgets, the navigation bar, local media. */
-    private val notOnTv =
-        setOf(
-            SettingsDestination.WIDGETS,
-            SettingsDestination.NAVIGATION_BAR,
-            SettingsDestination.LOCAL_MEDIA,
-        )
+    // Every page exists on TV too: local media has its own TV screen, the navigation-bar
+    // page drives the TV rail's tabs, and widgets shows an honest unsupported notice
+    // (with a pin attempt where the launcher supports it) instead of being absent.
+    private val notOnTv = emptySet<SettingsDestination>()
 
     fun entry(destination: SettingsDestination): SettingEntry =
         SettingEntry(

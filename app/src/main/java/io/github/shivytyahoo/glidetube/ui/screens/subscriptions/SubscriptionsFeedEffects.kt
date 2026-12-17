@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.filter
 
 private const val QUICK_ACCESS_CHANNEL_LIMIT = 15
 private const val STALE_REFRESH_INTERVAL_MS = 3 * 60 * 1000L
+private const val LOAD_MORE_AHEAD_ITEMS = 12
 
 /** The channels in the user's sort order, and the first of them for the quick access row. */
 internal class SubscriptionChannels(
@@ -82,6 +83,15 @@ internal fun SubscriptionsFeedEffects(
         }.collectLatest { visibleKeys ->
             viewModel.updateVisibleVideoIds(visibleKeys.filterTo(HashSet()) { it in feedVideoIds })
         }
+    }
+
+    LaunchedEffect(feedGridState, videos, isManagingSubs) {
+        if (isManagingSubs || videos.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val info = feedGridState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - LOAD_MORE_AHEAD_ITEMS
+        }.collectLatest { nearEnd -> if (nearEnd) viewModel.loadMoreFeed() }
     }
 
     DisposableEffect(viewModel) {

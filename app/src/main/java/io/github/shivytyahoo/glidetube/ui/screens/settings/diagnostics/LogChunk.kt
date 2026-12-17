@@ -45,7 +45,7 @@ internal fun LogChunk(
                 }
             }
         }
-    Surface(shape = shape, color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = shape, color = colors.surfaceContainerHigh, modifier = Modifier.fillMaxWidth().dpadReadableBlock(shape)) {
         SelectionContainer {
             Text(
                 text = text,

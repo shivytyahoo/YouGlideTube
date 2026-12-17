@@ -3,20 +3,18 @@ package io.github.shivytyahoo.glidetube.ui.screens.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.github.shivytyahoo.glidetube.data.engagement.SessionLikeState
-import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
-import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds
+import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.toPlaylistInfo
-import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
-import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
-import io.github.shivytyahoo.glidetube.data.video.VideoDownloadManager
-import io.github.shivytyahoo.glidetube.data.music.DownloadManager as MusicDownloadManager
+import io.github.shivytyahoo.glidetube.data.engagement.SessionLikeState
 import io.github.shivytyahoo.glidetube.data.local.AccountHistoryCapture
+import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
+import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.model.toVideo
 import io.github.shivytyahoo.glidetube.data.playlist.sortedFor
-import io.github.shivytyahoo.glidetube.data.shorts.ShortsContentFilter
+import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
+import io.github.shivytyahoo.glidetube.data.video.VideoDownloadManager
 import io.github.shivytyahoo.glidetube.ui.components.library.LIBRARY_SHELF_ITEM_LIMIT
 import io.github.shivytyahoo.glidetube.ui.components.library.LibraryMediaItem
 import io.github.shivytyahoo.glidetube.ui.components.library.LibrarySection
@@ -37,6 +35,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import io.github.shivytyahoo.glidetube.data.music.DownloadManager as MusicDownloadManager
 
 internal data class LibraryCounts(
     val history: Int,
@@ -69,7 +68,6 @@ class LibraryViewModel
         sessionLikes: SessionLikeState,
         sessionHistory: SessionHistory,
         accountHistoryCapture: AccountHistoryCapture,
-        shortsContentFilter: ShortsContentFilter,
         playerPreferences: PlayerPreferences,
         videoDownloadManager: VideoDownloadManager,
         musicDownloadManager: MusicDownloadManager,
@@ -106,7 +104,9 @@ class LibraryViewModel
             }.shared()
 
         private val allLikes: StateFlow<List<io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo>?> =
-            if (io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) {
+            if (io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .isSignedIn()
+            ) {
                 mergedAccountLikes
             } else {
                 sessionLikes
@@ -126,9 +126,10 @@ class LibraryViewModel
                 playlists.filterNot { it.id == AccountPlaylistIds.LIKED_VIDEOS }.map { it.toPlaylistInfo() }.sortedFor(order)
             }.shared()
 
-        // The account list is one list; the music shelf split was a local-store artifact.
-        private val allMusicPlaylists: StateFlow<List<PlaylistInfo>?> =
-            MutableStateFlow(emptyList())
+        // The account list is one list, and the music playlists page reads that same
+        // list; the Library music shelf must too, or it stays empty while the page
+        // behind it is full.
+        private val allMusicPlaylists: StateFlow<List<PlaylistInfo>?> = allVideoPlaylists
 
         // Watch Later is the account's WL playlist, read through the remote playlist cache.
         private val allWatchLater = MutableStateFlow<List<io.github.shivytyahoo.glidetube.data.model.Video>?>(null)
@@ -188,13 +189,19 @@ class LibraryViewModel
         }
 
         private suspend fun loadAccountLikes() {
-            if (!io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) return
+            if (!io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .isSignedIn()
+            ) {
+                return
+            }
             // A failed walk leaves the last good list in place: blanking the
             // shelf on a transient failure looks exactly like videos vanishing.
             val likedVideos =
-                youTubePlaylistRepository.complete(io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds.LIKED_VIDEOS)?.videos ?: return
+                youTubePlaylistRepository.complete(io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds.LIKED_VIDEOS)?.videos
+                    ?: return
             val likedMusic =
-                youTubePlaylistRepository.complete(io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds.LIKED_MUSIC)?.videos ?: return
+                youTubePlaylistRepository.complete(io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds.LIKED_MUSIC)?.videos
+                    ?: return
             // LM is the account's liked list, not a content filter: a Short
             // or live stream liked in this app lands there too. Only genuine
             // songs stay music; the rest are liked videos.
@@ -218,21 +225,23 @@ class LibraryViewModel
                 }
             accountLikes.value =
                 videoInfos +
-                    musicVideos.map {
-                        io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo(
-                            videoId = it.id,
-                            title = it.title,
-                            thumbnail = it.thumbnailUrl.ifBlank { llById[it.id]?.thumbnailUrl.orEmpty() },
-                            channelName = it.channelName,
-                            channelId = it.channelId.takeIf(String::isNotBlank),
-                            durationSeconds = it.duration,
-                            isMusic = true,
-                        )
-                    }
+                musicVideos.map {
+                    io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo(
+                        videoId = it.id,
+                        title = it.title,
+                        thumbnail = it.thumbnailUrl.ifBlank { llById[it.id]?.thumbnailUrl.orEmpty() },
+                        channelName = it.channelName,
+                        channelId = it.channelId.takeIf(String::isNotBlank),
+                        durationSeconds = it.duration,
+                        isMusic = true,
+                    )
+                }
         }
 
         private suspend fun loadWatchLater() {
-            if (!io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) {
+            if (!io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .isSignedIn()
+            ) {
                 allWatchLater.value = emptyList()
                 return
             }
@@ -246,7 +255,9 @@ class LibraryViewModel
         private val serverHistory = MutableStateFlow<List<io.github.shivytyahoo.glidetube.data.model.Video>?>(null)
 
         init {
-            if (io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) {
+            if (io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .isSignedIn()
+            ) {
                 viewModelScope.launch { loadServerHistory() }
             }
         }
@@ -258,8 +269,15 @@ class LibraryViewModel
          * ever re-read it. A failed reload keeps the last good list, like the likes reload.
          */
         private suspend fun loadServerHistory() {
-            if (!io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) return
-            val page = io.github.shivytyahoo.glidetube.innertube.YouTube.serverHistory().getOrNull()
+            if (!io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .isSignedIn()
+            ) {
+                return
+            }
+            val page =
+                io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .serverHistory()
+                    .getOrNull()
             if (page == null) {
                 // First load with nothing yet: an empty list, so the shelf reads the server
                 // branch; a later failure keeps the last good list instead of blanking it.
@@ -275,7 +293,9 @@ class LibraryViewModel
                 serverHistory,
                 accountHistoryCapture.entriesFlow,
             ) { sessionEntries, server, captured ->
-                if (io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn() && server != null) {
+                if (io.github.shivytyahoo.glidetube.innertube.YouTube
+                        .isSignedIn() && server != null
+                ) {
                     // Same order as History itself (batch 98): the merge sorts by
                     // the best-known watch time — a local timestamp where one
                     // exists, the server-relative position otherwise — because
@@ -296,7 +316,8 @@ class LibraryViewModel
                         "libraryHistoryMerge serverFirst=${serverItems.firstOrNull()?.mediaId()} " +
                             "merged=${mergedIds.take(5).joinToString(",")} server=${serverItems.size} local=${sessionEntries.size}",
                     )
-                    mergedIds.mapNotNull { id -> sessionById[id] ?: serverById[id] }
+                    mergedIds
+                        .mapNotNull { id -> sessionById[id] ?: serverById[id] }
                         .take(LIBRARY_SHELF_ITEM_LIMIT)
                 } else {
                     // Signed out, the shelf is the session's plays plus the last
@@ -315,12 +336,24 @@ class LibraryViewModel
                 serverHistory,
                 accountHistoryCapture.entriesFlow,
             ) { sessionCount, allLocal, server, captured ->
-                if (io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn() && server != null) {
+                if (io.github.shivytyahoo.glidetube.innertube.YouTube
+                        .isSignedIn() && server != null
+                ) {
                     val localIds = allLocal.filter { !it.isShort && !it.isLocal }.map { it.videoId }.toSet()
-                    localIds.size + server.map { it.id }.toSet().minus(localIds).size
+                    localIds.size +
+                        server
+                            .map { it.id }
+                            .toSet()
+                            .minus(localIds)
+                            .size
                 } else {
                     val localIds = allLocal.filter { !it.isShort && !it.isLocal }.map { it.videoId }.toSet()
-                    sessionCount + captured.filter { !it.isShort }.map { it.videoId }.filterNot { it in localIds }.size
+                    sessionCount +
+                        captured
+                            .filter { !it.isShort }
+                            .map { it.videoId }
+                            .filterNot { it in localIds }
+                            .size
                 }
             }
 
@@ -370,10 +403,6 @@ class LibraryViewModel
                     }
                 }.shared()
 
-        internal val shortsEnabled =
-            shortsContentFilter.enabled
-                .stateIn(viewModelScope, sharing, true)
-
         internal val separatePlaylistKinds =
             playerPreferences.separatePlaylistKinds
                 .stateIn(viewModelScope, sharing, false)
@@ -405,21 +434,21 @@ class LibraryViewModel
             ) { historyCount, playlistCount, watchLater, liked, downloaded ->
                 if (downloaded == null) {
                     null
-                } else
-
-                if (playlistCount == null || watchLater == null || liked == null) {
-                    null
                 } else {
-                    LibraryCounts(
-                        history = historyCount,
-                        videoPlaylists = playlistCount.first,
-                        musicPlaylists = playlistCount.second,
-                        watchLater = watchLater.size,
-                        likedVideos = liked.count { !it.isMusic },
-                        likedMusic = liked.count { it.isMusic },
-                        downloadedVideos = downloaded.first.size,
-                        downloadedTracks = downloaded.second.size,
-                    )
+                    if (playlistCount == null || watchLater == null || liked == null) {
+                        null
+                    } else {
+                        LibraryCounts(
+                            history = historyCount,
+                            videoPlaylists = playlistCount.first,
+                            musicPlaylists = playlistCount.second,
+                            watchLater = watchLater.size,
+                            likedVideos = liked.count { !it.isMusic },
+                            likedMusic = liked.count { it.isMusic },
+                            downloadedVideos = downloaded.first.size,
+                            downloadedTracks = downloaded.second.size,
+                        )
+                    }
                 }
             }.distinctUntilChanged()
                 .flowOn(Dispatchers.Default)
@@ -463,4 +492,3 @@ private val LibraryMediaItem.downloadedAt: Long
             is LibraryMediaItem.DownloadedMusicItem -> download.downloadedAt
             else -> 0L
         }
-

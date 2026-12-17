@@ -170,9 +170,9 @@ class TvMemoryPolicyTest {
     }
 
     @Test
-    fun `paging retention is finite on TV and unbounded on mobile`() {
+    fun `paging retention is finite on TV and generous but finite on mobile`() {
         assertThat(TvMemoryPolicy.pagingMaxSize(isTv = true)).isEqualTo(120)
-        assertThat(TvMemoryPolicy.pagingMaxSize(isTv = false)).isEqualTo(Int.MAX_VALUE)
+        assertThat(TvMemoryPolicy.pagingMaxSize(isTv = false)).isEqualTo(600)
     }
 
     @Test

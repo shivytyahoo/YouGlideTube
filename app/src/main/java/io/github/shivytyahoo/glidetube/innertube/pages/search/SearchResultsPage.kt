@@ -13,34 +13,9 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.videoOrNull
  * order YouTube arranged them. [sections] preserves that order.
  */
 data class SearchResultsPage(
-    val header: SearchHeader = SearchHeader(),
     val sections: List<SearchSection> = emptyList(),
     val estimatedResults: Long? = null,
     val continuation: String? = null,
-)
-
-/** Present on the first page only; a continuation carries the chips but no filter dialog. */
-data class SearchHeader(
-    val chips: List<SearchChip> = emptyList(),
-    val filterGroups: List<SearchFilterGroup> = emptyList(),
-)
-
-/** A chip re-runs the search through a continuation token rather than through `params`. */
-data class SearchChip(
-    val label: String,
-    val selected: Boolean = false,
-    val continuation: String? = null,
-)
-
-data class SearchFilterGroup(
-    val title: String,
-    val options: List<SearchFilterOption> = emptyList(),
-)
-
-data class SearchFilterOption(
-    val label: String,
-    val selected: Boolean = false,
-    val params: String? = null,
 )
 
 sealed interface SearchSection {

@@ -187,6 +187,8 @@ internal object ContentIndex {
             keywords = R.string.settings_keywords_hide_watched,
             section = R.string.settings_section_watched,
             destination = page,
+            // Only shown while a hide-watched switch is on; land on the first of them.
+            revealVia = hideWatchedHome.key,
         )
     val shareWithoutText =
         SettingEntry(

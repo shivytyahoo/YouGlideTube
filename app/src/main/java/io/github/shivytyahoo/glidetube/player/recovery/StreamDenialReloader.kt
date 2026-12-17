@@ -61,6 +61,19 @@ internal class StreamDenialReloader(
         }
     }
 
+    /**
+     * Teardown: the in-flight reload is cancelled and its generation invalidated, so a
+     * late extraction can never prepare or abandon after stop/release. The budget
+     * resets too — a later play of the same video is a fresh attempt, not a latch.
+     */
+    fun cancel() {
+        generation.invalidate()
+        job?.cancel()
+        job = null
+        reloadingVideoId = null
+        budget.onNewVideo()
+    }
+
     fun onPlaybackRequested() = budget.onPlaybackRequested()
 
     fun onLoadStarted(videoId: String) = budget.onLoadStarted(videoId)

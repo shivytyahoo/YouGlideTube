@@ -8,26 +8,26 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.shivytyahoo.glidetube.R
-import io.github.shivytyahoo.glidetube.data.engagement.LikedMediaUseCase
-import io.github.shivytyahoo.glidetube.data.engagement.SessionLikeState
-import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.toPlaylistInfo
+import io.github.shivytyahoo.glidetube.data.engagement.LikedMediaUseCase
+import io.github.shivytyahoo.glidetube.data.engagement.SessionLikeState
+import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Playlist
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.music.YouTubeMusicService
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.data.music.model.PlaylistDetails
+import io.github.shivytyahoo.glidetube.data.playlist.playlistMove
+import io.github.shivytyahoo.glidetube.data.recommendation.music.DailyMixStore
 import io.github.shivytyahoo.glidetube.data.repository.YouTubePlaylistRepository
 import io.github.shivytyahoo.glidetube.data.video.BackgroundDownloadQueuer
 import io.github.shivytyahoo.glidetube.data.video.downloader.collection.DownloadedCollections
 import io.github.shivytyahoo.glidetube.innertube.YouTube
-import io.github.shivytyahoo.glidetube.data.recommendation.music.DailyMixStore
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionUndo
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicViewModel
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
-import java.util.Collections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Collections
 import javax.inject.Inject
 import io.github.shivytyahoo.glidetube.data.music.MusicSessionLibrary as MusicLibrary
 
@@ -127,7 +128,6 @@ class MusicCollectionViewModel
         private val removingIds = Collections.synchronizedSet(mutableSetOf<String>())
         private var graphRecorded = false
 
-
         internal val suggestions = MusicCollectionSuggestions(viewModelScope)
 
         fun requestSuggestions() = suggestions.requestOnce(trackIds())
@@ -161,7 +161,10 @@ class MusicCollectionViewModel
                     _state.update { state ->
                         val current = state.details ?: return@update state
                         when {
-                            result == null -> state.copy(isLoadingMore = false, moreFailed = true)
+                            result == null -> {
+                                state.copy(isLoadingMore = false, moreFailed = true)
+                            }
+
                             result.first.isEmpty() && result.second == null -> {
                                 // The page came back empty with no next page: nothing more
                                 // exists behind this token (report 16: the 4th item is a video
@@ -169,7 +172,10 @@ class MusicCollectionViewModel
                                 // leave a Retry button that can never succeed.
                                 state.copy(details = current.copy(continuation = null), isLoadingMore = false)
                             }
-                            else -> state.copy(details = current.appending(result.first, result.second), isLoadingMore = false)
+
+                            else -> {
+                                state.copy(details = current.appending(result.first, result.second), isLoadingMore = false)
+                            }
                         }
                     }
                 }
@@ -278,32 +284,31 @@ class MusicCollectionViewModel
                                         _state.value.details
                                             ?.tracks
                                             ?.filter { it.videoId in fresh }
-                                        ?.map {
-                                            io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo(
-                                                videoId = it.videoId,
-                                                title = it.title,
-                                                thumbnail = it.thumbnailUrl,
-                                                channelName = it.artist,
-                                                channelId = it.channelId.takeIf(String::isNotBlank),
-                                                durationSeconds = it.duration,
-                                                isMusic = true,
-                                            )
-                                        }
-                                        .orEmpty(),
+                                            ?.map {
+                                                io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo(
+                                                    videoId = it.videoId,
+                                                    title = it.title,
+                                                    thumbnail = it.thumbnailUrl,
+                                                    channelName = it.artist,
+                                                    channelId = it.channelId.takeIf(String::isNotBlank),
+                                                    durationSeconds = it.duration,
+                                                    isMusic = true,
+                                                )
+                                            }.orEmpty(),
+                                    )
+                                if (removed.isEmpty()) return@launch
+                                CollectionMessage(
+                                    pluralRes = R.plurals.songs_unliked,
+                                    count = removed.size,
+                                    args = listOf(removed.size),
+                                    undo = QuickActionUndo.Unlike(removed),
                                 )
-                            if (removed.isEmpty()) return@launch
-                            CollectionMessage(
-                                pluralRes = R.plurals.songs_unliked,
-                                count = removed.size,
-                                args = listOf(removed.size),
-                                undo = QuickActionUndo.Unlike(removed),
-                            )
-                        }
+                            }
 
-                        else -> {
-                            return@launch
+                            else -> {
+                                return@launch
+                            }
                         }
-                    }
                     _messages.send(message)
                 } finally {
                     removingIds.removeAll(fresh)
@@ -400,7 +405,37 @@ class MusicCollectionViewModel
         }
 
         fun reorder(orderedVideoIds: List<String>) {
-            // Account playlists have no reorder API here; the order is the account's own.
+            val details = _state.value.details ?: return
+            if (!_state.value.isOwn) return
+            val move =
+                playlistMove(
+                    details.tracks.map { it.videoId },
+                    orderedVideoIds,
+                ) ?: return
+            val reordered = orderedVideoIds.mapNotNull { id -> details.tracks.firstOrNull { it.videoId == id } }
+            if (reordered.size != details.tracks.size) return
+            _state.update { it.copy(details = details.copy(tracks = reordered)) }
+            viewModelScope.launch(PerformanceDispatcher.networkIO) {
+                // Tracks carry no setVideoId; the playlist page's videos do.
+                val setVideoIds =
+                    youTubePlaylists
+                        .complete(collectionId)
+                        ?.videos
+                        ?.associate { it.id to it.playlistSetVideoId }
+                        .orEmpty()
+                val setVideoId = setVideoIds[move.first]
+                val successorSetVideoId = move.second?.let { setVideoIds[it] }
+                val moved =
+                    setVideoId != null &&
+                        (move.second == null || successorSetVideoId != null) &&
+                        YouTube.movePlaylistVideo(collectionId, setVideoId, successorSetVideoId).isSuccess
+                if (!moved) {
+                    _state.update { it.copy(details = details) }
+                    _messages.send(CollectionMessage(stringRes = R.string.playlist_reorder_failed))
+                } else {
+                    youTubePlaylists.invalidateComplete(collectionId)
+                }
+            }
         }
 
         /** Adds a song found in the catalogue to your playlist; the list shows it as the database does. */
@@ -546,7 +581,6 @@ class MusicCollectionViewModel
                 withTimeoutOrNull(REMOTE_TIMEOUT_MS) { YouTubeMusicService.fetchPlaylistDetails(collectionId) }
             }.onFailure { Log.w(TAG, "Remote load failed for $collectionId", it) }
                 .getOrNull()
-
     }
 
 /** The route argument the page reads its id from. */

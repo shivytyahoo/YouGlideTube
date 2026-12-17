@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideConnectedToggleGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 private val ControlRowHorizontalPadding = 16.dp
 private val ControlRowVerticalPadding = 14.dp
@@ -91,6 +92,7 @@ fun SettingsSliderRow(
             valueRange = valueRange,
             steps = steps,
             enabled = enabled,
+            modifier = Modifier.dpadFocusHighlight(MaterialTheme.shapes.small),
         )
     }
 }

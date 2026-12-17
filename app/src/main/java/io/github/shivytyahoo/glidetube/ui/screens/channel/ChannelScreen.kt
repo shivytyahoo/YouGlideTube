@@ -108,10 +108,15 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButton
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.SaveToCollectionSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.sortCommentsByFilter
 import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSidePanelSurface
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInUnavailableDialog
+import io.github.shivytyahoo.glidetube.ui.tv.player.ShortsTvCommentsPanel
 import io.github.shivytyahoo.glidetube.ui.youtubeChannelUrl
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import kotlinx.coroutines.launch
@@ -135,6 +140,7 @@ fun ChannelScreen(
     viewModel: ChannelViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val dpad = LocalDpadNavigation.current
     val coroutineScope = rememberCoroutineScope()
     val preferences =
         remember(context) {
@@ -198,7 +204,10 @@ fun ChannelScreen(
                 onBack = onBackClick,
                 actions = {
                     if (showLayoutToggle) {
-                        IconButton(onClick = { coroutineScope.launch { preferences.setChannelIsGridView(!isGridView) } }) {
+                        IconButton(
+                            onClick = { coroutineScope.launch { preferences.setChannelIsGridView(!isGridView) } },
+                            modifier = Modifier.dpadFocusHighlight(),
+                        ) {
                             Icon(
                                 imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
                                 contentDescription =
@@ -210,17 +219,20 @@ fun ChannelScreen(
                             )
                         }
                     }
-                    IconButton(onClick = {
-                        // channelUrl may already be a full URL, so it must be normalized rather than
-                        // pasted behind /channel/ — that produced a nested, unopenable share link.
-                        val shareUrl = youtubeChannelUrl(uiState.header?.id ?: channelUrl) ?: channelUrl
-                        val shareIntent =
-                            Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareUrl)
-                            }
-                        context.startActivity(Intent.createChooser(shareIntent, null))
-                    }) {
+                    IconButton(
+                        modifier = Modifier.dpadFocusHighlight(),
+                        onClick = {
+                            // channelUrl may already be a full URL, so it must be normalized rather than
+                            // pasted behind /channel/ — that produced a nested, unopenable share link.
+                            val shareUrl = youtubeChannelUrl(uiState.header?.id ?: channelUrl) ?: channelUrl
+                            val shareIntent =
+                                Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                }
+                            context.startActivity(Intent.createChooser(shareIntent, null))
+                        },
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Share,
                             contentDescription = stringResource(R.string.share),
@@ -260,12 +272,12 @@ fun ChannelScreen(
                             onPlaylistClick = onPlaylistClick,
                             onSubscribeClick = { viewModel.toggleSubscription() },
                             onUnsubscribeClick = { viewModel.unsubscribe() },
-                            onNotificationChange = { viewModel.setNotificationState(it) },
                             autoDownloadEnabled = autoDownloadEnabled,
                             onAutoDownloadChange = viewModel::setAutoDownload,
                             onTabSelected = { viewModel.selectTab(it) },
                             onSearchToggle = { viewModel.setSearchActive(!uiState.searchActive) },
                             onSearchQueryChange = { viewModel.searchInChannel(it) },
+                            onLoadMoreSearch = viewModel::loadMoreSearch,
                             onCommunityPostComments = viewModel::openCommunityPostComments,
                             onCommunityPostLike = viewModel::toggleCommunityPostLike,
                             onCommunityPostShare = { post ->
@@ -294,7 +306,55 @@ fun ChannelScreen(
             }
         }
 
-        if (communityUiState.activePost != null) {
+        if (communityUiState.activePost != null && dpad) {
+            // TV: side panel with focus trap and letter keyboard, never the phone
+            // bottom sheet with inline fields a remote cannot type into.
+            TvSidePanelSurface(
+                title = null,
+                onClose = null,
+                keepsFocus = { communityUiState.activePost != null },
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                ShortsTvCommentsPanel(
+                    comments = sortedCommunityComments,
+                    isLoading = communityUiState.isLoadingComments,
+                    selectedFilter = communityCommentSort,
+                    totalText = null,
+                    timedOnly = false,
+                    onTimedChange = null,
+                    onFilterChanged = { communityCommentSort = it },
+                    onLoadReplies = viewModel::loadCommunityCommentReplies,
+                    canPostComment =
+                        YouTube.isSignedIn() &&
+                            communityUiState.commentCreateParams.isNotEmpty(),
+                    onPostComment = { text, onResult ->
+                        viewModel.postCommunityPostComment(text, onResult)
+                    },
+                    onToggleLike = viewModel::toggleCommunityCommentLike,
+                    onToggleDislike = viewModel::toggleCommunityCommentDislike,
+                    onPostReply = { comment, text, onResult ->
+                        viewModel.postCommunityCommentReply(comment, text, onResult)
+                    },
+                    onEditComment = { comment, text, onResult ->
+                        viewModel.editCommunityComment(comment, text, onResult)
+                    },
+                    onDeleteComment = { comment, onResult ->
+                        viewModel.deleteCommunityComment(comment, onResult)
+                    },
+                    onAuthorClick = { authorChannelId ->
+                        if (authorChannelId.isNotBlank()) {
+                            viewModel.closeCommunityPostComments()
+                            onChannelClick(authorChannelId)
+                        }
+                    },
+                    onClose = viewModel::closeCommunityPostComments,
+                    isLoadingMore = communityUiState.isLoadingMoreComments,
+                    onLoadMore = viewModel::loadMoreCommunityPostComments,
+                    hasMore = communityUiState.commentsContinuation != null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else if (communityUiState.activePost != null) {
             GlideCommentsBottomSheet(
                 comments = sortedCommunityComments,
                 isLoading = communityUiState.isLoadingComments,
@@ -331,7 +391,10 @@ fun ChannelScreen(
         }
     }
 
-    if (uiState.showSignInPrompt) {
+    if (uiState.showSignInPrompt && dpad) {
+        // No TV sign-in flow exists; the phone login activity must never launch here.
+        TvSignInUnavailableDialog(onDismiss = viewModel::dismissSignInPrompt)
+    } else if (uiState.showSignInPrompt) {
         AlertDialog(
             onDismissRequest = viewModel::dismissSignInPrompt,
             title = { Text(stringResource(R.string.sign_in_to_subscribe_title)) },

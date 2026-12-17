@@ -34,7 +34,26 @@ internal class RefusedStreamSwapper(
     private val maxFailedResolves: Int = MAX_FAILED_RESOLVES,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
-    private val spentVideos: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    // Videos already logged as swap-spent, bounded like failedResolves: a long
+    // session must not accumulate one entry per refused video forever. Eldest
+    // entries drop first; the worst case is one repeated log line.
+    private val spentVideos = LinkedHashSet<String>()
+
+    /** Test seam: how many spent videos are currently remembered. */
+    internal val spentVideoCount: Int
+        get() = synchronized(spentVideos) { spentVideos.size }
+
+    private fun markSpentLogged(videoId: String): Boolean =
+        synchronized(spentVideos) {
+            if (!spentVideos.add(videoId)) {
+                false
+            } else {
+                while (spentVideos.size > MAX_SPENT_VIDEOS) {
+                    spentVideos.remove(spentVideos.first())
+                }
+                true
+            }
+        }
 
     // Failed resolves, remembered: every loader chunk retry used to re-run the full
     // extraction ladder on its loader thread, so one unresolvable refusal blocked
@@ -81,7 +100,7 @@ internal class RefusedStreamSwapper(
         if (kind == StreamDenialKind.UNKNOWN) return false
         if (!table.hasSwapsLeft(videoId)) {
             // Every chunk retry lands here; one line per video keeps the diagnostics report readable.
-            if (spentVideos.add(videoId)) log("$kind: $videoId has used its swaps, leaving it to the player")
+            if (markSpentLogged(videoId)) log("$kind: $videoId has used its swaps, leaving it to the player")
             return false
         }
         if (resolveSuppressed(videoId)) {
@@ -162,6 +181,7 @@ internal class RefusedStreamSwapper(
         // leaves every later refusal to the player's recovery.
         const val MAX_FAILED_RESOLVES = 2
         const val MAX_TRACKED_FAILURES = 64
+        const val MAX_SPENT_VIDEOS = 64
 
         // After this long a video's failed-resolve budget resets.
         const val FAILED_BUDGET_WINDOW_MS = 10 * 60_000L

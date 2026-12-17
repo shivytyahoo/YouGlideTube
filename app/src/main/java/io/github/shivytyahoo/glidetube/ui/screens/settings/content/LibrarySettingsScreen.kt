@@ -20,9 +20,6 @@ internal fun LibrarySettingsScreen(
 ) {
     val hidden by viewModel.hidden.collectAsStateWithLifecycle()
     val separatePlaylists by viewModel.separatePlaylists.collectAsStateWithLifecycle()
-    val shortsContent by viewModel.shortsContent.collectAsStateWithLifecycle()
-
-    fun enabled(section: LibrarySection): Boolean = true
 
     SettingsPage(title = stringResource(R.string.library), onBack = onBack, highlight = highlight) {
         group(key = "library.content", header = R.string.library_section_header) {
@@ -31,7 +28,6 @@ internal fun LibrarySettingsScreen(
                     LibrarySectionsIndex.entry(section),
                     checked = section !in hidden,
                     onCheckedChange = { viewModel.setShown(section, it) },
-                    enabled = enabled(section),
                 )
             }
         }
@@ -41,7 +37,6 @@ internal fun LibrarySettingsScreen(
                     LibrarySectionsIndex.entry(section),
                     checked = section !in hidden,
                     onCheckedChange = { viewModel.setShown(section, it) },
-                    enabled = enabled(section),
                 )
             }
         }

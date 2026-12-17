@@ -165,6 +165,23 @@ class RefusedStreamSwapperTest {
         assertThat(slow.isAnySwapInFlight()).isFalse()
     }
 
+    @Test
+    fun `spent videos are bounded in a long session`() {
+        val spent =
+            RefusedStreamSwapper(
+                table = StreamSwapTable(maxSwapsPerVideo = 0),
+                reportDenied = { kind },
+                resolve = { _, _ -> replacement },
+            )
+        repeat(200) { index ->
+            val url = "https://rr6.googlevideo.com/videoplayback?id=v$index&itag=140&c=VISIONOS&lmt=7&clen=100"
+            spent.register("video_$index", listOf(url))
+            spent.onRefused(spec, url)
+        }
+
+        assertThat(spent.spentVideoCount).isAtMost(64)
+    }
+
     private fun audio(url: String) =
         PlayerResponse.StreamingData.Format(
             itag = 140,

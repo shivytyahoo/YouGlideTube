@@ -9,12 +9,13 @@ import java.net.URLDecoder
  * The TV shell's [MediaNavigator], so a card's channel, a menu's "Go to artist" and a link in a
  * description open the TV page for it. [beforeNavigate] closes a full-screen player, which would
  * otherwise cover the page. A player a link opened at launch covers a shell that has never set its
- * graph, so its page goes to [navigateWhenReady]. TV has no equalizer page, so that request does nothing.
+ * graph, so its page goes to [navigateWhenReady].
  */
 internal class TvMediaNavigator(
     private val navController: NavHostController,
     private val beforeNavigate: () -> Unit,
     private val playVideo: (videoId: String) -> Unit,
+    private val openShort: (videoId: String) -> Unit = playVideo,
     private val navigateWhenReady: (route: String) -> Unit,
 ) : MediaNavigator {
     override fun openChannel(channelId: String) = open(channelId, TvRoutes.CHANNEL, TvRoutes.CHANNEL_ARG, TvRoutes::channel)
@@ -25,7 +26,12 @@ internal class TvMediaNavigator(
 
     override fun openMusicPlaylist(playlistId: String) = openCollection(playlistId)
 
-    override fun openEqualizer() = Unit
+    override fun openEqualizer() {
+        beforeNavigate()
+        val current = navController.currentBackStackEntry ?: return navigateWhenReady(TvRoutes.EQUALIZER)
+        if (current.destination.route == TvRoutes.EQUALIZER) return
+        navController.navigate(TvRoutes.EQUALIZER)
+    }
 
     override fun openSearch(query: String) = open(query, TvRoutes.SEARCH, TvRoutes.SEARCH_QUERY_ARG, { TvRoutes.search(query = it) })
 
@@ -36,7 +42,8 @@ internal class TvMediaNavigator(
             }
 
             is YouTubeLink.Short -> {
-                playVideo(link.id)
+                beforeNavigate()
+                openShort(link.id)
             }
 
             is YouTubeLink.Playlist -> {

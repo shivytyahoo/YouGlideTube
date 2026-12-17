@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadReadableBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -50,7 +51,7 @@ internal fun NoticesDialog(onDismiss: () -> Unit) {
             if (loaded == null) {
                 Box(Modifier.fillMaxWidth().height(LoadingHeight), contentAlignment = Alignment.Center) { GlideLoadingIndicator() }
             } else {
-                SelectionContainer(Modifier.heightIn(max = ContentMaxHeight).verticalScroll(rememberScrollState())) {
+                SelectionContainer(Modifier.heightIn(max = ContentMaxHeight).verticalScroll(rememberScrollState()).dpadReadableBlock()) {
                     Text(text = loaded, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

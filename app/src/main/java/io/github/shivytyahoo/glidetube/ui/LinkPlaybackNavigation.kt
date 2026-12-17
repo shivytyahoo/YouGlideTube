@@ -95,20 +95,23 @@ internal fun NavGraphBuilder.linkPlaybackRoutes(
         arguments =
             listOf(
                 navArgument("videoId") { type = NavType.StringType },
-                navArgument("startMs") { type = NavType.LongType; defaultValue = 0L },
+                navArgument("startMs") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                },
             ),
     ) { backStackEntry ->
         val videoId = backStackEntry.arguments?.getString("videoId")
         val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
-        val effectiveVideoId =
-            when {
-                !videoId.isNullOrEmpty() && videoId != "sample" -> videoId
-                else -> "jNQXAC9IVRw"
-            }
+        val effectiveVideoId = videoId.orEmpty()
 
         // Use passed state
         val playerUiState = playerUiStateResult.value
         LaunchedEffect(effectiveVideoId) {
+            if (effectiveVideoId.isBlank()) {
+                navController.popTransientRouteOrNavigateStart(defaultStartRoute)
+                return@LaunchedEffect
+            }
             if (!playerUiState.shouldExpandInsteadOfPlaying(effectiveVideoId)) {
                 val video =
                     playerUiState.cachedVideo?.takeIf { it.id == effectiveVideoId }

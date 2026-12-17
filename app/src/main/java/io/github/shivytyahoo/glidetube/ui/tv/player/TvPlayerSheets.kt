@@ -31,6 +31,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerQueueShee
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerSettingsSheetHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerSleepTimerSheetHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerTranscriptSheetHost
+import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.SbSubmitSegmentDialog
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerCommentsUiState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerScreenState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerSheet
@@ -57,6 +58,7 @@ internal fun BoxScope.TvPlayerSheets(
     onNavigateToChannel: (String) -> Unit,
     onClose: () -> Unit,
     onRequireSignIn: (() -> Unit)? = null,
+    onBackgroundPlay: (() -> Unit)? = null,
 ) {
     val sheet = screenState.activeSheet
     // The panel keeps drawing the sheet it closed while it slides away.
@@ -98,6 +100,7 @@ internal fun BoxScope.TvPlayerSheets(
                             asSidePanel = true,
                             expandedHeight = panelHeight,
                             onDismiss = onClose,
+                            showPictureInPicture = false,
                         )
                     }
 
@@ -163,7 +166,8 @@ internal fun BoxScope.TvPlayerSheets(
                                 )
                             }
 
-                            DownloadDialogStyle.FULL -> {
+                            // No style chosen yet means the full dialog, never a blank panel.
+                            null, DownloadDialogStyle.FULL -> {
                                 MediaDownloadDialog(
                                     streamSizes = uiState.streamSizes,
                                     innerTubeVideoFormats = uiState.innerTubeVideoFormats,
@@ -173,20 +177,17 @@ internal fun BoxScope.TvPlayerSheets(
                                     onDismiss = onClose,
                                 )
                             }
-
-                            null -> { }
                         }
                     }
 
                     is PlayerSheet.LiveChat -> {
-                        PlayerLiveChatColumn(
+                        TvLiveChatPanel(
                             messages = uiState.liveChatMessages,
                             isLoading = uiState.isLiveChatLoading,
                             onClose = onClose,
                             canSend = YouTube.isSignedIn(),
                             onSendMessage = { text, onResult -> viewModel.sendLiveChatMessage(text, onResult) },
                             onDeleteMessage = { message, onResult -> viewModel.deleteLiveChatMessage(message, onResult) },
-                            modifier = Modifier.fillMaxSize(),
                         )
                     }
 
@@ -199,6 +200,37 @@ internal fun BoxScope.TvPlayerSheets(
                             onNavigateToChannel = onNavigateToChannel,
                             onClose = onClose,
                             onRequireSignIn = onRequireSignIn,
+                        )
+                    }
+
+                    PlayerSheet.More -> {
+                        TvPlayerMorePanel(
+                            video = video,
+                            isLive = playerState.isLive,
+                            hasChapters = uiState.chapters.isNotEmpty(),
+                            sbSubmitEnabled = prefs.sbSubmitEnabled,
+                            onOpenSheet = { screenState.open(it) },
+                            onClose = onClose,
+                            onBackgroundPlay =
+                                onBackgroundPlay?.let { minimize ->
+                                    {
+                                        viewModel.startBackgroundPlayback()
+                                        minimize()
+                                    }
+                                },
+                        )
+                    }
+
+                    PlayerSheet.Dlna -> {
+                        TvDlnaPanel(video = video, onClose = onClose)
+                    }
+
+                    PlayerSheet.SbSubmit -> {
+                        SbSubmitSegmentDialog(
+                            videoId = video.id,
+                            currentPositionMs = screenState.currentPosition,
+                            onDismiss = onClose,
+                            onSubmitted = { viewModel.reloadSponsorSegments(video.id) },
                         )
                     }
 

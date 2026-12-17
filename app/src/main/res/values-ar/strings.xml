@@ -332,7 +332,6 @@
     <string name="empty_description">لا يوجد وصف</string>
     <string name="clear_watch_history_alert_body">هذا سيزيل كل المقاطع من سجل المشاهدة. لا يمكنك التراجع عن هذا الإجراء.</string>
     <string name="empty_liked">لا إعجابات</string>
-    <string name="empty_liked_body">المحتوى الذي أعجبتَ به سيظهر هنا</string>
     <string name="video">فيديو</string>
     <string name="up_next">التالي</string>
     <string name="playing">يُشغّل</string>
@@ -1475,14 +1474,11 @@
     <string name="history_sort_oldest">الأقدم أولاً</string>
     <string name="history_no_results">لا يوجد سجل مطابق</string>
     <string name="history_no_results_body">جرب بحثًا أو فلتر مختلف</string>
-    <string name="empty_liked_videos">لا توجد مقاطع فيديو أعجبتك</string>
     <string name="playlist_sort_most_popular">الأكثر رواجاً</string>
     <string name="playlist_sort_date_published_newest">وقت النشر (الأحدث)</string>
     <string name="playlist_sort_date_published_oldest">وقت النشر (الأقدم)</string>
     <string name="remove_selected_playlist_text">سيتم حذفها من قائمة التشغيل هذه.</string>
     <string name="remove_selected_watch_later_text">سيتم حذفها من المشاهدة لاحقاً.</string>
-    <string name="empty_liked_music_body">ستظهر الأغاني التي تعجبك هنا</string>
-    <string name="empty_liked_music">لا يوجد موسيقى أعجبتك</string>
     <string name="playlist_sort_options">‏خيارات فرز قائمة التشغيل</string>
     <string name="playlist_sort_manual">يدوي</string>
     <string name="playlist_sort_date_added_newest">تاريخ الإضافة (الأحدث)</string>

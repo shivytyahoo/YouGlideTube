@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.ui.components.shared
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -31,7 +32,11 @@ fun CommentSortChips(
 ) {
     val haptics = LocalHapticFeedback.current
     Row(
-        modifier = modifier.horizontalScroll(rememberScrollState()),
+        modifier =
+            modifier
+                .horizontalScroll(rememberScrollState())
+                // Room for the D-pad focus ring, which the scroll container would clip.
+                .then(if (LocalDpadNavigation.current) Modifier.padding(vertical = 4.dp) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(ChipSpacing),
     ) {
         CommentSortFilter.entries.forEach { filter ->

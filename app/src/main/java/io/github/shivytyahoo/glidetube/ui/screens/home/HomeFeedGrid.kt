@@ -63,6 +63,9 @@ import kotlinx.coroutines.flow.filter
 
 private const val FEED_FOOTER_MIN_VIDEOS = 100
 
+/** Cards in the first TV shelf before the Continue Watching / Shorts / guest shelves. */
+internal const val TV_FIRST_RUN_VIDEOS = 9
+
 /** Scroll must rest this long before the most-visible card starts its muted preview. */
 private const val PREVIEW_DWELL_MS = 400L
 private val FeedTopPadding = 4.dp
@@ -94,6 +97,8 @@ internal fun HomeFeedGrid(
      * feed trim run off what the remote has actually reached instead of a shelf's last video.
      */
     onTvShelfViewportChanged: (Int) -> Unit = {},
+    /** TV shelf title for the first video run; null keeps the Recommended heading. */
+    shelfTitle: String? = null,
 ) {
     val videos = uiState.videos
     val channelMemoryReason = stringResource(R.string.home_reason_channel_memory)
@@ -113,12 +118,28 @@ internal fun HomeFeedGrid(
         ) {
             homeFeedRows(
                 videos = videos,
-                // On TV the feed is shelves, not a grid: cutting the first run at the column
-                // count capped the Recommended shelf at four cards and stranded the rest of
-                // the feed in a second, untitled shelf below. One endless run instead — the
-                // shelf scrolls right and the viewport prefetch keeps appending pages to it,
-                // while Continue Watching and Shorts sit in their own shelves below.
-                columns = if (dpad) Int.MAX_VALUE else feedLayout.columns,
+                // On TV the feed is shelves, not a grid. The first run is bounded when
+                // shelves follow it, so Continue Watching, Shorts and the guest shelves
+                // are a short scroll down instead of sitting under an endless first
+                // shelf; the rest of the feed continues in its own shelf below them.
+                // With no shelves to surface (a chip feed, a bare signed-in feed) the
+                // single run stays endless and scrolls right as one shelf.
+                columns =
+                    when {
+                        !dpad -> {
+                            feedLayout.columns
+                        }
+
+                        uiState.continueWatchingVideos.isNotEmpty() ||
+                            (showShorts && uiState.shorts.isNotEmpty()) ||
+                            (uiState.isGuest && (uiState.shelves.isNotEmpty() || uiState.interests.isNotEmpty())) -> {
+                            TV_FIRST_RUN_VIDEOS
+                        }
+
+                        else -> {
+                            Int.MAX_VALUE
+                        }
+                    },
                 showContinueWatching = uiState.continueWatchingVideos.isNotEmpty(),
                 showShorts = showShorts && uiState.shorts.isNotEmpty(),
                 showGreeting = showGreeting,
@@ -177,6 +198,7 @@ internal fun HomeFeedGrid(
             channelMemoryReason = channelMemoryReason,
             onInterestClick = onInterestClick,
             onShelfViewportChanged = onTvShelfViewportChanged,
+            shelfTitle = shelfTitle,
             previewVideoId = previewVideoId,
             previewReady = previewReady,
             modifier = modifier,
@@ -393,7 +415,8 @@ internal sealed interface TvHomeShelfItem {
      */
     data class Videos(
         val videos: List<Video>,
-        val showTitle: Boolean,
+        /** True for the first run; later runs are the continuation shelf. */
+        val isFirst: Boolean,
     ) : TvHomeShelfItem {
         override val key: String get() = "tv_shelf:${videos.first().id}"
     }
@@ -422,7 +445,7 @@ internal fun tvHomeShelfItems(rows: List<HomeFeedRow>): List<TvHomeShelfItem> {
 
         fun flush() {
             if (run.isEmpty()) return
-            add(TvHomeShelfItem.Videos(run, showTitle = firstVideos))
+            add(TvHomeShelfItem.Videos(run, isFirst = firstVideos))
             firstVideos = false
             run = mutableListOf()
         }
@@ -478,6 +501,7 @@ private fun TvHomeShelfGrid(
     channelMemoryReason: String,
     onInterestClick: (String) -> Unit,
     onShelfViewportChanged: (Int) -> Unit,
+    shelfTitle: String?,
     previewVideoId: String?,
     previewReady: Boolean,
     modifier: Modifier = Modifier,
@@ -583,9 +607,14 @@ private fun TvHomeShelfGrid(
                             .collect { currentOnShelfViewportChanged(it) }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(TvShelfTitleSpacing)) {
-                        if (item.showTitle) {
+                        run {
                             Text(
-                                text = stringResource(R.string.section_recommended),
+                                text =
+                                    if (item.isFirst) {
+                                        shelfTitle ?: stringResource(R.string.section_recommended)
+                                    } else {
+                                        stringResource(R.string.section_more_recommended)
+                                    },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )

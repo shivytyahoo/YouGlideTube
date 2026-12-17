@@ -51,7 +51,8 @@ internal fun PlayerDialogsContainer(
                 )
             }
 
-            io.github.shivytyahoo.glidetube.data.local.DownloadDialogStyle.FULL -> {
+            // No style chosen yet means the full dialog, never a blank trapped sheet.
+            null, io.github.shivytyahoo.glidetube.data.local.DownloadDialogStyle.FULL -> {
                 MediaDownloadDialog(
                     streamSizes = uiState.streamSizes,
                     innerTubeVideoFormats = uiState.innerTubeVideoFormats,
@@ -61,8 +62,6 @@ internal fun PlayerDialogsContainer(
                     onDismiss = { screenState.closeSheet() },
                 )
             }
-
-            null -> { }
         }
     }
 

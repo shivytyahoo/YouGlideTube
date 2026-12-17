@@ -14,7 +14,7 @@ class TvHomeShelfGroupingTest {
         val shelves = items.filterIsInstance<TvHomeShelfItem.Videos>()
         assertThat(shelves.map { it.videos.map { video -> video.id } })
             .containsExactly(listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9"))
-        assertThat(shelves.map { it.showTitle }).containsExactly(true)
+        assertThat(shelves.map { it.isFirst }).containsExactly(true)
     }
 
     @Test
@@ -43,33 +43,42 @@ class TvHomeShelfGroupingTest {
         val items = tvHomeShelfItems(rows)
 
         assertThat(items.map { it.key }).containsExactly("tv_shelf:0", "continue_watching_shelf", "tv_shelf:x0").inOrder()
-        assertThat(items.filterIsInstance<TvHomeShelfItem.Videos>().map { it.showTitle })
+        assertThat(items.filterIsInstance<TvHomeShelfItem.Videos>().map { it.isFirst })
             .containsExactly(true, false)
             .inOrder()
     }
 
     @Test
-    fun `the TV rows make one endless Recommended shelf above the other shelves`() {
+    fun `the TV rows bound the first shelf, then the shelves, then a continuation`() {
         val feed = videos(20)
         val rows =
-            homeFeedRows(feed, columns = Int.MAX_VALUE, showContinueWatching = true, showShorts = true)
+            homeFeedRows(feed, columns = TV_FIRST_RUN_VIDEOS, showContinueWatching = true, showShorts = true)
         val items = tvHomeShelfItems(rows)
 
         assertThat(items.map { it.key })
-            .containsExactly("tv_shelf:0", "continue_watching_shelf", "shorts_shelf")
+            .containsExactly(
+                "tv_shelf:0",
+                "continue_watching_shelf",
+                "shorts_shelf",
+                "tv_shelf:$TV_FIRST_RUN_VIDEOS",
+            ).inOrder()
+        val shelves = items.filterIsInstance<TvHomeShelfItem.Videos>()
+        assertThat(shelves.map { it.isFirst }).containsExactly(true, false).inOrder()
+        assertThat(shelves.map { it.videos.size })
+            .containsExactly(TV_FIRST_RUN_VIDEOS, 20 - TV_FIRST_RUN_VIDEOS)
             .inOrder()
-        val recommended = items.filterIsInstance<TvHomeShelfItem.Videos>().single()
-        assertThat(recommended.showTitle).isTrue()
-        assertThat(recommended.videos).hasSize(20)
 
-        // A prefetched page appends to the same shelf under the same key, so the row the
-        // remote is scrolling simply gets longer.
+        // A prefetched page appends to the continuation under the same key, so the row
+        // the remote is scrolling simply gets longer.
         val grown =
             tvHomeShelfItems(
-                homeFeedRows(videos(44), columns = Int.MAX_VALUE, showContinueWatching = true, showShorts = true),
+                homeFeedRows(videos(44), columns = TV_FIRST_RUN_VIDEOS, showContinueWatching = true, showShorts = true),
             )
         assertThat(grown.first().key).isEqualTo("tv_shelf:0")
-        assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().single().videos).hasSize(44)
+        assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().last().key)
+            .isEqualTo("tv_shelf:$TV_FIRST_RUN_VIDEOS")
+        assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().last().videos)
+            .hasSize(44 - TV_FIRST_RUN_VIDEOS)
     }
 
     @Test

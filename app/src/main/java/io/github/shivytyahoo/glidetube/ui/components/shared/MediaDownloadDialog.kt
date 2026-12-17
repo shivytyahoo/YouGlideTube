@@ -29,8 +29,10 @@ import io.github.shivytyahoo.glidetube.utils.parseTimestampMs
 @Composable
 fun MediaDownloadDialog(
     streamSizes: Map<String, Long>,
-    innerTubeVideoFormats: List<io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse.StreamingData.Format> = emptyList(),
-    innerTubeAudioFormats: List<io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse.StreamingData.Format> = emptyList(),
+    innerTubeVideoFormats: List<io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse.StreamingData.Format> =
+        emptyList(),
+    innerTubeAudioFormats: List<io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse.StreamingData.Format> =
+        emptyList(),
     video: Video,
     subtitles: List<SubtitleOption> = emptyList(),
     onDismiss: () -> Unit,
@@ -134,19 +136,19 @@ fun MediaDownloadDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            OutlinedTextField(
+                            GlideDpadTextField(
                                 value = clipStartText,
                                 onValueChange = { clipStartText = it },
-                                label = { Text(stringResource(R.string.download_clip_start)) },
-                                placeholder = { Text(formatDurationMillis(0L)) },
+                                label = stringResource(R.string.download_clip_start),
+                                placeholder = formatDurationMillis(0L),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
-                            OutlinedTextField(
+                            GlideDpadTextField(
                                 value = clipEndText,
                                 onValueChange = { clipEndText = it },
-                                label = { Text(stringResource(R.string.download_clip_end)) },
-                                placeholder = { Text(formatDurationMillis(videoLengthMs)) },
+                                label = stringResource(R.string.download_clip_end),
+                                placeholder = formatDurationMillis(videoLengthMs),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f),
                             )
@@ -231,7 +233,7 @@ fun MediaDownloadDialog(
                                 },
                                 shape = flowRowGroupShape(audioIndex, audioFormats.size),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().dpadFocusHighlight(flowRowGroupShape(audioIndex, audioFormats.size)),
                             ) {
                                 Row(
                                     modifier =
@@ -251,7 +253,11 @@ fun MediaDownloadDialog(
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = listOfNotNull(languageLabel, trackTypeLabel).joinToString(stringResource(R.string.list_separator_dot)),
+                                            text =
+                                                listOfNotNull(
+                                                    languageLabel,
+                                                    trackTypeLabel,
+                                                ).joinToString(stringResource(R.string.list_separator_dot)),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                         )
@@ -370,7 +376,7 @@ fun MediaDownloadDialog(
                             },
                             shape = flowRowGroupShape(streamIndex, distinctFormats.size),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().dpadFocusHighlight(flowRowGroupShape(streamIndex, distinctFormats.size)),
                         ) {
                             Row(
                                 modifier =
@@ -465,7 +471,7 @@ fun MediaDownloadDialog(
                                 },
                                 shape = flowRowGroupShape(audioIndex, audioFormats.size),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().dpadFocusHighlight(flowRowGroupShape(audioIndex, audioFormats.size)),
                             ) {
                                 Row(
                                     modifier =

@@ -12,7 +12,9 @@ import androidx.compose.runtime.Immutable
  *   finds the row to scroll to.
  * @param keywords a translatable, comma-separated list of other words people search with.
  * @param revealVia the key of the row to highlight instead while this option is hidden behind it,
- *   such as a switch that has to be on first.
+ *   such as a switch that has to be on first; several keys separated by [REVEAL_SEPARATOR] form a
+ *   fallback chain. The page highlights this option's own row when it is showing and only falls
+ *   back along the chain when it is not.
  */
 @Immutable
 data class SettingEntry(
@@ -27,7 +29,17 @@ data class SettingEntry(
     val availability: SettingAvailability = SettingAvailability.Always,
 ) {
     val target: SettingsTarget
-        get() = SettingsTarget(destination = destination, tab = tab, highlight = revealVia ?: key)
+        get() =
+            SettingsTarget(
+                destination = destination,
+                tab = tab,
+                highlight = if (revealVia == null) key else "$key$REVEAL_SEPARATOR$revealVia",
+            )
+
+    companion object {
+        /** Between an option's key and its [revealVia] fallback in a target's highlight. */
+        const val REVEAL_SEPARATOR = '|'
+    }
 }
 
 /** Whether an option exists on this build and device at all. */

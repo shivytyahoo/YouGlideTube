@@ -60,23 +60,22 @@ fun CollectionEditDialog(
         title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing)) {
-                OutlinedTextField(
+                GlideDpadTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.playlist_name)) },
-                    placeholder = { Text(stringResource(R.string.my_playlist_placeholder)) },
+                    label = stringResource(R.string.playlist_name),
+                    placeholder = stringResource(R.string.my_playlist_placeholder),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                 )
 
                 if (showDescription) {
-                    OutlinedTextField(
+                    GlideDpadTextField(
                         value = description,
                         onValueChange = { description = it },
-                        label = { Text(stringResource(R.string.playlist_description_optional)) },
-                        placeholder = { Text(stringResource(R.string.add_description_placeholder)) },
+                        label = stringResource(R.string.playlist_description_optional),
+                        placeholder = stringResource(R.string.add_description_placeholder),
                         modifier = Modifier.fillMaxWidth(),
-                        maxLines = DESCRIPTION_MAX_LINES,
                     )
                 }
             }

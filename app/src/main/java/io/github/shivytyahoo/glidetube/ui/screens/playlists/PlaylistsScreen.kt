@@ -1,8 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.screens.playlists
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,19 +44,14 @@ import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideTopBar
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistCreationFabMenu
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistCreationTarget
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistLibraryFilterRow
-import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistOwnershipFilter
 import io.github.shivytyahoo.glidetube.ui.components.shared.CollectionEditDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.DeleteCollectionDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicPlaylistsViewModel
-import io.github.shivytyahoo.glidetube.utils.PLAYLIST_FILE_MIME_TYPE
 import kotlinx.coroutines.launch
 
 private val FabMenuPadding = 16.dp
-
-// Some file pickers label a .json file as plain text or a generic binary.
-private val PlaylistFileTypes = arrayOf(PLAYLIST_FILE_MIME_TYPE, "text/plain", "application/octet-stream")
 
 /** [fixedKind] opens the page on one kind only, for a Library that lists the two separately. */
 @Composable
@@ -78,7 +71,6 @@ fun PlaylistsScreen(
     val rememberedShowMusic by viewModel.showMusic.collectAsStateWithLifecycle()
     val contentKind: MediaKind? =
         fixedKind ?: rememberedShowMusic?.let { showMusic -> if (showMusic) MediaKind.Music else MediaKind.Videos }
-    var ownershipFilter by rememberSaveable { mutableStateOf(PlaylistOwnershipFilter.All) }
     var reordering by rememberSaveable { mutableStateOf(false) }
     var creationTarget by remember { mutableStateOf<PlaylistCreationTarget?>(null) }
     var videoToDelete by remember { mutableStateOf<PlaylistInfo?>(null) }
@@ -89,10 +81,9 @@ fun PlaylistsScreen(
     val isMusicCreating by musicViewModel.isCreating.collectAsStateWithLifecycle()
 
     val ownedPlaylists = if (contentKind == MediaKind.Music) musicState.playlists else videoState.playlists
-    val savedPlaylists = if (contentKind == MediaKind.Music) musicState.savedPlaylists else videoState.savedPlaylists
     val visiblePlaylists =
-        remember(ownedPlaylists, savedPlaylists, ownershipFilter, listOrder) {
-            orderedPlaylists(ownedPlaylists, savedPlaylists, ownershipFilter, listOrder)
+        remember(ownedPlaylists, listOrder) {
+            orderedPlaylists(ownedPlaylists, listOrder)
         }
     val ownedMusicPlaylistIds =
         remember(musicState.playlists) {
@@ -163,8 +154,6 @@ fun PlaylistsScreen(
                         selectedKind = contentKind,
                         onKindSelected = ::selectKind,
                         showKinds = fixedKind == null,
-                        selectedOwnership = ownershipFilter,
-                        onOwnershipSelected = { ownershipFilter = it },
                         selectedOrder = listOrder,
                         onOrderSelected = viewModel::setListOrder,
                     )
@@ -179,13 +168,8 @@ fun PlaylistsScreen(
                         isReordering -> {
                             PlaylistsReorderList(
                                 playlists =
-                                    remember(ownedPlaylists, savedPlaylists) {
-                                        orderedPlaylists(
-                                            ownedPlaylists,
-                                            savedPlaylists,
-                                            PlaylistOwnershipFilter.All,
-                                            PlaylistListOrder.CUSTOM,
-                                        )
+                                    remember(ownedPlaylists) {
+                                        orderedPlaylists(ownedPlaylists, PlaylistListOrder.CUSTOM)
                                     },
                                 isMusic = contentKind == MediaKind.Music,
                                 onOrderChanged = viewModel::reorderPlaylists,
@@ -239,6 +223,7 @@ fun PlaylistsScreen(
             confirmLabel = stringResource(R.string.create),
             icon = if (isVideo) Icons.Default.VideoLibrary else Icons.Default.MusicNote,
             isBusy = if (isVideo) isVideoCreating else isMusicCreating,
+            showDescription = false,
             onDismiss = { creationTarget = null },
             onConfirm = { name, description ->
                 if (isVideo) {

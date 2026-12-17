@@ -31,6 +31,7 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsTarget
 import io.github.shivytyahoo.glidetube.ui.components.settings.nav
 import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.settings.toggleGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
 import io.github.shivytyahoo.glidetube.ui.screens.settings.appearance.themeVariantLabel
@@ -209,13 +210,15 @@ private fun ThemePaletteDialog(
                 verticalArrangement = Arrangement.spacedBy(PaletteDialogSpacing),
             ) {
                 items(items, key = { it.key }) { item ->
-                    ThemeCard(
-                        name = item.name,
-                        description = item.description,
-                        swatch = item.swatch,
-                        selected = item.selected,
-                        onClick = item.onClick,
-                    )
+                    DpadSelectedFocus(selected = item.selected) {
+                        ThemeCard(
+                            name = item.name,
+                            description = item.description,
+                            swatch = item.swatch,
+                            selected = item.selected,
+                            onClick = item.onClick,
+                        )
+                    }
                 }
             }
         },

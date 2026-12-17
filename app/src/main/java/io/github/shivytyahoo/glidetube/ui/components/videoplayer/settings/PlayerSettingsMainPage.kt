@@ -52,6 +52,7 @@ internal fun PlayerSettingsMainPage(
     onShowSubtitleStyle: () -> Unit,
     onCastClick: () -> Unit,
     onPipClick: () -> Unit,
+    showPictureInPicture: Boolean = true,
     onSleepTimerClick: () -> Unit,
     onLoopToggle: (Boolean) -> Unit,
     onAutoplayToggle: (Boolean) -> Unit,
@@ -157,23 +158,26 @@ internal fun PlayerSettingsMainPage(
     }
 
     GlideSectionHeader(stringResource(R.string.player_settings_overlay_controls))
+    val overlayRows = if (showPictureInPicture) OVERLAY_ROWS else OVERLAY_ROWS - 1
     GlideRowGroup {
         GlideNavRow(
             leadingIcon = Icons.Filled.Cast,
             title = stringResource(R.string.cast_to_tv),
-            shape = flowRowGroupShape(0, OVERLAY_ROWS),
+            shape = flowRowGroupShape(0, overlayRows),
             onClick = onCastClick,
         )
-        GlideNavRow(
-            leadingIcon = Icons.Filled.PictureInPicture,
-            title = stringResource(R.string.pip_mode),
-            shape = flowRowGroupShape(1, OVERLAY_ROWS),
-            onClick = onPipClick,
-        )
+        if (showPictureInPicture) {
+            GlideNavRow(
+                leadingIcon = Icons.Filled.PictureInPicture,
+                title = stringResource(R.string.pip_mode),
+                shape = flowRowGroupShape(1, overlayRows),
+                onClick = onPipClick,
+            )
+        }
         GlideNavRow(
             leadingIcon = Icons.Filled.Bedtime,
             title = stringResource(R.string.sleep_timer),
-            shape = flowRowGroupShape(2, OVERLAY_ROWS),
+            shape = flowRowGroupShape(overlayRows - 1, overlayRows),
             onClick = onSleepTimerClick,
         )
     }

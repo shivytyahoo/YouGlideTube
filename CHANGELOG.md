@@ -15,6 +15,14 @@
 - The TV app no longer gets stuck until a restart: playback recovery now resets for every new video, escalates from reload to fresh stream to rebuilding the player in place, and a wedged or black-screen video heals itself at the same position
 - Long TV sessions stay light: Home, Search, Channel, Explore, Shorts, Up Next and comments keep a sliding window instead of growing forever, so browsing for hours no longer slows the app down or stops videos from playing
 - On TV you can now save the diagnostics report straight to Downloads from Settings — no clipboard or text editor needed, and the saved file name is shown on screen
+- Full mobile and TV parity audit: Shorts now work properly on TV from Home, Search, Explore, Subscriptions, History and channel pages, with play/pause, seek keys, reachable channel, subscribe, sound and description controls, and comment editing on the TV keyboard
+- TV Home keeps Continue Watching and guest shelves near the top instead of burying them after the endless Recommended row, and the TV search keyboard now fits shorter screens with filters, layout and Deep Glide available
+- TV player gains working Cast, equalizer, queue, SponsorBlock submit, share and copy link, background play and a mini player, plus clearer focus, live-edge and frame-step controls and a focused Retry with session reset when offered
+- Every Settings option was checked: dead TV rows were wired to real TV behaviour or removed from TV, Local Media, Navigation Bar and Widgets settings open on TV, diagnostics reports can be saved on phone too, and search and dialogs land focus on the chosen option
+- TV notifications now catch up when the app opens, per-channel notification bells really mute channels, and settings backups no longer contain passwords, tokens or account secrets
+- Subscriptions, Library, playlists, downloads, history and notifications were repaired on both platforms: endless subscriptions, real playlist ordering and reorder, working sort and filters, mark-all-read, and no fake buttons
+- Playback healing is stronger on phone, TV and live streams, Shorts recover from stalls, teardown cannot restart a closed video, and long sessions keep memory bounded
+- Useless and unreachable code, fake controls and placeholder paths found by the audit were removed instead of being left half-wired
 
 ## 1.1.6 — 2026-12-01
 

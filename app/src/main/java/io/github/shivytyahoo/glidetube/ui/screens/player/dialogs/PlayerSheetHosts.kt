@@ -252,6 +252,9 @@ internal fun PlayerCommentsPanelHost(
     onNavigateToChannel: (String) -> Unit,
     onClose: () -> Unit,
     onRequireSignIn: (() -> Unit)? = null,
+    onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onEditWithKeyboard: ((Comment) -> Unit)? = null,
+    showInlineComposer: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     PlayerCommentsPanel(
@@ -284,6 +287,9 @@ internal fun PlayerCommentsPanelHost(
         onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
         onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
         onRequireSignIn = onRequireSignIn,
+        onReplyWithKeyboard = onReplyWithKeyboard,
+        onEditWithKeyboard = onEditWithKeyboard,
+        showInlineComposer = showInlineComposer,
         highlightCommentId = (screenState.activeSheet as? PlayerSheet.Comments)?.targetCommentId,
         modifier = modifier,
     )
@@ -298,6 +304,8 @@ internal fun PlayerLiveChatColumn(
     canSend: Boolean = false,
     onSendMessage: ((String, (Boolean) -> Unit) -> Unit)? = null,
     onDeleteMessage: ((LiveChatMessage, (Boolean) -> Unit) -> Unit)? = null,
+    /** False where the caller types on its own keyboard (TV), so no dead field shows. */
+    showInlineComposer: Boolean = true,
 ) {
     Column(modifier.fillMaxHeight()) {
         Row(
@@ -327,7 +335,7 @@ internal fun PlayerLiveChatColumn(
             modifier = Modifier.fillMaxWidth().weight(1f),
             onDeleteMessage = onDeleteMessage,
         )
-        if (canSend && onSendMessage != null) {
+        if (showInlineComposer && canSend && onSendMessage != null) {
             GlideMessageComposer(
                 placeholderRes = R.string.live_chat_message_placeholder,
                 failureRes = R.string.live_chat_send_failed,

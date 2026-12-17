@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -56,51 +57,13 @@ internal fun DlnaDevicePickerDialog(
             }
         },
         text = {
-            Column {
-                if (!isCasting && devices.isEmpty() && !isDiscovering) {
-                    Text(
-                        text = stringResource(R.string.dlna_no_devices),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else if (!isCasting && devices.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.dlna_searching),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                } else if (isCasting) {
-                    Text(
-                        text = stringResource(R.string.dlna_now_casting, videoTitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                } else {
-                    LazyColumn {
-                        items(devices, key = { it.usn }) { device ->
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .dpadFocusHighlight()
-                                        .clickable { onDeviceSelected(device) }
-                                        .padding(vertical = 12.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(28.dp),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                )
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = device.friendlyName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                )
-                            }
-                            HorizontalDivider()
-                        }
-                    }
-                }
-            }
+            DlnaDevicePickerContent(
+                devices = devices,
+                isDiscovering = isDiscovering,
+                isCasting = isCasting,
+                videoTitle = videoTitle,
+                onDeviceSelected = onDeviceSelected,
+            )
         },
         confirmButton = {
             if (isCasting) {
@@ -113,4 +76,69 @@ internal fun DlnaDevicePickerDialog(
             TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
+}
+
+/**
+ * The picker's body without dialog chrome, so the TV side panel hosts the same list with the
+ * remote: each device row is a focus stop with the D-pad highlight, and the empty and casting
+ * states read the same as in the dialog.
+ */
+@Composable
+internal fun DlnaDevicePickerContent(
+    devices: List<DlnaDevice>,
+    isDiscovering: Boolean,
+    isCasting: Boolean,
+    videoTitle: String,
+    onDeviceSelected: (DlnaDevice) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        if (!isCasting && devices.isEmpty() && !isDiscovering) {
+            Text(
+                text = stringResource(R.string.dlna_no_devices),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else if (!isCasting && devices.isEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.dlna_searching),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        } else if (isCasting) {
+            Text(
+                text = stringResource(R.string.dlna_now_casting, videoTitle),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                items(devices, key = { it.usn }) { device ->
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .dpadFocusHighlight()
+                                .clickable { onDeviceSelected(device) }
+                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = device.friendlyName,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
 }

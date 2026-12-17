@@ -3,6 +3,8 @@ package io.github.shivytyahoo.glidetube.ui.screens.channel
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,9 +40,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -72,6 +80,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedShelfActions
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedShelfSections
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedShelfSlots
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -91,12 +100,12 @@ internal fun ChannelContent(
     onPlaylistClick: (String) -> Unit,
     onSubscribeClick: () -> Unit,
     onUnsubscribeClick: () -> Unit,
-    onNotificationChange: (Boolean) -> Unit,
     onTabSelected: (ChannelTabKind) -> Unit,
     autoDownloadEnabled: Boolean? = null,
     onAutoDownloadChange: ((Boolean) -> Unit)? = null,
     onSearchToggle: () -> Unit = {},
     onSearchQueryChange: (String) -> Unit = {},
+    onLoadMoreSearch: () -> Unit = {},
     onCommunityPostComments: (CommunityPost) -> Unit,
     onCommunityPostShare: (CommunityPost) -> Unit,
     onCommunityPostLike: (CommunityPost) -> Unit = {},
@@ -302,13 +311,71 @@ internal fun ChannelContent(
                     ChannelReadingPane {
                         LazyColumn(
                             state = aboutListState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (dpad) {
+                                            Modifier
+                                                .focusRequester(contentFocusFor(tab.kind))
+                                                .dpadFocusHighlight()
+                                                .focusable()
+                                                .onKeyEvent { event ->
+                                                    if (event.type != KeyEventType.KeyDown) {
+                                                        false
+                                                    } else {
+                                                        when (event.key) {
+                                                            Key.DirectionDown -> {
+                                                                coroutineScope.launch {
+                                                                    aboutListState.animateScrollBy(ABOUT_SCROLL_STEP_PX)
+                                                                }
+                                                                true
+                                                            }
+
+                                                            Key.DirectionUp -> {
+                                                                if (aboutListState.firstVisibleItemIndex == 0 &&
+                                                                    aboutListState.firstVisibleItemScrollOffset == 0
+                                                                ) {
+                                                                    false
+                                                                } else {
+                                                                    coroutineScope.launch {
+                                                                        aboutListState.animateScrollBy(-ABOUT_SCROLL_STEP_PX)
+                                                                    }
+                                                                    true
+                                                                }
+                                                            }
+
+                                                            else -> {
+                                                                false
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                             contentPadding = listPadding,
                         ) {
                             item { ChannelAboutSection(header = header) }
                             item { Spacer(Modifier.height(16.dp)) }
                         }
                     }
+                }
+
+                uiState.searchActive && uiState.searchQuery.isNotBlank() && tab.kind != ChannelTabKind.Shorts -> {
+                    ChannelSearchResults(
+                        uiState = uiState,
+                        listState = searchListState,
+                        contentPadding = listPadding,
+                        topInset = contentTopInset,
+                        isGridView = isGridView,
+                        columnPreference = columnPreference,
+                        contentFocus = contentFocusFor(tab.kind),
+                        onVideoClick = onVideoClick,
+                        onRetry = { onSearchQueryChange(uiState.searchQuery) },
+                        onLoadMore = onLoadMoreSearch,
+                    )
                 }
 
                 tab.kind == ChannelTabKind.Posts -> {
@@ -325,24 +392,11 @@ internal fun ChannelContent(
                             onCommentsClick = onCommunityPostComments,
                             onShareClick = onCommunityPostShare,
                             onLikeClick = onCommunityPostLike,
+                            onVideoClick = onVideoClick,
                             onLoadMore = onLoadMoreCommunityPosts,
                             onRetry = onRetryCommunityPosts,
                         )
                     }
-                }
-
-                uiState.searchActive && uiState.searchQuery.isNotBlank() && tab.kind == ChannelTabKind.Videos -> {
-                    ChannelSearchResults(
-                        uiState = uiState,
-                        listState = searchListState,
-                        contentPadding = listPadding,
-                        topInset = contentTopInset,
-                        isGridView = isGridView,
-                        columnPreference = columnPreference,
-                        contentFocus = contentFocusFor(tab.kind),
-                        onVideoClick = onVideoClick,
-                        onRetry = { onSearchQueryChange(uiState.searchQuery) },
-                    )
                 }
 
                 tab.kind == ChannelTabKind.Home -> {
@@ -391,6 +445,7 @@ internal fun ChannelContent(
                                         onCommentsClick = { onCommunityPostComments(post) },
                                         onShareClick = { onCommunityPostShare(post) },
                                         onLikeClick = { onCommunityPostLike(post) },
+                                        onVideoClick = onVideoClick,
                                         showDivider = !compact,
                                         compact = compact,
                                         modifier = if (compact) Modifier.padding(bottom = 4.dp) else Modifier,
@@ -446,10 +501,8 @@ internal fun ChannelContent(
                 ChannelHeaderSection(
                     header = header,
                     isSubscribed = uiState.isSubscribed,
-                    isNotificationsEnabled = uiState.isNotificationsEnabled,
                     onSubscribeClick = onSubscribeClick,
                     onUnsubscribeClick = onUnsubscribeClick,
-                    onNotificationChange = onNotificationChange,
                     autoDownloadEnabled = autoDownloadEnabled,
                     onAutoDownloadChange = onAutoDownloadChange,
                 )
@@ -513,3 +566,5 @@ private fun sectionTarget(
     val index = tabs.indexOfFirst { it.params == params }
     return if (index >= 0) SectionTarget.Tab(index) else null
 }
+
+private const val ABOUT_SCROLL_STEP_PX = 320f

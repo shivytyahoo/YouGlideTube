@@ -8,11 +8,13 @@ package io.github.shivytyahoo.glidetube.ui.components.musicplayer.controls
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,12 +23,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.local.SliderStyle
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -145,6 +158,7 @@ fun ExpressiveWavySlider(
             modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .dpadSeekKeys(value, valueRange, enabled = true, onValueChange, onValueChangeFinished)
                 .pointerInput(valueRange) {
                     detectTapGestures { offset ->
                         val tapped = (offset.x / size.width).coerceIn(0f, 1f)
@@ -275,6 +289,7 @@ fun SquigglySlider(
             modifier
                 .fillMaxWidth()
                 .height(48.dp)
+                .dpadSeekKeys(currentValue, valueRange, enabled, onValueChange, onValueChangeFinished)
                 .then(
                     if (enabled) {
                         Modifier
@@ -457,4 +472,44 @@ fun SquigglySlider(
             }
         }
     }
+}
+
+/**
+ * D-pad control for the hand-drawn seek sliders, which otherwise answer only to touch:
+ * focusable with a visible ring, Left/Right step by a twentieth of the range (at least
+ * five seconds of song), and progress semantics for accessibility services. A no-op off
+ * a D-pad, so touch behaviour is unchanged.
+ */
+@Composable
+private fun Modifier.dpadSeekKeys(
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: (() -> Unit)?,
+): Modifier {
+    if (!LocalDpadNavigation.current || !enabled) return this
+    val range = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.001f)
+    val step = maxOf(range / 20f, 5_000f).coerceAtMost(range)
+    return dpadFocusHighlight(RoundedCornerShape(24.dp))
+        .focusable()
+        .onKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val delta =
+                when (event.key) {
+                    Key.DirectionLeft -> -step
+                    Key.DirectionRight -> step
+                    else -> return@onKeyEvent false
+                }
+            onValueChange((value + delta).coerceIn(valueRange.start, valueRange.endInclusive))
+            onValueChangeFinished?.invoke()
+            true
+        }.semantics {
+            progressBarRangeInfo = ProgressBarRangeInfo(value, valueRange)
+            setProgress { target ->
+                onValueChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
+                onValueChangeFinished?.invoke()
+                true
+            }
+        }
 }

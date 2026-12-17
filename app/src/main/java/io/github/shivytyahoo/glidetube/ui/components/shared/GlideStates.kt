@@ -19,11 +19,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -43,7 +48,15 @@ fun GlideErrorState(
     error: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Offered only when a fresh YouTube session may get past the error; null hides the action. */
+    onResetSession: (() -> Unit)? = null,
 ) {
+    // On a D-pad the error takes focus on Retry, so the remote is never left hunting for it.
+    val retryFocusRequester = remember { FocusRequester() }
+    val dpad = LocalDpadNavigation.current
+    LaunchedEffect(Unit) {
+        if (dpad) runCatching { retryFocusRequester.requestFocus() }
+    }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -63,8 +76,18 @@ fun GlideErrorState(
             Button(
                 onClick = onRetry,
                 shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.dpadFocusHighlight().focusRequester(retryFocusRequester),
             ) {
                 Text(stringResource(R.string.action_retry))
+            }
+            if (onResetSession != null) {
+                OutlinedButton(
+                    onClick = onResetSession,
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.dpadFocusHighlight(),
+                ) {
+                    Text(stringResource(R.string.diagnostics_reset_session))
+                }
             }
         }
     }

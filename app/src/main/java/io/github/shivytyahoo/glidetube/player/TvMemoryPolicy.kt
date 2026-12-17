@@ -239,12 +239,15 @@ object TvMemoryPolicy {
     /**
      * Paging 3 retained pages on TV (search, channel tabs, explore grids). Six 20-item
      * pages around the viewport; pages further away are dropped instead of accumulating
-     * for the whole session in activity-scoped ViewModels. Mobile keeps Paging's
-     * unbounded default.
+     * for the whole session in activity-scoped ViewModels. Mobile keeps a generous
+     * but finite window instead of Paging's unbounded default.
      */
     const val TV_PAGING_MAX_SIZE = 120
 
-    fun pagingMaxSize(isTv: Boolean): Int = if (isTv) TV_PAGING_MAX_SIZE else Int.MAX_VALUE
+    /** Mobile paging retention: generous, but finite for a session-long feed. */
+    const val MOBILE_PAGING_MAX_SIZE = 600
+
+    fun pagingMaxSize(isTv: Boolean): Int = if (isTv) TV_PAGING_MAX_SIZE else MOBILE_PAGING_MAX_SIZE
 
     /** Home chip feeds: one chip's retained window, and how many chip results stay cached. */
     const val TV_CHIP_MAX_VIDEOS_PER_FEED = 120

@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.screens.subscriptions
 
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -8,17 +9,21 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.innertube.YouTube
+import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
 private const val ICON_TINT_ALPHA = 0.5f
@@ -28,6 +33,7 @@ private val TitleBodySpacing = 8.dp
 
 @Composable
 internal fun SubscriptionsEmptyState(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -56,5 +62,13 @@ internal fun SubscriptionsEmptyState(modifier: Modifier = Modifier) {
             color = MaterialTheme.extendedColors.textSecondary,
             textAlign = TextAlign.Center,
         )
+        if (!YouTube.isSignedIn()) {
+            Spacer(modifier = Modifier.height(TitleBodySpacing * 2))
+            Button(
+                onClick = { context.startActivity(Intent(context, GoogleLoginActivity::class.java)) },
+            ) {
+                Text(text = stringResource(R.string.account_sign_in))
+            }
+        }
     }
 }

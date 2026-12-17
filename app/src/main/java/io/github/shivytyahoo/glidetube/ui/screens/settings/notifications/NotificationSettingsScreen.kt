@@ -33,6 +33,7 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoiceDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.NotificationsIndex
 
 private val IntervalOptions =
@@ -69,10 +70,17 @@ internal fun NotificationSettingsScreen(
     val intervalLabel =
         IntervalOptions.firstOrNull { it.first == interval }?.let { stringResource(it.second) }
             ?: stringResource(R.string.duration_minutes_short, interval)
+    val onTv = LocalDpadNavigation.current
     val intervalSummary =
         when {
             !enabled -> stringResource(R.string.notif_check_interval_disabled)
+
             !newVideosOn && !commentInteractionsOn -> stringResource(R.string.notif_check_interval_off_both)
+
+            // TV runs no background checks; opening the app catches up, throttled by
+            // this interval, and the label says so instead of promising a schedule.
+            onTv -> stringResource(R.string.notif_check_interval_tv_template, intervalLabel)
+
             else -> stringResource(R.string.notif_check_interval_subtitle_template, intervalLabel)
         }
     val restrictedTitle = stringResource(R.string.notif_background_restricted_title)
@@ -89,12 +97,14 @@ internal fun NotificationSettingsScreen(
                 enabled,
                 { on ->
                     viewModel.setEnabled(on)
-                    if (on && !backgroundAllowed) BackgroundWorkPolicy.requestUnrestrictedBackgroundWork(context)
+                    if (on && !backgroundAllowed && !onTv) {
+                        BackgroundWorkPolicy.requestUnrestrictedBackgroundWork(context)
+                    }
                 },
                 icon = Icons.Outlined.NotificationsActive,
             )
-            if (enabled && !backgroundAllowed) {
-                row("notifications.restricted") { shape ->
+            if (enabled && !backgroundAllowed && !onTv) {
+                row(NotificationsIndex.restricted.key) { shape ->
                     GlideNavRow(
                         title = restrictedTitle,
                         supportingText = restrictedBody,

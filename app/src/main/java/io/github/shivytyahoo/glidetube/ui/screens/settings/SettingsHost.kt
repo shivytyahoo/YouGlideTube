@@ -157,8 +157,7 @@ fun SettingsHost(
 }
 
 /**
- * Pages a host draws in place of the shared ones, or adds: TV has no camera, so its Sync page only
- * hosts, and it supplies the remote's key guide.
+ * Pages a host draws in place of the shared ones, or adds: TV supplies the remote's key guide.
  */
 @Immutable
 class SettingsHostOptions(

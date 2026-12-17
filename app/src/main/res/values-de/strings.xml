@@ -38,7 +38,6 @@
     <string name="liked_videos">Likes</string>
     <string name="share_song">Song teilen</string>
     <string name="empty_liked">Keine Likes</string>
-    <string name="empty_liked_body">Deine gelikte Inhalte werden hier angezeigt</string>
     <string name="song">Song</string>
     <string name="video">Video</string>
     <string name="share">Teilen</string>
@@ -568,7 +567,6 @@
     <string name="history_no_results_body">Versuchen Sie es mit einer anderen Suche oder einem anderen Filter</string>
     <string name="history_tab_videos">Videos</string>
     <string name="history_tab_shorts">Shorts</string>
-    <string name="empty_liked_music_body">Hier werden die Songs angezeigt, die Sie liken</string>
     <string name="download_all">Alle herunterladen</string>
     <string name="saved">Gespeichert</string>
     <string name="play_mode_suggestion_title">Vorschlag für den Spielmodus</string>
@@ -596,9 +594,7 @@
     <string name="appearance_role_on_surface_variant">Zur Surface-Variante</string>
     <string name="appearance_system_defaults_title">System-Standarddesigns</string>
     <string name="appearance_system_defaults_subtitle">Wählen Sie aus, welches Design verwendet werden soll, wenn Ihr Gerät zwischen hellem und dunklem Modus wechselt.</string>
-    <string name="empty_liked_videos">Keine gelikten Videos</string>
     <string name="liked">Gefällt mir</string>
-    <string name="empty_liked_music">Keine gelikte Musik</string>
     <string name="like">Gefällt mir</string>
     <string name="resume">Wieder aufnehmen</string>
     <string name="icon_name_material_mint">Material: Minze</string>

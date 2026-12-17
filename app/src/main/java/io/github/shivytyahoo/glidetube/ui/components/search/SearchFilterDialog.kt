@@ -142,10 +142,13 @@ fun SearchFilterDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            TextButton(onClick = onDismiss, modifier = Modifier.dpadFocusHighlight()) { Text(stringResource(R.string.cancel)) }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(draft) }) { Text(stringResource(R.string.search_filters_apply)) }
+            TextButton(
+                onClick = { onApply(draft) },
+                modifier = Modifier.dpadFocusHighlight(),
+            ) { Text(stringResource(R.string.search_filters_apply)) }
         },
     )
 }
@@ -165,6 +168,7 @@ private fun <T> FilterRow(
                 Modifier
                     .fillMaxWidth()
                     .clickable { expanded = true }
+                    .dpadFocusHighlight()
                     .padding(vertical = RowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -72,10 +72,6 @@
     <string name="liked_videos">点赞</string>
     <string name="share_song">分享歌曲</string>
     <string name="empty_liked">暂无点赞</string>
-    <string name="empty_liked_body">您点赞的内容将出现在这里</string>
-    <string name="empty_liked_videos">暂无已点赞视频</string>
-    <string name="empty_liked_music">暂无已点赞音乐</string>
-    <string name="empty_liked_music_body">您点赞的歌曲会显示在这里</string>
     <string name="song">歌曲</string>
     <string name="video">视频</string>
     <string name="share">分享</string>

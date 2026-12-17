@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButton
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 private val RowPadding = 12.dp
 private val AvatarSize = 48.dp
@@ -46,6 +47,7 @@ internal fun SubscriptionManagerItem(
             modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.medium)
+                .dpadFocusHighlight(MaterialTheme.shapes.medium)
                 .clickable(onClick = onClick)
                 .background(MaterialTheme.colorScheme.surface)
                 .padding(RowPadding),

@@ -43,6 +43,7 @@ import io.github.shivytyahoo.glidetube.data.local.MAX_MINI_BAR_BUTTONS
 import io.github.shivytyahoo.glidetube.data.local.MiniBarButton
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.mini.icon
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.mini.labelRes
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadMoveButtons
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitch
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaMiniBarDefaults
@@ -111,12 +112,27 @@ internal fun MiniButtonsSheet(
         ) {
             items(order.toList(), key = { it.chosenKey() }) { button ->
                 ReorderableItem(reorderState, key = button.chosenKey()) {
+                    val index = order.indexOf(button)
                     ButtonRow(
                         button = button,
                         checked = true,
                         enabled = true,
                         onCheckedChange = { onChange(order.toList() - button) },
                         handle = Modifier.draggableHandle(),
+                        moveButtons = {
+                            DpadMoveButtons(
+                                canMoveUp = index > 0,
+                                canMoveDown = index in 0 until order.lastIndex,
+                                onMoveUp = {
+                                    order.add(index - 1, order.removeAt(index))
+                                    onChange(order.toList())
+                                },
+                                onMoveDown = {
+                                    order.add(index + 1, order.removeAt(index))
+                                    onChange(order.toList())
+                                },
+                            )
+                        },
                     )
                 }
             }
@@ -147,6 +163,7 @@ private fun ButtonRow(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     handle: Modifier?,
+    moveButtons: @Composable () -> Unit = {},
 ) {
     Row(
         modifier =
@@ -173,6 +190,7 @@ private fun ButtonRow(
             color = if (enabled || checked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
+        moveButtons()
         GlideSwitch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }

@@ -58,6 +58,7 @@ internal fun PlayerSettingsSheetHost(
     onDismiss: () -> Unit,
     collapsedHeight: Dp = 0.dp,
     pipAspectRatio: Float? = null,
+    showPictureInPicture: Boolean = true,
     onSheetProgressChange: (Float) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -156,6 +157,7 @@ internal fun PlayerSettingsSheetHost(
             }
         },
         onSleepTimerClick = { screenState.open(PlayerSheet.SleepTimer) },
+        showPictureInPicture = showPictureInPicture,
         sponsorBlockSegmentCount = if (sponsorBlockEnabled) sponsorSegments.count { it.endTime > it.startTime } else 0,
         sponsorBlockOffForVideo = sponsorBlockOffForVideo,
         onSponsorBlockToggle = playerManager::setSponsorBlockOffForVideo,

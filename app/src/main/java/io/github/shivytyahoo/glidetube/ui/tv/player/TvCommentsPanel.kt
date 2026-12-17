@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
@@ -41,7 +42,8 @@ import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerScreenState
  * it that opens the TV composer directly. Reaching the list's own composer at the bottom
  * means stepping through every comment row first, and the system keyboard never rises for
  * it — so the composer lives behind one first-focusable button instead, typed on the app's
- * own letter keyboard. Cancelling the composer returns to the list.
+ * own letter keyboard, and the list's duplicate inline field stays hidden. Reply and edit
+ * open that same keyboard. Cancelling returns to the list.
  */
 @Composable
 internal fun TvCommentsPanel(
@@ -54,54 +56,102 @@ internal fun TvCommentsPanel(
     onRequireSignIn: (() -> Unit)? = null,
 ) {
     var composing by remember { mutableStateOf(false) }
-    BackHandler(enabled = composing) { composing = false }
+    var replyTarget by remember { mutableStateOf<Comment?>(null) }
+    var editTarget by remember { mutableStateOf<Comment?>(null) }
+    val editing = composing || replyTarget != null || editTarget != null
+    BackHandler(enabled = editing) {
+        composing = false
+        replyTarget = null
+        editTarget = null
+    }
     Column(Modifier.fillMaxSize()) {
-        if (composing) {
-            TvCommentComposer(
-                onPost = { text, onResult -> viewModel.postComment(text, onResult) },
-                onCancel = { composing = false },
-                onPosted = { composing = false },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            if (commentsUiState.canPostComment) {
-                val interactionSource = remember { MutableInteractionSource() }
-                Surface(
-                    onClick = { composing = true },
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
-                            .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
-                    shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    interactionSource = interactionSource,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+        when {
+            composing -> {
+                TvCommentComposer(
+                    onPost = { text, onResult -> viewModel.postComment(text, onResult) },
+                    onCancel = { composing = false },
+                    onPosted = { composing = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            replyTarget != null -> {
+                val target = replyTarget
+                TvCommentComposer(
+                    onPost = { text, onResult ->
+                        target?.let { viewModel.postCommentReply(it, text, onResult) } ?: onResult(false)
+                    },
+                    onCancel = { replyTarget = null },
+                    onPosted = { replyTarget = null },
+                    submitLabel = stringResource(R.string.reply),
+                    titleText = stringResource(R.string.reply),
+                    placeholderText = stringResource(R.string.add_reply_placeholder),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            editTarget != null -> {
+                val target = editTarget
+                TvCommentComposer(
+                    onPost = { text, onResult ->
+                        target?.let { viewModel.editComment(it, text, onResult) } ?: onResult(false)
+                    },
+                    onCancel = { editTarget = null },
+                    onPosted = { editTarget = null },
+                    submitLabel = stringResource(R.string.save),
+                    titleText = stringResource(R.string.comment_edit),
+                    initialText = target?.editPrefill ?: target?.text.orEmpty(),
+                    placeholderText = stringResource(R.string.comment_edit_placeholder),
+                    failureText = stringResource(R.string.comment_update_failed),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            else -> {
+                if (commentsUiState.canPostComment) {
+                    val interactionSource = remember { MutableInteractionSource() }
+                    Surface(
+                        onClick = { composing = true },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                                .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        interactionSource = interactionSource,
                     ) {
-                        Icon(Icons.Outlined.Comment, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.write_a_comment),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Outlined.Comment, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = stringResource(R.string.write_a_comment),
+                                style = MaterialTheme.typography.titleMedium,
+                            )
+                        }
                     }
                 }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    PlayerCommentsPanelHost(
+                        videoId = video.id,
+                        screenState = screenState,
+                        viewModel = viewModel,
+                        commentsUiState = commentsUiState,
+                        artworkUrl = video.thumbnailUrl,
+                        onNavigateToChannel = onNavigateToChannel,
+                        onClose = onClose,
+                        onRequireSignIn = onRequireSignIn,
+                        onReplyWithKeyboard = { replyTarget = it },
+                        onEditWithKeyboard = { editTarget = it },
+                        showInlineComposer = false,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
-            PlayerCommentsPanelHost(
-                videoId = video.id,
-                screenState = screenState,
-                viewModel = viewModel,
-                commentsUiState = commentsUiState,
-                artworkUrl = video.thumbnailUrl,
-                onNavigateToChannel = onNavigateToChannel,
-                onClose = onClose,
-                onRequireSignIn = onRequireSignIn,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            )
         }
     }
 }

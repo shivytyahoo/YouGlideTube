@@ -53,14 +53,17 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.shivytyahoo.glidetube.R
-import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
 import io.github.shivytyahoo.glidetube.data.local.availableWith
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.model.Playlist
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
+import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
 import io.github.shivytyahoo.glidetube.innertube.pages.MoodAndGenres
+import io.github.shivytyahoo.glidetube.ui.OnTabReselected
+import io.github.shivytyahoo.glidetube.ui.components.search.SearchFilterDialog
 import io.github.shivytyahoo.glidetube.ui.components.search.SearchSuggestionsPanel
+import io.github.shivytyahoo.glidetube.ui.components.search.SearchTopBarActions
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideConnectedToggleGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
@@ -90,6 +93,8 @@ private val KindSelectorWidth = 320.dp
 fun TvSearchScreen(
     viewModel: SearchViewModel,
     onVideoClick: (Video) -> Unit,
+    onShortsQueue: (ShortsQueueSource) -> Unit,
+    shortsEnabled: Boolean,
     onChannelClick: (Channel) -> Unit,
     onPlaylistClick: (Playlist) -> Unit,
     onPlayTrack: (MusicTrack, List<MusicTrack>, String?) -> Unit,
@@ -108,6 +113,8 @@ fun TvSearchScreen(
     val dimens = LocalTvDimens.current
     val softwareKeyboard = LocalSoftwareKeyboardController.current
     val uiState by viewModel.uiState.collectAsState()
+    val musicUiState by musicViewModel.uiState.collectAsState()
+    val musicQuery by musicViewModel.query.collectAsState()
     val state = rememberSearchState(viewModel)
     val quickActions = sharedQuickActionsViewModel()
     val submitVideo = rememberSearchSubmitter(viewModel, state, quickActions)
@@ -120,13 +127,54 @@ fun TvSearchScreen(
     val text = state.textFieldState
     val kinds = MediaKind.entries.map { GlideToggleOption(it, stringResource(it.labelRes), it.icon) }
 
+    // Music typing is its own state: the video search's typing flag says nothing about
+    // whether the music keyboard should be up.
+    var musicTyping by rememberSaveable(initialKind) {
+        mutableStateOf(initialKind == MediaKind.Music && initialQuery.isBlank())
+    }
+    var showFilters by remember { mutableStateOf(false) }
+
     // As on the phone: a query edited over finished results goes back to those results first.
     BackHandler(enabled = kind != MediaKind.Music && state.isTyping && uiState.query.isNotBlank()) { state.stopTyping() }
+    BackHandler(enabled = kind == MediaKind.Music && musicTyping && musicQuery.isNotBlank()) {
+        musicTyping = false
+    }
+
+    // Rail reselect scrolls back to the top and refreshes, as tapping Search again does
+    // on the phone.
+    OnTabReselected("search") {
+        gridState.scrollToItem(0)
+        pagingItems.refresh()
+    }
 
     fun submit() {
         softwareKeyboard?.hide()
         val query = text.text.toString()
-        if (kind == MediaKind.Music) musicViewModel.performSearch(query) else submitVideo(query, uiState.filters)
+        if (kind == MediaKind.Music) {
+            musicTyping = false
+            musicViewModel.performSearch(query)
+        } else {
+            submitVideo(query, uiState.filters)
+        }
+    }
+
+    fun clearQuery() {
+        text.clearText()
+        if (kind == MediaKind.Music) {
+            musicViewModel.clearSearch()
+            musicTyping = true
+        }
+    }
+
+    // A history or suggestion pick inside the music body sets the music query directly;
+    // mirror it into the shared field and drop the keyboard, or the two diverge.
+    fun onMusicPicked() {
+        val picked = musicViewModel.query.value
+        if (picked.isNotBlank() && text.text.toString() != picked) {
+            text.setTextAndPlaceCursorAtEnd(picked)
+        }
+        musicTyping = false
+        softwareKeyboard?.hide()
     }
 
     // The phone's search page focuses its field on entry and marks typing when the field
@@ -294,9 +342,9 @@ fun TvSearchScreen(
                                 if (
                                     event.key == Key.DirectionCenter &&
                                     event.type == KeyEventType.KeyUp &&
-                                    !state.isTyping
+                                    !(if (kind == MediaKind.Music) musicTyping else state.isTyping)
                                 ) {
-                                    state.startTyping()
+                                    if (kind == MediaKind.Music) musicTyping = true else state.startTyping()
                                     true
                                 } else {
                                     false
@@ -310,10 +358,30 @@ fun TvSearchScreen(
                     active = listening,
                     onClick = { onMicClick() },
                 )
+                if (kind != MediaKind.Music && uiState.query.isNotBlank() && !state.isTyping) {
+                    SearchTopBarActions(
+                        activeFilterCount = uiState.filters.activeCount,
+                        isGridMode = state.isGridMode,
+                        onOpenFilters = { showFilters = true },
+                        onToggleGridMode = state::toggleGridMode,
+                    )
+                }
                 GlideConnectedToggleGroup(
                     options = kinds,
                     selected = kind,
-                    onSelected = { kind = it },
+                    onSelected = { picked ->
+                        kind = picked
+                        if (picked == MediaKind.Music) {
+                            // Keep what was typed: hand the field to music, and show the
+                            // keyboard unless those exact results are already up.
+                            musicViewModel.onQueryChange(text.text.toString())
+                            musicTyping =
+                                !musicUiState.isSearching ||
+                                text.text.toString() != musicViewModel.query.value
+                        } else if (text.text.toString() != uiState.query) {
+                            state.startTyping()
+                        }
+                    },
                     modifier = Modifier.width(KindSelectorWidth),
                 )
             }
@@ -322,7 +390,7 @@ fun TvSearchScreen(
             // move it). While typing, the left half is the app's own letter grid, driven
             // entirely by the remote; the system keyboard, where a TV does raise it, is a
             // bonus on top, never the only way in.
-            val typing = uiState.query.isBlank() || state.isTyping
+            val typing = if (kind == MediaKind.Music) musicTyping else uiState.query.isBlank() || state.isTyping
             if (kind == MediaKind.Music) {
                 if (typing) {
                     Row(
@@ -338,7 +406,7 @@ fun TvSearchScreen(
                                     text.setTextAndPlaceCursorAtEnd(current.dropLast(1))
                                 }
                             },
-                            onClear = { text.clearText() },
+                            onClear = { clearQuery() },
                             onSubmit = { submit() },
                         )
                         Box(modifier = Modifier.weight(1f)) {
@@ -351,8 +419,8 @@ fun TvSearchScreen(
                                 onPlaylistClick = onOpenMusicPlaylist,
                                 onMoodClick = onOpenMood,
                                 onMoodsSeeAll = onOpenMoods,
-                                dismissSearchInput = {},
-                                onSuggestionPicked = {},
+                                dismissSearchInput = { onMusicPicked() },
+                                onSuggestionPicked = { onMusicPicked() },
                             )
                         }
                     }
@@ -366,8 +434,8 @@ fun TvSearchScreen(
                         onPlaylistClick = onOpenMusicPlaylist,
                         onMoodClick = onOpenMood,
                         onMoodsSeeAll = onOpenMoods,
-                        dismissSearchInput = {},
-                        onSuggestionPicked = {},
+                        dismissSearchInput = { onMusicPicked() },
+                        onSuggestionPicked = { onMusicPicked() },
                     )
                 }
             } else if (typing) {
@@ -384,7 +452,7 @@ fun TvSearchScreen(
                                 text.setTextAndPlaceCursorAtEnd(current.dropLast(1))
                             }
                         },
-                        onClear = { text.clearText() },
+                        onClear = { clearQuery() },
                         onSubmit = { submit() },
                     )
                     SearchSuggestionsPanel(
@@ -397,11 +465,13 @@ fun TvSearchScreen(
                         },
                         onHistorySelect = { item ->
                             text.setTextAndPlaceCursorAtEnd(item.query)
-                            submitVideo(item.query, item.filters?.availableWith(false) ?: uiState.filters)
+                            submitVideo(item.query, item.filters?.availableWith(shortsEnabled) ?: uiState.filters)
                         },
                         onFill = text::setTextAndPlaceCursorAtEnd,
                         onDeleteHistoryItem = state::deleteHistoryItem,
                         onClearHistory = state::clearHistory,
+                        deepGlide = state.deepGlide,
+                        onDeepGlideChange = state::setDeepGlideEnabled,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -409,21 +479,32 @@ fun TvSearchScreen(
                 SearchResultsBody(
                     viewModel = viewModel,
                     filters = uiState.filters,
-                    shortsEnabled = false,
-                    isGridMode = false,
-                    feedColumns = HomeFeedColumns.AUTO,
+                    shortsEnabled = shortsEnabled,
+                    isGridMode = state.isGridMode,
+                    feedColumns = state.feedColumns,
                     pagingItems = pagingItems,
                     gridState = gridState,
                     quickActions = quickActions,
                     onVideoClick = onVideoClick,
                     onChannelClick = onChannelClick,
                     onPlaylistClick = onPlaylistClick,
-                    onShortsQueue = {},
+                    onShortsQueue = onShortsQueue,
                     dismissKeyboard = state::stopTyping,
                     maxAutoColumns = dimens.feedMaxColumns,
                     minCellWidth = dimens.feedCardMinWidth,
                 )
             }
+        }
+        if (showFilters) {
+            SearchFilterDialog(
+                filter = uiState.filters,
+                shortsEnabled = shortsEnabled,
+                onApply = {
+                    showFilters = false
+                    viewModel.updateFilters(it)
+                },
+                onDismiss = { showFilters = false },
+            )
         }
     }
 }

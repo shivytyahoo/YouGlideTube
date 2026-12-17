@@ -54,15 +54,15 @@ fun GlideMessageComposer(
 
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            GlideDpadTextField(
                 value = text,
                 onValueChange = {
                     text = it
                     failed = false
                 },
-                placeholder = { Text(stringResource(placeholderRes)) },
+                label = stringResource(placeholderRes),
+                placeholder = stringResource(placeholderRes),
                 enabled = !posting,
-                maxLines = 4,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))

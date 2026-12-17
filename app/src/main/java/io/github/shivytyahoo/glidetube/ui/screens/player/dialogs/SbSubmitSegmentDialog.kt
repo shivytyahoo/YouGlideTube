@@ -16,6 +16,8 @@ import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.SponsorBlockCategories
 import io.github.shivytyahoo.glidetube.data.repository.SponsorBlockRepository
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDialogDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDpadTextField
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.utils.formatDurationMillis
 import io.github.shivytyahoo.glidetube.utils.parseTimestampMs
 import io.github.shivytyahoo.glidetube.utils.sponsorCategoryLabelRes
@@ -79,13 +81,13 @@ internal fun SbSubmitSegmentDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        OutlinedTextField(
+                        GlideDpadTextField(
                             value = startTime,
                             onValueChange = {
                                 startTime = it
                                 startError = false
                             },
-                            label = { Text(stringResource(R.string.sb_submit_start_time)) },
+                            label = stringResource(R.string.sb_submit_start_time),
                             isError = startError,
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -100,13 +102,13 @@ internal fun SbSubmitSegmentDialog(
                                 contentDescription = stringResource(R.string.sb_submit_swap),
                             )
                         }
-                        OutlinedTextField(
+                        GlideDpadTextField(
                             value = endTime,
                             onValueChange = {
                                 endTime = it
                                 endError = false
                             },
-                            label = { Text(stringResource(R.string.sb_submit_end_time)) },
+                            label = stringResource(R.string.sb_submit_end_time),
                             isError = endError,
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -136,6 +138,7 @@ internal fun SbSubmitSegmentDialog(
                             SponsorBlockCategories.submittable.forEachIndexed { idx, category ->
                                 DropdownMenuItem(
                                     text = { Text(submitCategoryLabel(category), style = MaterialTheme.typography.bodyLarge) },
+                                    modifier = Modifier.dpadFocusHighlight(),
                                     onClick = {
                                         selectedCategoryIndex = idx
                                         categoryExpanded = false

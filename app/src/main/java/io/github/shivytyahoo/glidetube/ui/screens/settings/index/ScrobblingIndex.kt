@@ -13,6 +13,7 @@ internal object ScrobblingIndex {
         title: Int,
         section: Int,
         summary: Int? = null,
+        revealVia: String? = null,
     ) = SettingEntry(
         key = "scrobbling.$key",
         title = title,
@@ -20,6 +21,7 @@ internal object ScrobblingIndex {
         keywords = R.string.settings_keywords_scrobbling,
         section = section,
         destination = page,
+        revealVia = revealVia,
     )
 
     private val accounts =
@@ -38,18 +40,23 @@ internal object ScrobblingIndex {
                 R.string.scrobbling_import,
                 accounts.getValue(service).section ?: R.string.scrobbling_title,
                 R.string.scrobbling_import_summary,
+                // Import only appears once the service is signed in.
+                revealVia = accounts.getValue(service).key,
             )
         }
 
     fun import(service: ScrobbleService): SettingEntry = imports.getValue(service)
 
     val ownKey = entry("own_key", R.string.scrobbling_own_key, R.string.scrobbling_lastfm, R.string.scrobbling_own_key_summary)
-    val ownKeyValues = entry("own_key_values", R.string.scrobbling_own_key_values, R.string.scrobbling_lastfm)
+    val ownKeyValues =
+        entry("own_key_values", R.string.scrobbling_own_key_values, R.string.scrobbling_lastfm, revealVia = ownKey.key)
     val nowPlaying =
         entry("now_playing", R.string.scrobbling_now_playing, R.string.scrobbling_options, R.string.scrobbling_now_playing_summary)
     val sendLikes = entry("send_likes", R.string.scrobbling_send_likes, R.string.scrobbling_options, R.string.scrobbling_send_likes_summary)
     val local = entry("local", R.string.scrobbling_local, R.string.scrobbling_options, R.string.scrobbling_local_summary)
-    val sendNow = entry("send_now", R.string.scrobbling_send_now, R.string.scrobbling_options)
+
+    // Send now only appears while scrobbles are waiting; land on the options group.
+    val sendNow = entry("send_now", R.string.scrobbling_send_now, R.string.scrobbling_options, revealVia = nowPlaying.key)
 
     val all =
         ScrobbleService.entries.map(::account) + ScrobbleService.entries.map(::import) +

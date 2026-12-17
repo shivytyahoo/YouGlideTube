@@ -27,7 +27,6 @@
     <string name="cancel">रद्द करें</string>
     <string name="liked">पसंद किए</string>
     <string name="liked_videos">पसंदीदा</string>
-    <string name="empty_liked_body">आपकी लाइक की गई सामग्री यहाँ दिखाई देगी</string>
     <string name="song">गीत</string>
     <string name="video">वीडियो</string>
     <string name="share">सांझा करें</string>
@@ -1093,9 +1092,6 @@
     <string name="player_action_dislike">नापसंद करें</string>
     <string name="action_want_more">ऐसे और विडिओ चाहिए</string>
     <string name="action_not_interested">दिलचस्पी नहीं है</string>
-    <string name="empty_liked_videos">कोई पसंदीदा वीडियो नहीं</string>
-    <string name="empty_liked_music">कोई पसंदीदा संगीत नहीं</string>
-    <string name="empty_liked_music_body">आपके पसंदीदा गीत यहां दिखाई देंगे</string>
     <string name="player_settings_queue_autoplay">कतारबद्ध वीडियो ऑटोप्ले करें</string>
     <string name="player_settings_queue_autoplay_subtitle">प्लेलिस्ट या \'बाद में देखें\' कतार में अगला वीडियो स्वचालित रूप से चलाएं। बंद होने पर भी, आप मैन्युअली स्किप कर सकते हैं।</string>
     <string name="player_settings_autoplay_countdown_title">ऑटोप्ले डिलेअ</string>

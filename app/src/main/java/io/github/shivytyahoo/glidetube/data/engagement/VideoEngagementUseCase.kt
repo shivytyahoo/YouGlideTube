@@ -2,10 +2,11 @@ package io.github.shivytyahoo.glidetube.data.engagement
 
 import android.util.Log
 import io.github.shivytyahoo.glidetube.data.account.AccountSubscriptions
-import io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo
-import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.engagement.InteractionType
+import io.github.shivytyahoo.glidetube.data.local.LibraryLocalStore
+import io.github.shivytyahoo.glidetube.data.local.LikedVideoInfo
 import io.github.shivytyahoo.glidetube.data.model.Channel
+import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -41,6 +42,7 @@ class VideoEngagementUseCase
         private val sessionLikes: SessionLikeState,
         private val signals: VideoEngagementSignals,
         private val accountSubscriptions: AccountSubscriptions,
+        private val libraryLocalStore: LibraryLocalStore,
     ) {
         fun subscriptionState(channelId: String): Flow<Boolean> =
             if (YouTube.isSignedIn()) {
@@ -53,7 +55,7 @@ class VideoEngagementUseCase
                 flowOf(false)
             }
 
-        fun notificationState(channelId: String): Flow<Boolean> = flowOf(false)
+        fun notificationState(channelId: String): Flow<Boolean> = libraryLocalStore.channelNotificationsEnabled(channelId)
 
         fun likeState(videoId: String): Flow<String?> = sessionLikes.likeState(videoId)
 
@@ -131,8 +133,9 @@ class VideoEngagementUseCase
             channelId: String,
             enabled: Boolean,
         ) {
-            // Notification preference was a local-store field; subscriptions are account-only now
-            // and the account API surface here carries no per-channel notification level.
+            // The account carries no per-channel notification level, so the bell is this
+            // device's choice; the background check honours the same muted set.
+            libraryLocalStore.setChannelNotificationsEnabled(channelId, enabled)
         }
 
         /**

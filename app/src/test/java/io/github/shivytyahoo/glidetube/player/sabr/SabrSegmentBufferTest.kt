@@ -104,4 +104,38 @@ class SabrSegmentBufferTest {
 
         assertEquals(0, buffer.bytesBuffered())
     }
+
+    @Test
+    fun appendParksAtTheByteBoundUntilTheReaderDrains() {
+        val buffer = SabrSegmentBuffer(maxBufferedBytes = 4)
+        buffer.appendSegment(byteArrayOf(1, 2, 3, 4))
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val append = executor.submit { buffer.appendSegment(byteArrayOf(5)) }
+            Thread.sleep(150)
+            assertEquals(false, append.isDone)
+
+            assertEquals(4, buffer.read(ByteArray(4), 0, 4))
+            append.get(2, TimeUnit.SECONDS)
+            assertEquals(1, buffer.bytesBuffered())
+        } finally {
+            buffer.close()
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun closeReleasesAProducerParkedOnTheByteBound() {
+        val buffer = SabrSegmentBuffer(maxBufferedBytes = 2)
+        buffer.appendSegment(byteArrayOf(1, 2))
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            val append = executor.submit { buffer.appendSegment(byteArrayOf(3)) }
+            Thread.sleep(150)
+            buffer.close()
+            append.get(2, TimeUnit.SECONDS)
+        } finally {
+            executor.shutdownNow()
+        }
+    }
 }

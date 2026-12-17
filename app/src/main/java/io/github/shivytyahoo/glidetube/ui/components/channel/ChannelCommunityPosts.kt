@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFeedProgress
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
@@ -36,6 +37,7 @@ internal fun ChannelCommunityPosts(
     onCommentsClick: (CommunityPost) -> Unit,
     onShareClick: (CommunityPost) -> Unit,
     onLikeClick: (CommunityPost) -> Unit = {},
+    onVideoClick: (Video) -> Unit = {},
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,6 +100,7 @@ internal fun ChannelCommunityPosts(
                         onCommentsClick = { onCommentsClick(post) },
                         onShareClick = { onShareClick(post) },
                         onLikeClick = { onLikeClick(post) },
+                        onVideoClick = onVideoClick,
                     )
                 }
                 if (hasMore) {

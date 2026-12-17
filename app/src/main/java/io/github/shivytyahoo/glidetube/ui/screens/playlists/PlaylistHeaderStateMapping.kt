@@ -46,21 +46,20 @@ internal fun rememberPlaylistHeaderState(
         metadata = parts.joinToString(" $separator "),
         description = uiState.description,
         note = stringResource(R.string.playlist_unavailable_hidden).takeIf { uiState.hidesUnavailable },
+        // Every video has an i.ytimg.com thumbnail by id, so a cover is never left
+        // blank by a page whose rows and header both arrived without pictures. The
+        // video whose picture the cover shows is named too, so a stored picture that
+        // no longer loads falls back to that video's own thumbnail at the image layer.
         thumbnailUrl =
             videos.firstOrNull { it.thumbnailUrl.isNotBlank() }?.thumbnailUrl
                 ?: uiState.thumbnailUrl.takeIf { it.isNotBlank() }
-                // Every video has an i.ytimg.com thumbnail by id, so a cover is never left
-                // blank by a page whose rows and header both arrived without pictures.
                 ?: videos.firstOrNull()?.let { ThumbnailUrlResolver.buildHighQualityYoutubeThumbnail(it.id) }.orEmpty(),
         thumbnailVideoId =
-            // The video whose picture the cover shows, so a stored picture that no longer
-            // loads falls back to that video's own thumbnail at the image layer.
             videos.firstOrNull { it.thumbnailUrl.isNotBlank() }?.id ?: videos.firstOrNull()?.id.orEmpty(),
         isSaved = uiState.isSaved,
         canSave = !isUserCreated,
         canAddAll = !isUserCreated,
         canEdit = isUserCreated && !uiState.isWatchLater && !uiState.isLikes,
-        canExport = false,
         downloadProgress =
             downloadBatch?.takeUnless { it.isFinished }?.let {
                 if (it.total == 0) {
@@ -70,6 +69,5 @@ internal fun rememberPlaylistHeaderState(
                 }
             },
         isDownloaded = isDownloaded,
-        isInMusicLibrary = null,
     )
 }

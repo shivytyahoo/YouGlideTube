@@ -161,7 +161,6 @@ class HomeChipFeeds
         }
 
         /** Kept for the Home lifecycle: the chips now arrive with the feed itself. */
-        fun refreshChips() = publishChips()
 
         fun select(key: String) {
             val chip = chipFor(key) ?: HomeChip.All

@@ -81,6 +81,8 @@ class AppearanceViewModel
         fun setAppIcon(suffix: String) =
             write {
                 appIconController.apply(suffix)
+                // Persisted so a settings backup can restore the icon on another device.
+                preferences.setSelectedAppIcon(suffix)
                 _appIcon.value = suffix
             }
 
@@ -98,7 +100,6 @@ class AppearanceViewModel
 
         fun setAnimatedBackground(id: String) = write { preferences.setAnimatedBackground(id) }
 
-
         fun setCardLikeButtons(enabled: Boolean) = write { preferences.setVideoCardActionsEnabled(enabled) }
 
         fun setCardMarkWatched(enabled: Boolean) = write { preferences.setVideoCardMarkWatchedEnabled(enabled) }
@@ -112,7 +113,6 @@ class AppearanceViewModel
         fun setMusicTab(enabled: Boolean) = write { preferences.setMusicNavigationEnabled(enabled) }
 
         fun setSearchTab(enabled: Boolean) = write { preferences.setSearchNavigationEnabled(enabled) }
-
 
         fun setHideNavOnScroll(enabled: Boolean) = write { preferences.setBottomNavHideOnScroll(enabled) }
 

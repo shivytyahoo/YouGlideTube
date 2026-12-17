@@ -72,10 +72,6 @@
     <string name="liked_videos">ලයික්ස්</string>
     <string name="share_song">ගීතය බෙදා ගන්න</string>
     <string name="empty_liked">කැමැත්තක් නැත</string>
-    <string name="empty_liked_body">ඔබ කැමති වූ අන්තර්ගතය මෙහි දිස්වනු ඇත</string>
-    <string name="empty_liked_videos">කැමති වූ වීඩියෝ නැත</string>
-    <string name="empty_liked_music">කැමති සංගීතයක් නැත</string>
-    <string name="empty_liked_music_body">ඔබ කැමති ගීත මෙහි දිස්වනු ඇත</string>
     <string name="song">සිංදුව</string>
     <string name="video">වීඩියෝව</string>
     <string name="share">බෙදාගන්න</string>

@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadReadableBlock
 import io.github.shivytyahoo.glidetube.utils.DeviceDetails
 import io.github.shivytyahoo.glidetube.utils.DeviceFactGroup
 import io.github.shivytyahoo.glidetube.utils.copyPlainText
@@ -59,7 +60,7 @@ internal fun DeviceInfoDialog(onDismiss: () -> Unit) {
             if (loaded == null) {
                 Box(Modifier.fillMaxWidth().height(LoadingHeight), contentAlignment = Alignment.Center) { GlideLoadingIndicator() }
             } else {
-                SelectionContainer(Modifier.heightIn(max = ContentMaxHeight).verticalScroll(rememberScrollState())) {
+                SelectionContainer(Modifier.heightIn(max = ContentMaxHeight).verticalScroll(rememberScrollState()).dpadReadableBlock()) {
                     Column(verticalArrangement = Arrangement.spacedBy(GroupSpacing)) {
                         loaded.forEach { group -> FactGroup(group) }
                     }

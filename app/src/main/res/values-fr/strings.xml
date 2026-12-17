@@ -40,7 +40,6 @@
     <string name="liked_videos">J\'aime</string>
     <string name="share_song">Partager la chanson</string>
     <string name="empty_liked">Pas de « J\'aime »</string>
-    <string name="empty_liked_body">Les contenus que vous avez aimés s\'afficheront ici</string>
     <string name="song">Chanson</string>
     <string name="video">Vidéo</string>
     <string name="share">Partager</string>
@@ -1513,9 +1512,6 @@
     <string name="history_sort_oldest">Les plus anciens en premier</string>
     <string name="history_no_results">Aucun historique correspondant</string>
     <string name="history_no_results_body">Essayez une autre recherche ou un autre filtre</string>
-    <string name="empty_liked_videos">Aucune vidéo aimée</string>
-    <string name="empty_liked_music">Aucune musique préférée</string>
-    <string name="empty_liked_music_body">Les titres que vous aimez s\'afficheront ici</string>
     <string name="playlist_sort_options">Options de tri des playlists</string>
     <string name="playlist_sort_manual">Manuel</string>
     <string name="playlist_sort_date_added_newest">Date d\'ajout (la plus récente)</string>

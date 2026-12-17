@@ -46,6 +46,7 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsTarget
 import io.github.shivytyahoo.glidetube.ui.components.settings.nav
 import io.github.shivytyahoo.glidetube.ui.components.settings.notice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.CustomThemeIndex
 import io.github.shivytyahoo.glidetube.ui.theme.CustomTheme
 import io.github.shivytyahoo.glidetube.ui.theme.ThemeCatalog
@@ -273,6 +274,7 @@ private fun CustomThemeRow(
 
     SegmentedListItem(
         onClick = onEdit,
+        modifier = Modifier.dpadFocusHighlight(shape),
         verticalAlignment = Alignment.CenterVertically,
         shapes = ListItemDefaults.shapes(shape = shape),
         colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),

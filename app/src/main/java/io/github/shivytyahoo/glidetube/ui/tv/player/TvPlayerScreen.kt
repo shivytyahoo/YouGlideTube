@@ -57,12 +57,16 @@ import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.player.subtitle.SubtitleChoice
+import io.github.shivytyahoo.glidetube.ui.components.rememberDeArrowResult
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.HdrBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.SaveVideoSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.card.LocalVideoCardPreferences
+import io.github.shivytyahoo.glidetube.ui.components.shared.card.rememberKnownOriginalTitle
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.videoMetadataLine
+import io.github.shivytyahoo.glidetube.ui.components.videoplayer.UpcomingVideoOverlay
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.VideoPlayerSurface
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.PlayerControlActions
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.ScrimEdge
@@ -109,6 +113,8 @@ fun TvPlayerScreen(
     onClose: () -> Unit,
     onOpenChannel: (String) -> Unit,
     modifier: Modifier = Modifier,
+    /** Back with the controls hidden shrinks to the mini bar instead of closing, when offered. */
+    onMinimize: (() -> Unit)? = null,
 ) {
     val manager = remember { EnhancedPlayerManager.getInstance() }
     val playerState by manager.playerState.collectAsStateWithLifecycle()
@@ -368,7 +374,7 @@ fun TvPlayerScreen(
             }
 
             !overlayController.onBack() -> {
-                onClose()
+                if (onMinimize != null) onMinimize() else onClose()
             }
         }
     }
@@ -470,8 +476,15 @@ fun TvPlayerScreen(
                         ),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // DeArrow and original titles apply in the TV player as on cards and the
+                // phone player; both are opt-in settings.
+                val cardPreferences = LocalVideoCardPreferences.current
+                val deArrowTitle =
+                    rememberDeArrowResult(video, cardPreferences.deArrowEnabled, useRandomFrame = false)?.title
+                val originalTitle =
+                    rememberKnownOriginalTitle(video.id, cardPreferences.originalTitlesEnabled)
                 Text(
-                    text = video.title,
+                    text = deArrowTitle ?: originalTitle ?: video.title,
                     style = MaterialTheme.typography.titleLarge,
                     color = PlayerScrimContent,
                     maxLines = 2,
@@ -484,7 +497,7 @@ fun TvPlayerScreen(
                                 .filter(String::isNotBlank)
                                 .joinToString(" • ")
                         } else {
-                            videoMetadataLine(video = video, isUpcoming = false, includeChannel = true)
+                            videoMetadataLine(video = video, isUpcoming = uiState.isUpcoming, includeChannel = true)
                         },
                     style = MaterialTheme.typography.bodyMedium,
                     color = PlayerScrimContentSecondary,
@@ -507,7 +520,13 @@ fun TvPlayerScreen(
                                 stringResource(
                                     if (uiState.isSubscribed) R.string.subscribed else R.string.subscribe,
                                 ),
-                            onClick = { viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl) },
+                            onClick = {
+                                if (!YouTube.isSignedIn()) {
+                                    showSignIn = true
+                                } else {
+                                    viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl)
+                                }
+                            },
                         )
                     }
                 }
@@ -534,6 +553,7 @@ fun TvPlayerScreen(
                     onPlayPause = { perform(TvPlayerAction.TOGGLE_PLAYBACK, 0) },
                     onPrevious = { perform(TvPlayerAction.PREVIOUS, 0) },
                     onNext = { perform(TvPlayerAction.NEXT, 0) },
+                    onStepFrame = manager::stepFrame,
                 ),
             utilityActions =
                 TvPlayerUtilityActions(
@@ -543,6 +563,7 @@ fun TvPlayerScreen(
                     onLiveChat = { openSheet(PlayerSheet.LiveChat(fullscreen = true)) },
                     onInfo = { openSheet(PlayerSheet.Description) },
                     onSettings = { openSheet(PlayerSheet.Settings()) },
+                    onMore = { openSheet(PlayerSheet.More) },
                     onDownload = { openSheet(PlayerSheet.Download) },
                     onLike = {
                         if (!YouTube.isSignedIn()) {
@@ -585,6 +606,12 @@ fun TvPlayerScreen(
                 )
             },
             likeCountText = likeCountText,
+            isAtLiveEdge = playerState.isAtLiveEdge,
+            onGoLive = { manager.seekToLiveEdge(resetSpeed = true) },
+            showFrameStep =
+                overlayPreferences.frameStepButtonsEnabled && !playerState.isPlaying &&
+                    !playerState.isLive && !playerState.hasEnded && screenState.duration > 0L,
+            onStepFrame = manager::stepFrame,
         )
 
         SponsorBlockSkipButton(
@@ -594,6 +621,7 @@ fun TvPlayerScreen(
             controlsVisible = overlayState.mode != TvOverlayMode.HIDDEN,
             playbackEnded = playerState.hasEnded,
             onSkipClick = manager::skipToSegmentEnd,
+            autoFocusOnDpad = overlayState.mode == TvOverlayMode.TRANSPORT,
             modifier =
                 Modifier
                     .align(Alignment.TopEnd)
@@ -615,6 +643,7 @@ fun TvPlayerScreen(
             // The prompt is only for a signed-out viewer: a signed-in session
             // without create params must not be told to sign in again.
             onRequireSignIn = if (!YouTube.isSignedIn()) ({ showSignIn = true }) else null,
+            onBackgroundPlay = onMinimize,
         )
 
         Box(modifier = Modifier.fillMaxSize().focusRequester(countdownFocusRequester)) {
@@ -625,12 +654,28 @@ fun TvPlayerScreen(
         // STATE_READY, so a spinner over it is always a stale flag, not a
         // stall. A genuine stall has isPlaying=false and still shows it.
         // The seek bar alone shows it too, while a seek rebuffers.
+        if (uiState.isUpcoming) {
+            UpcomingVideoOverlay(
+                title = video.title,
+                releaseTimeMs = uiState.upcomingReleaseTimeMs,
+                isReminderSet = uiState.isUpcomingReminderSet,
+                onToggleReminder = viewModel::toggleUpcomingReminder,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
         TvPlayerStatus(
             loading =
                 (overlayState.mode == TvOverlayMode.HIDDEN || overlayState.mode == TvOverlayMode.SEEK) && !playerState.isPlaying &&
                     (uiState.isLoading || playerState.isBuffering),
-            error = uiState.error?.let { error -> uiState.errorHint?.let { hint -> "$error\n$hint" } ?: error },
+            error =
+                if (uiState.isUpcoming) {
+                    null
+                } else {
+                    uiState.error?.let { error -> uiState.errorHint?.let { hint -> "$error\n$hint" } ?: error }
+                },
             onRetry = viewModel::retryLoadVideo,
+            onResetSession = if (uiState.errorOffersSessionReset) viewModel::resetSessionAndRetry else null,
             modifier = Modifier.align(Alignment.Center),
         )
     }

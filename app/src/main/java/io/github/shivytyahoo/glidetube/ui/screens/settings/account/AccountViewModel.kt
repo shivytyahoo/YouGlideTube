@@ -51,13 +51,17 @@ internal class AccountViewModel
             val wasSignedIn = accountSessionManager.isSignedIn
             if (wasSignedIn) {
                 // An OAuth entry carries no cookie: removing its row alone would
-                // leave its token live and the app signed in with no account.
+                // leave its token live and the app signed in with no account. The
+                // same applies when the last saved account goes and a stored OAuth
+                // session would otherwise silently take over as a different account.
                 val wasOAuth = activeAccount.value?.cookie.isNullOrBlank()
                 accountSessionManager.signOutActive()
-                if (wasOAuth) {
+                if (wasOAuth || !accountSessionManager.isSignedIn) {
                     oauthSessionManager.signOut()
-                    YouTube.useLoginForBrowse = false
-                    HomeFeedCache.clear()
+                    if (!accountSessionManager.isSignedIn) {
+                        YouTube.useLoginForBrowse = false
+                        HomeFeedCache.clear()
+                    }
                 }
             } else {
                 oauthSessionManager.signOut()

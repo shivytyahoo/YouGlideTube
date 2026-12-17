@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.innertube.pages.explore.ExploreDestination
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDropdownFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.categories.CATEGORY_TABS
 import io.github.shivytyahoo.glidetube.ui.screens.categories.CategorySubTab
 
@@ -80,6 +81,7 @@ internal fun CategorySubTabMenu(
                         expanded = false
                         onSelect(subTab)
                     },
+                    modifier = Modifier.dpadFocusHighlight(),
                 )
             }
         }

@@ -65,10 +65,6 @@
     <string name="liked_videos">Lajky</string>
     <string name="share_song">Sdílet hudbu</string>
     <string name="empty_liked">Žádné Lajky</string>
-    <string name="empty_liked_body">Váš lajkovaný content bude zde</string>
-    <string name="empty_liked_videos">Žádné lajkované videa</string>
-    <string name="empty_liked_music">Žádná lajkovaná hudba</string>
-    <string name="empty_liked_music_body">Hudba kterou jste lajkovali se zobrazí zde</string>
     <string name="song">Hudba</string>
     <string name="video">Videa</string>
     <string name="subscriptions_search_placeholder">Hledat odběry...</string>

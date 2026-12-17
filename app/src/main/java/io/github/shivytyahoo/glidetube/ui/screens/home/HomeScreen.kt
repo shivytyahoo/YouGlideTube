@@ -73,7 +73,6 @@ fun HomeScreen(
     onOpenSearch: (String) -> Unit = {},
     onNavigateToHistory: () -> Unit = {},
     onOpenShortsFeed: () -> Unit = {},
-    onPlayMix: (videos: List<Video>, title: String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
@@ -207,7 +206,6 @@ fun HomeScreen(
                         isListView = homeViewMode == HomeViewMode.LIST,
                         homeFeedEnabled = homeFeedEnabled,
                         onVideoClick = onVideoClick,
-                        onPlayMix = onPlayMix,
                         onShortClick = onShortClick,
                         onNavigateToHistory = onNavigateToHistory,
                         onOpenShortsFeed = onOpenShortsFeed,

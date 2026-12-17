@@ -69,10 +69,6 @@
     <string name="liked_videos">Đã thích</string>
     <string name="share_song">Chia sẻ bài hát</string>
     <string name="empty_liked">Chưa có bài thích</string>
-    <string name="empty_liked_body">Nội dung bạn thích sẽ hiển thị tại đây</string>
-    <string name="empty_liked_videos">Chưa có video đã thích</string>
-    <string name="empty_liked_music">Chưa có nhạc đã thích</string>
-    <string name="empty_liked_music_body">Bài hát bạn thích sẽ hiển thị tại đây</string>
     <string name="song">Bài hát</string>
     <string name="video">Video</string>
     <string name="share">Chia sẻ</string>

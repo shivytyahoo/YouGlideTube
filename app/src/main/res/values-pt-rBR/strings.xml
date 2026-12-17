@@ -34,7 +34,6 @@
     <string name="liked_videos">Curtidos</string>
     <string name="share_song">Compartilhar música</string>
     <string name="empty_liked">Sem curtidas</string>
-    <string name="empty_liked_body">O conteúdo que você curtiu aparecerá aqui</string>
     <string name="song">Música</string>
     <string name="video">Vídeo</string>
     <string name="share">Compartilhar</string>
@@ -302,9 +301,6 @@
     <string name="history_tab_shorts">Shorts</string>
     <string name="history_tab_local_videos">Vídeos locais</string>
     <string name="history_tab_local_music">Músicas locais</string>
-    <string name="empty_liked_videos">Não há vídeos curtidos</string>
-    <string name="empty_liked_music">Não há músicas curtidas</string>
-    <string name="empty_liked_music_body">As músicas que você curtir aparecerão aqui</string>
     <string name="subscriptions_last_refreshed_time_only_template">Última atualização %1$s</string>
     <string name="local_media_scanning">Escaneando seu dispositivo…</string>
     <string name="local_media_rescan">Escanear novamente</string>

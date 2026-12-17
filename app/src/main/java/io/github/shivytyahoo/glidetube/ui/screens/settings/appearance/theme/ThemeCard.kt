@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 private val CardPadding = 16.dp
 private val CardSpacing = 16.dp
@@ -72,10 +73,12 @@ internal fun ThemeCard(
     OutlinedCard(
         onClick = onClick,
         modifier =
-            modifier.semantics {
-                role = Role.RadioButton
-                this.selected = selected
-            },
+            modifier
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
+                .semantics {
+                    role = Role.RadioButton
+                    this.selected = selected
+                },
         shape = MaterialTheme.shapes.large,
         colors =
             CardDefaults.outlinedCardColors(

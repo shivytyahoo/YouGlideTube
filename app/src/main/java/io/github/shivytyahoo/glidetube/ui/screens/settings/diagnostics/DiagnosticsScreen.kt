@@ -23,6 +23,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +73,11 @@ internal fun DiagnosticsScreen(
     val session by viewModel.session.collectAsStateWithLifecycle()
     val crashes by viewModel.crashes.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(DiagnosticsTab.SESSION) }
+
+    // A search for clearing crashes lands on that row, which lives on the crashes tab.
+    LaunchedEffect(highlight) {
+        if (highlight == DiagnosticsIndex.clearCrashes.key) tab = DiagnosticsTab.CRASHES
+    }
     var dialog by rememberSaveable { mutableStateOf<DiagnosticsDialog?>(null) }
 
     val device = viewModel.device

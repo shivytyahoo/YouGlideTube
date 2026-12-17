@@ -17,10 +17,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -31,8 +31,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.music.DownloadedTrack
-import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
+import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
 import io.github.shivytyahoo.glidetube.ui.OnTabReselected
 import io.github.shivytyahoo.glidetube.ui.components.layout.flowBottomContentPadding
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
@@ -40,8 +40,8 @@ import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideTopBar
 import io.github.shivytyahoo.glidetube.ui.components.library.LibraryNavigationRow
 import io.github.shivytyahoo.glidetube.ui.components.library.LibrarySection
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
-import io.github.shivytyahoo.glidetube.ui.components.shared.GlidePullToRefreshBox
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideMaxContentWidth
+import io.github.shivytyahoo.glidetube.ui.components.shared.GlidePullToRefreshBox
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
 
 private val ListVerticalPadding = 12.dp
@@ -66,7 +66,6 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
-    val shortsEnabled by viewModel.shortsEnabled.collectAsStateWithLifecycle()
     val shelfPreviewsEnabled by viewModel.shelfPreviewsEnabled.collectAsStateWithLifecycle()
     val separatePlaylistKinds by viewModel.separatePlaylistKinds.collectAsStateWithLifecycle()
     val isLibraryEmpty by viewModel.isLibraryEmpty.collectAsStateWithLifecycle()
@@ -112,7 +111,7 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(ShelfSpacing),
             ) {
                 val hidden = hiddenSections ?: return@LazyColumn
-                val contentSections = visibleContentSections(hidden, separatePlaylistKinds, shortsEnabled)
+                val contentSections = visibleContentSections(hidden, separatePlaylistKinds)
                 val settingsSections = visibleSettingsSections(hidden)
                 if (shelfPreviewsEnabled && isLibraryEmpty) {
                     item(key = "library-empty", contentType = "empty") {
@@ -198,8 +197,10 @@ internal fun LazyListScope.libraryShelves(
                 item(key = section.name, contentType = "playlist-shelf") {
                     LibraryPlaylistsShelf(
                         section = section,
+                        // One account list backs both kinds: the combined shelf shows it
+                        // once as video cards, the music shelf as album cards.
                         videoPlaylistsFlow = viewModel.playlists.takeIf { section != LibrarySection.MUSIC_PLAYLISTS },
-                        musicPlaylistsFlow = viewModel.musicPlaylists.takeIf { section != LibrarySection.VIDEO_PLAYLISTS },
+                        musicPlaylistsFlow = viewModel.musicPlaylists.takeIf { section == LibrarySection.MUSIC_PLAYLISTS },
                         onTitleClick = onTitleClick,
                         onVideoPlaylistClick = onPlaylistClick,
                         onMusicPlaylistClick = onMusicPlaylistClick,

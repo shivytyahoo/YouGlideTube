@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 class SabrSegmentBuffer(
     private val zeroByteTimeoutMs: Long = ZERO_BYTE_TIMEOUT_MS,
+    private val maxBufferedBytes: Long = MAX_BUFFERED_BYTES,
 ) {
     private val queue = LinkedBlockingQueue<ByteArray>()
     private var currentChunk: ByteArray? = null
@@ -20,12 +21,32 @@ class SabrSegmentBuffer(
     private val bytesAppended = AtomicLong(0)
     private val bytesRead = AtomicLong(0)
 
+    // Bumped by close/reset so a producer parked on the byte bound drops its stale
+    // segment instead of appending it into the next session.
+    private val generation = AtomicLong(0)
+
     fun appendSegment(data: ByteArray) {
-        if (closed.get()) return
-        if (data.isNotEmpty()) {
-            bytesAppended.addAndGet(data.size.toLong())
-            queue.put(data)
+        if (closed.get() || data.isEmpty()) return
+        // Hard byte bound with backpressure. The orchestrator's allow-gate only
+        // checks between requests, so one huge response could queue unbounded
+        // bytes ahead of a paused/slow player on a 2 GB TV. Parking the fetch
+        // thread here is safe: the reader drains independently, and close/reset
+        // (seek, teardown) releases the wait. A single segment larger than the
+        // bound still passes once the buffer is below it, so it cannot deadlock.
+        val appendGeneration = generation.get()
+        while (!closed.get() && generation.get() == appendGeneration &&
+            bytesBuffered() >= maxBufferedBytes
+        ) {
+            try {
+                Thread.sleep(BACKPRESSURE_POLL_MS)
+            } catch (error: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
         }
+        if (closed.get() || generation.get() != appendGeneration) return
+        bytesAppended.addAndGet(data.size.toLong())
+        queue.put(data)
     }
 
     /** Bytes appended but not yet read: how far the fetch has run ahead of the player. */
@@ -111,6 +132,7 @@ class SabrSegmentBuffer(
     }
 
     fun close() {
+        generation.incrementAndGet()
         closed.set(true)
         queue.clear()
         currentChunk = null
@@ -118,6 +140,7 @@ class SabrSegmentBuffer(
     }
 
     fun reset() {
+        generation.incrementAndGet()
         queue.clear()
         currentChunk = null
         currentOffset = 0
@@ -132,5 +155,10 @@ class SabrSegmentBuffer(
         // (and reaches recovery) before the follow-up loop gives up on it.
         const val ZERO_BYTE_TIMEOUT_MS = 60_000L
         const val POLL_SLICE_MS = 250L
+
+        // Above the orchestrator gate's 24 MB total lead, so normal fetching never
+        // parks here; only a runaway response meets the bound.
+        const val MAX_BUFFERED_BYTES = 32L * 1024L * 1024L
+        const val BACKPRESSURE_POLL_MS = 50L
     }
 }

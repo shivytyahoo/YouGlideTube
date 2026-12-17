@@ -257,11 +257,6 @@ class PlayerCacheManager(
     }
 
     /**
-     * Check if cache is initialized and available.
-     */
-    fun isCacheAvailable(): Boolean = cache != null
-
-    /**
      * Records which video [urls] belong to, so a refusal of one of them mid-playback can be served
      * from a replacement of the same file instead of failing the player.
      */

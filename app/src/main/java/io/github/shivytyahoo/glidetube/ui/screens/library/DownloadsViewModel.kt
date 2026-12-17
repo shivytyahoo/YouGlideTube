@@ -191,9 +191,23 @@ class DownloadsViewModel
             viewModelScope.launch { musicDownloadManager.deleteDownload(videoId) }
         }
 
-        fun deleteDownloads(ids: Set<String>) {
-            val musicIds = allTracks.value.mapTo(HashSet()) { it.track.videoId }
-            ids.forEach { id -> if (id in musicIds) deleteMusicDownload(id) else deleteVideoDownload(id) }
+        fun deleteDownloads(
+            ids: Set<String>,
+            audioOnly: Boolean,
+        ) {
+            // The same video can be downloaded as video and as audio; the tab the
+            // viewer deleted from decides which finished copy goes. An incomplete
+            // download is cancelled first either way, so it cannot keep running.
+            val incompleteIds =
+                (_uiState.value.incompleteVideoDownloads + _uiState.value.incompleteMusicDownloads)
+                    .mapTo(HashSet()) { it.download.videoId }
+            ids.forEach { id ->
+                when {
+                    id in incompleteIds -> deleteVideoDownload(id)
+                    audioOnly -> deleteMusicDownload(id)
+                    else -> deleteVideoDownload(id)
+                }
+            }
         }
 
         fun pauseVideoDownload(videoId: String) {
@@ -265,8 +279,9 @@ class DownloadsViewModel
         }
 
         private fun scan(reportNone: Boolean) {
+            if (_uiState.value.isScanning) return
+            _uiState.update { it.copy(isScanning = true) }
             viewModelScope.launch {
-                _uiState.update { it.copy(isScanning = true) }
                 val count = recoveryScanner.scanAndRecoverDownloads()
                 refreshTick.update { it + 1 }
                 _uiState.update { it.copy(isScanning = false) }

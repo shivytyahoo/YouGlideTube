@@ -256,8 +256,6 @@ class HomeViewModel
 
         fun refreshSelectedChip() = chipFeeds.refreshSelected()
 
-        fun loadMoreSelectedChip() = chipFeeds.loadMore()
-
         fun retryChipLoadMore() = chipFeeds.retryLoadMore()
 
         fun onChipViewportChanged(lastVisibleVideoIndex: Int) = chipFeeds.loadMoreIfNearEnd(lastVisibleVideoIndex)

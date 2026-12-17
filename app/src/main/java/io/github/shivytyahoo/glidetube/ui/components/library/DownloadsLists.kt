@@ -169,6 +169,7 @@ internal fun MusicDownloadsList(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
     onMusicClick: (List<DownloadedTrack>, Int) -> Unit,
+    onDelete: (id: String, title: String) -> Unit,
     onHomeClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -204,6 +205,7 @@ internal fun MusicDownloadsList(
                     selectionMode = selection.active,
                     selected = track.track.videoId in selection.ids,
                     onClick = { if (selection.active) selection.onToggle(track.track.videoId) else onMusicClick(tracks, index) },
+                    onDeleteClick = { onDelete(track.track.videoId, track.track.title) },
                     modifier = animateMediaGridItem(),
                 )
             }

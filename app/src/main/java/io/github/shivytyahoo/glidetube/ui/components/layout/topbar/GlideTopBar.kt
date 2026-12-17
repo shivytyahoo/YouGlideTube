@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.LocalForwardNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -102,7 +103,7 @@ fun GlideTopBar(
         forwardNavigation?.canGoForward ?: MutableStateFlow(false)
     }.collectAsStateWithLifecycle()
     val forwardButton: @Composable () -> Unit = {
-        IconButton(onClick = { forwardNavigation?.goForward() }) {
+        IconButton(onClick = { forwardNavigation?.goForward() }, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                 contentDescription = stringResource(R.string.btn_forward),
@@ -121,7 +122,7 @@ fun GlideTopBar(
 
                 onBack != null -> {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack) {
+                        IconButton(onClick = onBack, modifier = Modifier.dpadFocusHighlight()) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.btn_back),

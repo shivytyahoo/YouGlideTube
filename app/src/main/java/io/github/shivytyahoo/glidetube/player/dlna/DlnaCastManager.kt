@@ -114,6 +114,9 @@ object DlnaCastManager {
         discoveryJob = null
         releaseMulticastLock()
         _isDiscovering.value = false
+        // Discovery starts the proxy so a picked device can connect at once; leaving the
+        // picker without casting must not leave that server running for the session.
+        if (!isCasting) proxy.stop()
     }
 
     private suspend fun discoverDevices() {

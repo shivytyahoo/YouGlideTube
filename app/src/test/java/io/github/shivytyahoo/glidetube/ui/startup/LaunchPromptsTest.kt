@@ -9,34 +9,34 @@ import org.junit.Test
 
 class LaunchPromptsTest {
     @Test
-    fun `the donation prompt waits for the update check and stands down when the update page opened`() =
+    fun `the update prompt resolution waits for the check and reports when the page opened`() =
         runTest {
             val prompts = LaunchPrompts()
-            val allowed = async { prompts.donationMayShow() }
+            val resolved = async { prompts.updatePromptResolved() }
             runCurrent()
-            assertThat(allowed.isCompleted).isFalse()
+            assertThat(resolved.isCompleted).isFalse()
 
             prompts.updateCheckFinished(shownUpdate = true)
 
-            assertThat(allowed.await()).isFalse()
+            assertThat(resolved.await()).isTrue()
         }
 
     @Test
-    fun `no update found lets the donation prompt show`() =
+    fun `no update found resolves as not shown`() =
         runTest {
             val prompts = LaunchPrompts()
             prompts.updateCheckFinished(shownUpdate = false)
 
-            assertThat(prompts.donationMayShow()).isTrue()
+            assertThat(prompts.updatePromptResolved()).isFalse()
         }
 
     @Test
-    fun `a check that never finishes does not block the donation prompt forever`() =
+    fun `a check that never finishes does not block forever`() =
         runTest {
             val prompts = LaunchPrompts()
-            val allowed = async { prompts.donationMayShow(waitMs = 1_000) }
+            val resolved = async { prompts.updatePromptResolved(waitMs = 1_000) }
             advanceTimeBy(1_001)
 
-            assertThat(allowed.await()).isTrue()
+            assertThat(resolved.await()).isFalse()
         }
 }

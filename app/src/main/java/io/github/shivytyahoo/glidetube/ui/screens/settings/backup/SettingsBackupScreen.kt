@@ -18,6 +18,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.SettingsBackup
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsPage
 import io.github.shivytyahoo.glidetube.ui.components.settings.nav
+import io.github.shivytyahoo.glidetube.ui.components.settings.notice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.BackupIndex
 import kotlinx.coroutines.launch
@@ -76,6 +77,7 @@ internal fun SettingsBackupScreen(
                 },
             )
         }
+        notice(key = "backup.secrets", text = { stringResource(R.string.backup_secrets_excluded) })
         group(key = "backup.import", header = R.string.settings_backup_tab_import) {
             nav(
                 BackupIndex.import,

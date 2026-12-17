@@ -56,6 +56,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.player.RepeatMode
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitch
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberReorderableLazyListState
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -152,6 +153,9 @@ internal fun QueueList(
     val playNextLabel = stringResource(R.string.play_next)
     val moveToEndLabel = stringResource(R.string.queue_move_to_end)
     val removeLabel = stringResource(R.string.remove_from_queue)
+    val moveUpLabel = stringResource(R.string.move_up)
+    val moveDownLabel = stringResource(R.string.move_down)
+    val addToQueueLabel = stringResource(R.string.add_to_queue)
 
     LazyColumn(
         state = listState,
@@ -187,6 +191,20 @@ internal fun QueueList(
                     rowKey = localKeys.getOrNull(index) ?: track.videoId,
                     onClick = { actions.onTrackClick(index) },
                     onSwipe = { swipe -> onQueueSwipe(swipe, index) },
+                    menuActions =
+                        if (isCurrent) {
+                            emptyList()
+                        } else {
+                            buildList {
+                                add(playNextLabel to { onQueueSwipe(QueueRowSwipe.PLAY_NEXT, index) })
+                                if (index > 0) add(moveUpLabel to { actions.onMoveTrack(index, index - 1) })
+                                if (index < localQueue.lastIndex) {
+                                    add(moveDownLabel to { actions.onMoveTrack(index, index + 1) })
+                                }
+                                add(moveToEndLabel to { onQueueSwipe(QueueRowSwipe.MOVE_TO_END, index) })
+                                add(removeLabel to { onQueueSwipe(QueueRowSwipe.REMOVE, index) })
+                            }
+                        },
                     modifier =
                         Modifier
                             .graphicsLayer {
@@ -226,6 +244,7 @@ internal fun QueueList(
                         .animateItem()
                         .padding(top = 10.dp, bottom = 4.dp)
                         .clip(RoundedCornerShape(16.dp))
+                        .dpadFocusHighlight(RoundedCornerShape(16.dp))
                         .clickable { actions.onToggleEndlessRadio(!endlessRadioEnabled) }
                         .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -269,6 +288,25 @@ internal fun QueueList(
                         onSwipe = { swipe ->
                             if (swipe == QueueRowSwipe.PLAY_NEXT) actions.onPlayNextRadio(track) else actions.onAddRadioToQueue(track)
                         },
+                        menuActions =
+                            listOf(
+                                playNextLabel to { actions.onPlayNextRadio(track) },
+                                addToQueueLabel to { actions.onAddRadioToQueue(track) },
+                            ),
+                        modifier =
+                            Modifier.semantics {
+                                customActions =
+                                    listOf(
+                                        CustomAccessibilityAction(playNextLabel) {
+                                            actions.onPlayNextRadio(track)
+                                            true
+                                        },
+                                        CustomAccessibilityAction(addToQueueLabel) {
+                                            actions.onAddRadioToQueue(track)
+                                            true
+                                        },
+                                    )
+                            },
                     )
                 }
             }

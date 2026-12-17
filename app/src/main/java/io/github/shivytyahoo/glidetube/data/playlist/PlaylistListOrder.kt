@@ -25,7 +25,9 @@ fun List<PlaylistInfo>.sortedFor(order: PlaylistListOrder): List<PlaylistInfo> =
         }
 
         PlaylistListOrder.OLDEST -> {
-            sortedBy { it.createdAt }
+            // Account playlists carry no creation time; the account list itself is
+            // newest-first, so oldest is that list reversed.
+            if (none { it.createdAt > 0L }) asReversed() else sortedBy { it.createdAt }
         }
 
         PlaylistListOrder.NAME -> {
@@ -37,3 +39,10 @@ fun List<PlaylistInfo>.sortedFor(order: PlaylistListOrder): List<PlaylistInfo> =
             sortedWith(compareBy<PlaylistInfo> { it.position }.thenByDescending { it.createdAt })
         }
     }
+
+/** Stamps each playlist with its place in the viewer's Custom arrangement; unlisted ones keep position 0. */
+fun List<PlaylistInfo>.withCustomPositions(customOrder: List<String>): List<PlaylistInfo> {
+    if (customOrder.isEmpty()) return this
+    val positions = customOrder.withIndex().associate { (index, id) -> id to index + 1 }
+    return map { playlist -> playlist.copy(position = positions[playlist.id] ?: 0) }
+}

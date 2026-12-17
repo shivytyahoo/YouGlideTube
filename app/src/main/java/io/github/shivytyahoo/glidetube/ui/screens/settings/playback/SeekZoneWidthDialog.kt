@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.DoubleTapSeekZone
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 private const val DIAGRAM_ASPECT_RATIO = 16f / 9f
 
@@ -92,15 +94,17 @@ internal fun SeekZoneWidthDialog(
                 )
                 DoubleTapSeekZone.entries.forEachIndexed { index, zone ->
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SeekZoneOption(
-                        zone = zone,
-                        selected = zone == selected,
-                        stepSeconds = stepSeconds,
-                        onClick = {
-                            onSelect(zone)
-                            onDismiss()
-                        },
-                    )
+                    DpadSelectedFocus(selected = zone == selected) {
+                        SeekZoneOption(
+                            zone = zone,
+                            selected = zone == selected,
+                            stepSeconds = stepSeconds,
+                            onClick = {
+                                onSelect(zone)
+                                onDismiss()
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -138,6 +142,7 @@ private fun SeekZoneOption(
             Modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(vertical = OptionPadding),
         verticalArrangement = Arrangement.spacedBy(OptionSpacing),

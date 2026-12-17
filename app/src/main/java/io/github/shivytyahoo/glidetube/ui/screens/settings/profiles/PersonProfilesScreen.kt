@@ -31,9 +31,22 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.nav
 import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.ProfilesIndex
 
-private enum class PinPurpose { SWITCH, SET }
+private enum class PinPurpose {
+    SWITCH,
+
+    /** Entering the new PIN (first set, or after the current one was verified). */
+    SET,
+
+    /** Proving the current PIN before it may be changed or removed. */
+    VERIFY_CHANGE,
+
+    /** Proving the current PIN before the person may be deleted. */
+    VERIFY_DELETE,
+}
 
 /**
  * People on this device. A row tap switches to that person (their PIN first, when they have
@@ -83,7 +96,10 @@ internal fun PersonProfilesScreen(
                                 IconButton(
                                     onClick = {
                                         pinFor = person
-                                        pinPurpose = PinPurpose.SET
+                                        // Changing or removing a PIN first proves the current
+                                        // one, so anyone holding the remote cannot strip it.
+                                        pinPurpose =
+                                            if (person.pinHash != null) PinPurpose.VERIFY_CHANGE else PinPurpose.SET
                                         pinError = false
                                     },
                                 ) {
@@ -95,7 +111,17 @@ internal fun PersonProfilesScreen(
                                             ),
                                     )
                                 }
-                                IconButton(onClick = { removeFor = person }) {
+                                IconButton(
+                                    onClick = {
+                                        if (person.pinHash != null) {
+                                            pinFor = person
+                                            pinPurpose = PinPurpose.VERIFY_DELETE
+                                            pinError = false
+                                        } else {
+                                            removeFor = person
+                                        }
+                                    },
+                                ) {
                                     Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.delete))
                                 }
                             }
@@ -132,6 +158,10 @@ internal fun PersonProfilesScreen(
                             if (person.pinHash != null) R.string.profiles_change_pin else R.string.profiles_set_pin,
                         )
                     }
+
+                    PinPurpose.VERIFY_CHANGE, PinPurpose.VERIFY_DELETE -> {
+                        stringResource(R.string.profiles_enter_current_pin, person.name)
+                    }
                 },
             error = if (pinError) stringResource(R.string.profiles_wrong_pin) else null,
             onConfirm = { pin ->
@@ -148,6 +178,24 @@ internal fun PersonProfilesScreen(
                     PinPurpose.SET -> {
                         viewModel.setPin(person.id, pin)
                         pinFor = null
+                    }
+
+                    PinPurpose.VERIFY_CHANGE -> {
+                        if (viewModel.checkPin(person, pin)) {
+                            pinPurpose = PinPurpose.SET
+                            pinError = false
+                        } else {
+                            pinError = true
+                        }
+                    }
+
+                    PinPurpose.VERIFY_DELETE -> {
+                        if (viewModel.checkPin(person, pin)) {
+                            pinFor = null
+                            removeFor = person
+                        } else {
+                            pinError = true
+                        }
                     }
                 }
             },
@@ -194,7 +242,10 @@ private fun AddPersonDialog(
         title = { Text(stringResource(R.string.profiles_add_person)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val editing = rememberDpadTextFieldEditing()
                 OutlinedTextField(
+                    readOnly = !editing.value,
+                    modifier = Modifier.dpadEditOnOk(editing),
                     value = name,
                     onValueChange = {
                         name = it

@@ -32,7 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.util.LauncherIcon
 
 private const val ICON_COLUMNS = 3
@@ -73,11 +75,13 @@ internal fun AppIconDialog(
                     verticalArrangement = Arrangement.spacedBy(IconGridSpacing),
                 ) {
                     items(appIconOptions, key = { it.suffix }) { option ->
-                        AppIconCell(
-                            option = option,
-                            selected = option.suffix == staged,
-                            onClick = { staged = option.suffix },
-                        )
+                        DpadSelectedFocus(selected = option.suffix == selected) {
+                            AppIconCell(
+                                option = option,
+                                selected = option.suffix == staged,
+                                onClick = { staged = option.suffix },
+                            )
+                        }
                     }
                 }
             }
@@ -109,6 +113,7 @@ private fun AppIconCell(
             Modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.large)
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .background(if (selected) colors.secondaryContainer else Color.Transparent)
                 .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .padding(IconCellPadding),

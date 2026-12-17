@@ -35,6 +35,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideRowGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitchRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowRowGroupShape
 import io.github.shivytyahoo.glidetube.ui.screens.equalizer.EqualizerViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -165,7 +166,12 @@ internal fun PanelRow(
 ) {
     val color = MaterialTheme.colorScheme.surfaceContainerHigh
     if (onClick != null) {
-        Surface(onClick = onClick, shape = shape, color = color, modifier = modifier.fillMaxWidth()) { content() }
+        Surface(
+            onClick = onClick,
+            shape = shape,
+            color = color,
+            modifier = modifier.fillMaxWidth().dpadFocusHighlight(shape),
+        ) { content() }
     } else {
         Surface(shape = shape, color = color, modifier = modifier.fillMaxWidth()) { content() }
     }

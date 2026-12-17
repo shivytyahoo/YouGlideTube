@@ -36,6 +36,10 @@ internal class PlaybackRecoveryBudget(
     val spentSteps: Int
         get() = stepsTaken
 
+    /** True once every rung is spent and the next step would be [RecoveryStep.EXHAUSTED]. */
+    val isExhausted: Boolean
+        get() = stepsTaken > sameUrlReloadLimit + 3
+
     fun nextStep(): RecoveryStep {
         val step =
             when {

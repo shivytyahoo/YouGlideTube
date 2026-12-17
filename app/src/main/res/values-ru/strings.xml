@@ -40,7 +40,6 @@
     <string name="liked_videos">Нравится</string>
     <string name="share_song">Поделиться треком</string>
     <string name="empty_liked">Нет отметок «Нравится»</string>
-    <string name="empty_liked_body">Здесь появится понравившийся вам контент</string>
     <string name="song">Трек</string>
     <string name="video">Видео</string>
     <string name="share">Поделиться</string>
@@ -788,9 +787,6 @@
     <string name="history_no_results_body">Попробуйте другой поиск или фильтр</string>
     <string name="history_tab_videos">Видео</string>
     <string name="history_tab_shorts">Шортсы</string>
-    <string name="empty_liked_videos">Нет понравившихся видео</string>
-    <string name="empty_liked_music">Нет понравившейся музыки</string>
-    <string name="empty_liked_music_body">Здесь появятся понравившиеся вам треки</string>
     <string name="hide_channel_shorts">Скрывать Shorts с этого канала</string>
     <string name="show_channel_shorts">Показывать Shorts с этого канала</string>
     <string name="appearance_role_on_primary">На первичном</string>

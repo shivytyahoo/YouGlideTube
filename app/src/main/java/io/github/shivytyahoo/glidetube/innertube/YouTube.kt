@@ -3064,6 +3064,28 @@ object YouTube {
         innerTube.moveSongPlaylist(WEB_REMIX, playlistId, setVideoId, successorSetVideoId)
     }
 
+    /** Moves one video before [successorSetVideoId] (null: to the end), on the client that owns the list. */
+    suspend fun movePlaylistVideo(
+        playlistId: String,
+        setVideoId: String,
+        successorSetVideoId: String?,
+    ) = runCatching {
+        if (playlistId == AccountPlaylistIds.WATCH_LATER) {
+            innerTube.editPlaylistMainSite(
+                sessionClient(),
+                playlistId,
+                listOf(
+                    Action.MoveVideoAction(
+                        movedSetVideoIdSuccessor = successorSetVideoId,
+                        setVideoId = setVideoId,
+                    ),
+                ),
+            )
+        } else {
+            innerTube.moveSongPlaylist(WEB_REMIX, playlistId, setVideoId, successorSetVideoId)
+        }
+    }
+
     /**
      * A plain suspend call now: the runBlocking version froze the main thread
      * for the whole create round trip, so the Create button showed no press

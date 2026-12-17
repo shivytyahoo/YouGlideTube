@@ -165,7 +165,6 @@
     <string name="liked_music">Musik yang Disukai</string>
     <string name="liked_videos">Suka</string>
     <string name="empty_liked">Tidak ada Suka</string>
-    <string name="empty_liked_body">Konten yang Anda sukai akan muncul di sini</string>
     <string name="downloaded">Diunduh</string>
     <string name="download_all">Unduh semua</string>
     <string name="saved">Disimpan</string>
@@ -1433,9 +1432,6 @@
     <string name="history_no_results_body">Coba pencarian atau filter yang berbeda</string>
     <string name="history_tab_videos">Video</string>
     <string name="history_tab_shorts">Shorts</string>
-    <string name="empty_liked_videos">Tidak ada video yang disukai</string>
-    <string name="empty_liked_music">Tidak ada musik yang disukai</string>
-    <string name="empty_liked_music_body">Lagu yang Anda sukai akan muncul di sini</string>
     <string name="hide_channel_shorts">Sembunyikan Shorts dari channel ini</string>
     <string name="show_channel_shorts">Tampilkan Shorts dari channel ini</string>
     <string name="appearance_system_defaults_title">Tema Default Sistem</string>

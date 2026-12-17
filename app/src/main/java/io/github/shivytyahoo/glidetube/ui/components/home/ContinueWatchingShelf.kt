@@ -26,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -49,6 +52,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.WatchProgressBar
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.focusOverhang
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.rememberCollaboratorChannelDisplayName
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadShelfRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusSafeTextWidthFraction
 import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
@@ -107,13 +112,24 @@ fun ContinueWatchingShelf(
             entries.distinctByNonBlankKey(VideoHistoryEntry::videoId)
         }
     if (uniqueEntries.isEmpty()) return
+    val headerFocus = remember { FocusRequester() }
+    var headerHasFocus by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .then(if (onSeeAllClick != null) Modifier.clickable(onClick = onSeeAllClick) else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .then(
+                        if (onSeeAllClick != null) {
+                            Modifier
+                                .focusRequester(headerFocus)
+                                .onFocusChanged { headerHasFocus = it.hasFocus }
+                                .clickable(onClick = onSeeAllClick)
+                                .dpadFocusHighlight()
+                        } else {
+                            Modifier
+                        },
+                    ).padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -147,7 +163,12 @@ fun ContinueWatchingShelf(
         // cards, and the vertical padding is what this adds.
         val focusPadding = if (LocalDpadNavigation.current) continueWatchingFocusPadding(cardWidth) else null
         LazyRow(
-            modifier = Modifier.dpadFocusGroup(),
+            modifier =
+                if (onSeeAllClick != null) {
+                    Modifier.dpadShelfRow(headerFocus) { headerHasFocus }
+                } else {
+                    Modifier.dpadFocusGroup()
+                },
             contentPadding =
                 focusPadding?.let {
                     PaddingValues(

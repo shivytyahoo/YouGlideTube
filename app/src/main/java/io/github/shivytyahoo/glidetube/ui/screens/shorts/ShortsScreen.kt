@@ -122,6 +122,8 @@ fun ShortsScreen(
     var commentsTimedOnly by remember { mutableStateOf(false) }
     val comments by viewModel.commentsState.collectAsState()
     val isLoadingComments by viewModel.isLoadingComments.collectAsState()
+    val commentsHasMore by viewModel.commentsHasMore.collectAsState()
+    val isLoadingMoreComments by viewModel.isLoadingMoreComments.collectAsState()
     val commentSortOptions by viewModel.commentSortOptions.collectAsState()
     val commentTotalText by viewModel.commentTotalText.collectAsState()
     val createCommentParams by viewModel.createCommentParams.collectAsState()
@@ -137,7 +139,9 @@ fun ShortsScreen(
     // to it; the sheets themselves trap focus while open (side panel or trap below).
     val pagerFocusRequester = remember { FocusRequester() }
     val railFocusRequester = remember { FocusRequester() }
+    val metadataFocusRequester = remember { FocusRequester() }
     var railHasFocus by remember { mutableStateOf(false) }
+    var metadataHasFocus by remember { mutableStateOf(false) }
     LaunchedEffect(showCommentsSheet, showDescriptionSheet, settingsSheet.isOpen, enableDpadPaging) {
         if (!enableDpadPaging) return@LaunchedEffect
         if (!showCommentsSheet && !showDescriptionSheet && !settingsSheet.isOpen) pagerFocusRequester.requestFocus()
@@ -209,6 +213,9 @@ fun ShortsScreen(
                     railFocusRequester = railFocusRequester,
                     railHasFocus = railHasFocus,
                     onRailFocusChanged = { railHasFocus = it },
+                    metadataFocusRequester = metadataFocusRequester,
+                    metadataHasFocus = metadataHasFocus,
+                    onMetadataFocusChanged = { metadataHasFocus = it },
                     onChannelClick = onChannelClick,
                     onCommentsClick = { short ->
                         viewModel.loadComments(short.id)
@@ -262,6 +269,9 @@ fun ShortsScreen(
                 onChannelClick(authorChannelRef)
             },
             onDismiss = { showCommentsSheet = false },
+            isLoadingMore = isLoadingMoreComments,
+            onLoadMore = viewModel::loadMoreComments,
+            hasMore = commentsHasMore,
             sheetInsets = sheetInsets,
             sheetExpandedHeight = sheetExpandedHeight,
             sheetExpandedHeightPx = sheetExpandedHeightPx,

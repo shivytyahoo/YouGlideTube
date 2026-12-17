@@ -30,6 +30,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.MediaQualitySelector
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaQualitySelectorOption
 import io.github.shivytyahoo.glidetube.ui.components.shared.audioTrackFallbackLabel
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowRowGroupShape
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadSelectedFocus
 
 @Composable
 internal fun PlayerSettingsQualityPage(
@@ -86,20 +87,23 @@ internal fun PlayerSettingsMethodPage(
     extractionClientName: String?,
     onMethodSelected: (PlaybackMethod) -> Unit,
 ) {
+    val selectedFocus = rememberDpadSelectedFocus()
     GlideRowGroup {
         PlaybackMethod.menuOrder.forEachIndexed { index, method ->
-            GlideSelectionRow(
-                title = stringResource(method.labelRes),
-                supportingText =
-                    if (method == PlaybackMethod.AUTO) {
-                        extractionClientName?.let { usedClientLabel(it) }
-                    } else {
-                        null
-                    },
-                selected = method == currentMethod,
-                shape = flowRowGroupShape(index, PlaybackMethod.menuOrder.size),
-                onClick = { onMethodSelected(method) },
-            )
+            selectedFocus(method == currentMethod) {
+                GlideSelectionRow(
+                    title = stringResource(method.labelRes),
+                    supportingText =
+                        if (method == PlaybackMethod.AUTO) {
+                            extractionClientName?.let { usedClientLabel(it) }
+                        } else {
+                            null
+                        },
+                    selected = method == currentMethod,
+                    shape = flowRowGroupShape(index, PlaybackMethod.menuOrder.size),
+                    onClick = { onMethodSelected(method) },
+                )
+            }
         }
     }
 }
@@ -168,15 +172,18 @@ internal fun PlayerSettingsAudioPage(
     currentAudioTrack: Int,
     onTrackSelected: (Int) -> Unit,
 ) {
+    val selectedFocus = rememberDpadSelectedFocus()
     GlideRowGroup {
         availableAudioTracks.forEachIndexed { index, track ->
-            MediaAudioTrackRow(
-                label = audioTrackDisplayLabel(track, index),
-                supportingText = track.language.takeIf { it.isNotBlank() },
-                selected = index == currentAudioTrack,
-                shape = flowRowGroupShape(index, availableAudioTracks.size),
-                onClick = { onTrackSelected(index) },
-            )
+            selectedFocus(index == currentAudioTrack) {
+                MediaAudioTrackRow(
+                    label = audioTrackDisplayLabel(track, index),
+                    supportingText = track.language.takeIf { it.isNotBlank() },
+                    selected = index == currentAudioTrack,
+                    shape = flowRowGroupShape(index, availableAudioTracks.size),
+                    onClick = { onTrackSelected(index) },
+                )
+            }
         }
     }
 }
@@ -194,35 +201,40 @@ internal fun PlayerSettingsSubtitlesPage(
     onSubtitleOffsetChange: ((Long) -> Unit)? = null,
 ) {
     val rowCount = availableSubtitles.size + 1
+    val selectedFocus = rememberDpadSelectedFocus()
     GlideRowGroup {
-        GlideSelectionRow(
-            title = stringResource(R.string.off),
-            selected = !subtitlesEnabled,
-            shape = flowRowGroupShape(0, rowCount),
-            onClick = onDisableSubtitles,
-        )
-        availableSubtitles.forEachIndexed { index, subtitle ->
+        selectedFocus(!subtitlesEnabled) {
             GlideSelectionRow(
-                title = subtitleRowTitle(subtitle, index),
-                supportingText =
-                    when (subtitle.origin) {
-                        SubtitleOrigin.FILE -> {
-                            subtitle.detail?.takeIf { it != subtitle.label }
-                                ?: stringResource(R.string.subtitle_origin_file)
-                        }
-
-                        SubtitleOrigin.EMBEDDED -> {
-                            stringResource(R.string.subtitle_origin_embedded)
-                        }
-
-                        SubtitleOrigin.ONLINE -> {
-                            subtitle.language.takeIf { it.isNotBlank() }
-                        }
-                    },
-                selected = subtitle.url == selectedSubtitleUrl && subtitlesEnabled,
-                shape = flowRowGroupShape(index + 1, rowCount),
-                onClick = { onSubtitleSelected(index) },
+                title = stringResource(R.string.off),
+                selected = !subtitlesEnabled,
+                shape = flowRowGroupShape(0, rowCount),
+                onClick = onDisableSubtitles,
             )
+        }
+        availableSubtitles.forEachIndexed { index, subtitle ->
+            selectedFocus(subtitle.url == selectedSubtitleUrl && subtitlesEnabled) {
+                GlideSelectionRow(
+                    title = subtitleRowTitle(subtitle, index),
+                    supportingText =
+                        when (subtitle.origin) {
+                            SubtitleOrigin.FILE -> {
+                                subtitle.detail?.takeIf { it != subtitle.label }
+                                    ?: stringResource(R.string.subtitle_origin_file)
+                            }
+
+                            SubtitleOrigin.EMBEDDED -> {
+                                stringResource(R.string.subtitle_origin_embedded)
+                            }
+
+                            SubtitleOrigin.ONLINE -> {
+                                subtitle.language.takeIf { it.isNotBlank() }
+                            }
+                        },
+                    selected = subtitle.url == selectedSubtitleUrl && subtitlesEnabled,
+                    shape = flowRowGroupShape(index + 1, rowCount),
+                    onClick = { onSubtitleSelected(index) },
+                )
+            }
         }
     }
     if (onSubtitleOffsetChange != null && subtitlesEnabled) {

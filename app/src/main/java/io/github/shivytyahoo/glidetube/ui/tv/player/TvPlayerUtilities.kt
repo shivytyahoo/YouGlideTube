@@ -9,6 +9,7 @@ import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -41,6 +42,7 @@ internal enum class TvPlayerUtilityKey {
     COMMENTS,
     LIVE_CHAT,
     INFO,
+    MORE,
     SETTINGS,
     RESIZE,
 }
@@ -53,11 +55,13 @@ internal enum class TvPlayerUtilityKey {
 internal fun tvPlayerUtilityKeys(
     isLive: Boolean,
     subtitlesAvailable: Boolean,
+    captionsButton: Boolean = true,
+    commentsButton: Boolean = true,
 ): List<TvPlayerUtilityKey> =
     buildList {
         add(TvPlayerUtilityKey.LIKE)
         add(TvPlayerUtilityKey.DISLIKE)
-        if (subtitlesAvailable) {
+        if (subtitlesAvailable && captionsButton) {
             add(TvPlayerUtilityKey.CAPTIONS)
         }
         add(TvPlayerUtilityKey.SAVE)
@@ -65,9 +69,10 @@ internal fun tvPlayerUtilityKeys(
             add(TvPlayerUtilityKey.LIVE_CHAT)
         } else {
             add(TvPlayerUtilityKey.DOWNLOAD)
-            add(TvPlayerUtilityKey.COMMENTS)
+            if (commentsButton) add(TvPlayerUtilityKey.COMMENTS)
         }
         add(TvPlayerUtilityKey.INFO)
+        add(TvPlayerUtilityKey.MORE)
         add(TvPlayerUtilityKey.SETTINGS)
         add(TvPlayerUtilityKey.RESIZE)
     }
@@ -87,6 +92,8 @@ internal fun TvPlayerUtilities(
     modifier: Modifier = Modifier,
     /** The Like button's count, as the phone's like pill shows it; null hides the count. */
     likeCountText: String? = null,
+    captionsButton: Boolean = true,
+    commentsButton: Boolean = true,
     onFocusChanged: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     // The phone player's mode names, as its top bar reads them out, plus the stretch mode
@@ -99,7 +106,7 @@ internal fun TvPlayerUtilities(
             stringResource(R.string.resize_fill),
         )
     val utilities =
-        tvPlayerUtilityKeys(isLive, subtitlesAvailable).map { key ->
+        tvPlayerUtilityKeys(isLive, subtitlesAvailable, captionsButton, commentsButton).map { key ->
             when (key) {
                 TvPlayerUtilityKey.LIKE -> {
                     TvPlayerUtility(
@@ -142,6 +149,10 @@ internal fun TvPlayerUtilities(
 
                 TvPlayerUtilityKey.INFO -> {
                     TvPlayerUtility(Icons.Outlined.Info, stringResource(R.string.description), actions.onInfo)
+                }
+
+                TvPlayerUtilityKey.MORE -> {
+                    TvPlayerUtility(Icons.Outlined.MoreVert, stringResource(R.string.more_options), actions.onMore)
                 }
 
                 TvPlayerUtilityKey.SETTINGS -> {

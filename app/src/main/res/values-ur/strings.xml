@@ -95,10 +95,6 @@
     <string name="liked_videos">لائکس</string>
     <string name="share_song">گانا شیئر کریں</string>
     <string name="empty_liked">کوئی لائکس نہیں ہیں</string>
-    <string name="empty_liked_body">آپ کا پسندیدہ مواد یہاں نظر آئے گا</string>
-    <string name="empty_liked_videos">کوئی پسندیدہ ویڈیوز نہیں ہیں</string>
-    <string name="empty_liked_music">کوئی پسندیدہ میوزک نہیں ہے</string>
-    <string name="empty_liked_music_body">آپ کے پسندیدہ گانے یہاں نظر آئیں گے</string>
     <string name="song">گانا</string>
     <string name="video">ویڈیو</string>
     <string name="share">شیئر کریں</string>

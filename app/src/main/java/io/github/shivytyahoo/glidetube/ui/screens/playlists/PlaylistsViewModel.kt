@@ -7,18 +7,21 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.shivytyahoo.glidetube.R
-import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds
+import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.account.toPlaylistInfo
+import io.github.shivytyahoo.glidetube.data.local.LibraryLocalStore
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Playlist
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.data.playlist.PlaylistListOrder
+import io.github.shivytyahoo.glidetube.data.playlist.withCustomPositions
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -35,6 +38,7 @@ class PlaylistsViewModel
         @ApplicationContext private val context: Context,
         private val accountPlaylists: AccountPlaylists,
         private val preferences: PlayerPreferences,
+        private val libraryLocalStore: LibraryLocalStore,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(PlaylistsUiState(isLoading = true))
         val uiState: StateFlow<PlaylistsUiState> = _uiState.asStateFlow()
@@ -52,11 +56,22 @@ class PlaylistsViewModel
         init {
             accountPlaylists.ensureLoaded()
             viewModelScope.launch {
-                accountPlaylists.playlists.collect { playlists ->
+                combine(accountPlaylists.playlists, libraryLocalStore.playlistCustomOrder) { playlists, customOrder ->
+                    playlists to customOrder
+                }.collect { (playlists, customOrder) ->
                     _uiState.update {
                         // Liked videos has its own section in Library; it is not a playlist
                         // card here either (the Library shelf hides it the same way).
-                        it.copy(isLoading = false, playlists = playlists.filterNot { playlist -> playlist.id == AccountPlaylistIds.LIKED_VIDEOS }.map { playlist -> playlist.toPlaylistInfo() })
+                        it.copy(
+                            isLoading = false,
+                            playlists =
+                                playlists
+                                    .filterNot { playlist ->
+                                        playlist.id ==
+                                            AccountPlaylistIds.LIKED_VIDEOS
+                                    }.map { playlist -> playlist.toPlaylistInfo() }
+                                    .withCustomPositions(customOrder),
+                        )
                     }
                 }
             }
@@ -111,7 +126,8 @@ class PlaylistsViewModel
         }
 
         fun reorderPlaylists(orderedIds: List<String>) {
-            // Account playlists keep the account's order; there is no reorder API here.
+            // The account keeps its own order; Custom is this device's arrangement.
+            libraryLocalStore.setPlaylistCustomOrder(orderedIds)
         }
 
         fun deletePlaylist(playlistId: String) {
@@ -135,5 +151,4 @@ class PlaylistsViewModel
 data class PlaylistsUiState(
     val isLoading: Boolean = false,
     val playlists: List<PlaylistInfo> = emptyList(),
-    val savedPlaylists: List<PlaylistInfo> = emptyList(),
 )

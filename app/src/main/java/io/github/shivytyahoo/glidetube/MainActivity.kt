@@ -38,6 +38,7 @@ import io.github.shivytyahoo.glidetube.data.repository.DeArrowRepository
 import io.github.shivytyahoo.glidetube.data.repository.OriginalTitleRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.notification.NotificationHelper
+import io.github.shivytyahoo.glidetube.notification.UpdateCheckWorker
 import io.github.shivytyahoo.glidetube.notification.collectFreshCommentInteractions
 import io.github.shivytyahoo.glidetube.notification.collectFreshSubscriptionVideos
 import io.github.shivytyahoo.glidetube.platform.AppIconController
@@ -51,6 +52,7 @@ import io.github.shivytyahoo.glidetube.player.LifecyclePlaybackPreferences
 import io.github.shivytyahoo.glidetube.player.MemoryPressurePolicy
 import io.github.shivytyahoo.glidetube.player.PictureInPictureHelper
 import io.github.shivytyahoo.glidetube.player.PipQueueNavigation
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.GlideApp
 import io.github.shivytyahoo.glidetube.ui.IncomingLinks
 import io.github.shivytyahoo.glidetube.ui.components.shared.ProvideDateDisplaySettings
@@ -234,16 +236,11 @@ class MainActivity : ComponentActivity() {
             val appUiRoot = appUiMode.resolve(deviceFormFactor)
             SideEffect { cachedAppUiRoot = appUiRoot }
 
-            // The TV must not follow its own system theme: with the default SYSTEM mode
-            // a light-system TV resolves the LIGHT variant, so the TV opens light while
-            // the phone opens dark. SYSTEM on TV means the app's default dark theme
-            // instead; an explicitly stored mode still wins.
-            val rootTheme =
-                if (appUiRoot == AppUiRoot.TV && theme.themeMode == ThemeMode.SYSTEM) {
-                    theme.copy(themeMode = ThemeMode.DARK, themeVariant = ThemeVariant.DARK)
-                } else {
-                    theme
-                }
+            // Follow system means the same on TV as on a phone: the light-mode and
+            // dark-mode theme slots the user picked resolve against the TV's own
+            // night mode, instead of SYSTEM being silently coerced to dark and the
+            // slot rows in Theme settings doing nothing.
+            val rootTheme = theme
 
             // Check for a crash that happened last session.
             // If found, show the CrashReportScreen instead of the normal UI. It is cleared as soon
@@ -367,6 +364,9 @@ class MainActivity : ComponentActivity() {
                                         deeplinkVideoId = deeplinkVideoId,
                                         isShort = isDeeplinkShort,
                                         onDeeplinkConsumed = links::consumeVideo,
+                                        openMusicPlayerRequest = openMusicPlayerRequest,
+                                        pendingRoute = pendingRoute,
+                                        onPendingRouteConsumed = links::consumeRoute,
                                     )
                                 } else {
                                     GlideApp(
@@ -401,13 +401,18 @@ class MainActivity : ComponentActivity() {
         if (StartupSentinel.isSafeMode(applicationContext)) return
         // Opening the app checks for new subscription videos (throttled), so the bell badge
         // is live on open instead of only after a manual pull-to-refresh in the panel.
+        // On TV this catch-up is the only check there is — no periodic background work
+        // runs there — so the viewer's own check interval throttles it, exactly as the
+        // Notifications page says. A phone keeps its half-hour foreground floor; its
+        // background worker honours the interval.
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 val preferences = PlayerPreferences(applicationContext)
+                val throttleMs = foregroundCheckThrottleMs(preferences)
                 if (!preferences.notificationsEnabled.first() || !preferences.notifNewVideosEnabled.first()) return@launch
                 if (!YouTube.isSignedIn()) return@launch
                 val last = preferences.lastForegroundSubscriptionCheckMs.first()
-                if (System.currentTimeMillis() - last < FOREGROUND_CHECK_MIN_INTERVAL_MS) return@launch
+                if (System.currentTimeMillis() - last < throttleMs) return@launch
                 preferences.setLastForegroundSubscriptionCheckMs(System.currentTimeMillis())
                 collectFreshSubscriptionVideos(applicationContext)
                 // The inbox changed, so the tray summary (and the launcher badge) must follow.
@@ -422,8 +427,23 @@ class MainActivity : ComponentActivity() {
                 val preferences = PlayerPreferences(applicationContext)
                 if (!preferences.notificationsEnabled.first() || !preferences.notifCommentInteractionsEnabled.first()) return@launch
                 if (!YouTube.isSignedIn()) return@launch
+                val last = preferences.lastForegroundCommentCheckMs.first()
+                if (System.currentTimeMillis() - last < foregroundCheckThrottleMs(preferences)) return@launch
+                preferences.setLastForegroundCommentCheckMs(System.currentTimeMillis())
                 collectFreshCommentInteractions(applicationContext)
                 runCatching { NotificationHelper.syncCommentInteractionSummary(applicationContext) }
+            }
+        }
+        // TV update catch-up: no periodic worker runs on TV, so opening the app checks
+        // for an update at most every twelve hours, the phone worker's own cadence.
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                if (!TvMemoryPolicy.isTv(applicationContext)) return@launch
+                val preferences = PlayerPreferences(applicationContext)
+                val last = preferences.lastForegroundUpdateCheckMs.first()
+                if (System.currentTimeMillis() - last < FOREGROUND_UPDATE_CHECK_MIN_INTERVAL_MS) return@launch
+                preferences.setLastForegroundUpdateCheckMs(System.currentTimeMillis())
+                UpdateCheckWorker.checkNow(applicationContext)
             }
         }
     }
@@ -457,6 +477,14 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         handleIntent(intent)
     }
+
+    /** How long between open-app feed checks: the viewer's interval on TV, a floor on a phone. */
+    private suspend fun foregroundCheckThrottleMs(preferences: PlayerPreferences): Long =
+        if (TvMemoryPolicy.isTv(applicationContext)) {
+            preferences.subscriptionCheckIntervalMinutes.first().coerceAtLeast(15) * 60_000L
+        } else {
+            FOREGROUND_CHECK_MIN_INTERVAL_MS
+        }
 
     private fun handleIntent(intent: Intent) {
         if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_UPDATE, false)) {
@@ -882,5 +910,6 @@ class MainActivity : ComponentActivity() {
 
         /** Opening the app checks for new subscription videos at most this often. */
         private const val FOREGROUND_CHECK_MIN_INTERVAL_MS = 30L * 60 * 1000
+        private const val FOREGROUND_UPDATE_CHECK_MIN_INTERVAL_MS = 12L * 60 * 60 * 1000
     }
 }

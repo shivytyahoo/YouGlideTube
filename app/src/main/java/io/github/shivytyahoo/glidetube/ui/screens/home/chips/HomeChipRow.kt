@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.home.chips
 
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlin.math.roundToInt
 
 private val ChipRowHeight = 48.dp
@@ -101,6 +101,7 @@ internal fun HomeChipRow(
                                     open = false
                                     onSelect(HomeChip.TopicChannel(label, topicChannels.getValue(label)).key)
                                 },
+                                modifier = Modifier.dpadFocusHighlight(),
                             )
                         }
                     }
@@ -110,37 +111,11 @@ internal fun HomeChipRow(
     }
 }
 
-/** The name of a theme chip's YouTube category ([the theme catalog]). */
-@StringRes
-private fun themeLabel(category: String): Int? =
-    when (category) {
-        "music" -> R.string.category_music
-        "gaming" -> R.string.category_gaming
-        "sports" -> R.string.category_sports
-        "education" -> R.string.category_education
-        "news" -> R.string.category_news
-        "science" -> R.string.home_theme_science
-        "comedy" -> R.string.home_theme_comedy
-        "film" -> R.string.home_theme_film
-        "autos" -> R.string.home_theme_autos
-        "pets" -> R.string.home_theme_pets
-        "travel" -> R.string.home_theme_travel
-        "howto" -> R.string.home_theme_howto
-        "nonprofits" -> R.string.home_theme_nonprofits
-        else -> null
-    }
-
 @Composable
 private fun HomeChip.label(): String =
     when (this) {
         HomeChip.All -> stringResource(R.string.home_chip_all)
         HomeChip.Discover -> stringResource(R.string.home_chip_discover)
         is HomeChip.TopicChannel -> label
-        is HomeChip.Interest -> interest.category?.let(::themeLabel)?.let { stringResource(it) } ?: interest.label
-        HomeChip.NewToYou -> stringResource(R.string.home_chip_new_to_you)
-        HomeChip.RecentlyUploaded -> stringResource(R.string.home_chip_recently_uploaded)
-        HomeChip.Mixes -> stringResource(R.string.home_chip_mixes)
-        HomeChip.Live -> stringResource(R.string.home_chip_live)
-        HomeChip.Watched -> stringResource(R.string.home_chip_watched)
         is HomeChip.Topic -> label
     }

@@ -200,6 +200,12 @@ private fun pathLink(
             query["search_query"]?.trim()?.takeIf(String::isNotEmpty)?.let(YouTubeLink::Search)
         }
 
+        first == "hashtag" -> {
+            // A hashtag page is a search for the tag, the way tapping a hashtag in a
+            // description already searches it.
+            second?.trim()?.takeIf(String::isNotEmpty)?.let { YouTubeLink.Search("#$it") }
+        }
+
         else -> {
             null
         }

@@ -54,6 +54,7 @@ internal fun NotificationsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val removedMessage = stringResource(R.string.notifications_removed)
+    val openFailedMessage = stringResource(R.string.notifications_open_failed)
     var showClearDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.refreshIfStale() }
@@ -68,17 +69,24 @@ internal fun NotificationsScreen(
             }
 
             entry.isCommentInteraction && !targetPostId.isNullOrBlank() -> {
-                viewModel.markRead(entry.stableId)
                 scope.launch {
-                    viewModel.resolvePostChannel(entry)?.let { channelId ->
+                    val channelId = viewModel.resolvePostChannel(entry)
+                    if (channelId != null) {
+                        viewModel.markRead(entry.stableId)
                         onOpenPostComments(channelId, targetPostId, entry.targetCommentId)
+                    } else {
+                        snackbarHostState.showSnackbar(openFailedMessage)
                     }
                 }
             }
 
-            else -> {
+            entry.videoId.isNotBlank() -> {
                 viewModel.markRead(entry.stableId)
                 onVideoClick(entry.videoId)
+            }
+
+            else -> {
+                scope.launch { snackbarHostState.showSnackbar(openFailedMessage) }
             }
         }
     }
@@ -98,6 +106,11 @@ internal fun NotificationsScreen(
                     GlideTopBarOverflow(
                         items =
                             listOf(
+                                GlideTopBarMenuItem(
+                                    label = stringResource(R.string.notifications_mark_all_read),
+                                    enabled = entries.any { !it.read },
+                                    onClick = { viewModel.markAllRead() },
+                                ),
                                 GlideTopBarMenuItem(
                                     label = stringResource(R.string.clear_all_notifications),
                                     enabled = entries.isNotEmpty(),

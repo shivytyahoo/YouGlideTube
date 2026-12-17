@@ -119,7 +119,6 @@
     <string name="liked_videos">Meeldivaks märgitud videod</string>
     <string name="share_song">Jaga lugu</string>
     <string name="empty_liked">Meeldivaks märgitud videoid pole</string>
-    <string name="empty_liked_body">Sinu poolt meeldivaks märgitud videod saavad olema nähtavad siin</string>
     <string name="loading_track">Lugu on laadimisel...</string>
     <string name="error_occurred">Tekkis viga</string>
     <string name="move_up">Liiguta ülespoole</string>

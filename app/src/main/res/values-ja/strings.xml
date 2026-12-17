@@ -43,10 +43,6 @@
     <string name="liked_music">高く評価した音楽</string>
     <string name="liked_videos">高く評価した動画</string>
     <string name="empty_liked">まだ高く評価したアイテムはありません</string>
-    <string name="empty_liked_body">高く評価した動画がここに表示されます</string>
-    <string name="empty_liked_videos">高く評価した動画はありません</string>
-    <string name="empty_liked_music">高く評価した音楽はありません</string>
-    <string name="empty_liked_music_body">高く評価した音楽がここに表示されます</string>
     <string name="like">高評価</string>
     <string name="likes">高評価数</string>
     <string name="dislikes">低評価</string>

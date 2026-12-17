@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.components.settings
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +20,15 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.layout.LocalFlowBottomInsets
 import io.github.shivytyahoo.glidetube.ui.components.layout.floatAboveBottomChrome
@@ -34,12 +37,16 @@ import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideGlobalAc
 import io.github.shivytyahoo.glidetube.ui.components.layout.topbar.GlideTopBar
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideMaxContentWidth
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 internal val SettingsMaxContentWidth = GlideMaxContentWidth
 internal val SettingsHorizontalPadding = 16.dp
 private val SettingsBottomSpacing = 32.dp
 private const val HIGHLIGHT_VISIBLE_OFFSET_PX = -160
+
+/** How long a search landing stays highlighted before the flash is cleared. */
+private const val HIGHLIGHT_CLEAR_MS = 4_000L
 
 /** The key of the option a search result asked this page to scroll to and flash. */
 internal val LocalSettingsHighlight = staticCompositionLocalOf<String?> { null }
@@ -68,12 +75,30 @@ fun SettingsPage(
     content: SettingsListScope.() -> Unit,
 ) {
     val keys = remember { SettingsKeyRecorder() }
+    // A search target may carry a fallback row (SettingEntry.revealVia) for when the option
+    // itself is hidden behind a switch: highlight the option when it is showing, else the
+    // row that reveals it. The highlight clears itself once the flash has played.
+    val highlightChain =
+        highlight
+            ?.split(SettingEntry.REVEAL_SEPARATOR)
+            ?.filter(String::isNotBlank)
+            .orEmpty()
+    var activeHighlight by remember(highlight) { mutableStateOf(highlightChain.firstOrNull()) }
 
     LaunchedEffect(highlight) {
-        if (highlight == null) return@LaunchedEffect
+        if (highlightChain.isEmpty()) return@LaunchedEffect
         snapshotFlow { listState.layoutInfo.totalItemsCount }.first { it > 0 }
-        val index = keys.indexOf(highlight)
+        var index = -1
+        for (candidate in highlightChain) {
+            index = keys.indexOf(candidate)
+            if (index >= 0) {
+                activeHighlight = candidate
+                break
+            }
+        }
         if (index >= 0) listState.animateScrollToItem(index, HIGHLIGHT_VISIBLE_OFFSET_PX)
+        delay(HIGHLIGHT_CLEAR_MS)
+        activeHighlight = null
     }
 
     Scaffold(
@@ -103,7 +128,7 @@ fun SettingsPage(
                 SettingsColumnFrame(Modifier.padding(horizontal = SettingsHorizontalPadding)) { header() }
             }
             val onTv = LocalDpadNavigation.current
-            CompositionLocalProvider(LocalSettingsHighlight provides highlight) {
+            CompositionLocalProvider(LocalSettingsHighlight provides activeHighlight) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),

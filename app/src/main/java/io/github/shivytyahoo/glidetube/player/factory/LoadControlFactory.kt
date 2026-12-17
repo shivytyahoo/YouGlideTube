@@ -55,19 +55,6 @@ object LoadControlFactory {
         val isLowRamTv = isTv && memoryClassMb <= 512
         val longBufferActive = longBuffer && !isLowMemoryDevice && !isLowRamTv
 
-        val maxSafeMinBufferMs =
-            when {
-                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS
-                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_MIN_BUFFER_MS
-                else -> PlayerConfig.MAX_SAFE_MAIN_MIN_BUFFER_MS
-            }
-        val maxSafeBufferMs =
-            when {
-                longBufferActive -> PlayerConfig.LONG_BUFFER_MAX_MS
-                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS
-                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_BUFFER_MS
-                else -> PlayerConfig.MAX_SAFE_MAIN_BUFFER_MS
-            }
         // The long buffer's 400 MB budget is a wish, not a promise: on a device whose heap is
         // smaller than three times the budget, a full buffer is an OOM, so the long-buffer
         // budget is capped at a third of the heap. The normal 144 MB budget is untouched.
@@ -103,24 +90,13 @@ object LoadControlFactory {
             }
 
         val buffers =
-            BufferDurations.sanitize(
-                // The low-RAM TV window is a floor as well as a cap: a stored phone-sized
-                // window must not shrink it back to the shallow profile it replaces.
-                minMs = if (isLowRamTv) maxOf(minMs, PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS) else minMs,
-                // Raising the cap alone would change nothing — the stored max is what binds —
-                // so the long buffer also raises the requested window to the cap.
-                maxMs =
-                    when {
-                        longBufferActive -> maxOf(maxMs, PlayerConfig.LONG_BUFFER_MAX_MS)
-                        isLowRamTv -> maxOf(maxMs, PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS)
-                        else -> maxMs
-                    },
+            effectiveVideoDurations(
+                context = context,
+                minMs = minMs,
+                maxMs = maxMs,
                 playbackMs = playbackMs,
-                // Resume sooner on low-RAM TV: waiting for 5 s banked after every hiccup
-                // reads as a hang on the couch.
-                rebufferMs = if (isLowRamTv) minOf(rebufferMs, PlayerConfig.LOW_RAM_TV_REBUFFER_MS) else rebufferMs,
-                maxSafeMinMs = maxSafeMinBufferMs,
-                maxSafeMaxMs = maxSafeBufferMs,
+                rebufferMs = rebufferMs,
+                longBuffer = longBuffer,
             )
 
         Log.d(

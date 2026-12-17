@@ -21,8 +21,8 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.account.AccountPlaylistIds
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.music.DownloadedTrack
-import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
+import io.github.shivytyahoo.glidetube.data.video.DownloadedVideo
 import io.github.shivytyahoo.glidetube.ui.OnTabReselected
 import io.github.shivytyahoo.glidetube.ui.components.layout.flowBottomContentPadding
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.GlideTab
@@ -53,6 +53,7 @@ fun TvLibraryScreen(
     onOpenMusicPlaylist: (String) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenLocalMedia: () -> Unit,
+    onOpenSettings: () -> Unit,
     onDownloadedVideoClick: (List<DownloadedVideo>, Int) -> Unit,
     onDownloadedMusicClick: (List<DownloadedTrack>, Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -91,7 +92,7 @@ fun TvLibraryScreen(
             }
             libraryShelves(
                 viewModel = viewModel,
-                sections = visibleContentSections(hidden, separatePlaylistKinds, shortsEnabled = false),
+                sections = visibleContentSections(hidden, separatePlaylistKinds),
                 onOpenSection = { section ->
                     when (section) {
                         LibrarySection.HISTORY -> onOpenHistory()
@@ -113,9 +114,11 @@ fun TvLibraryScreen(
                 onDownloadedVideoClick = onDownloadedVideoClick,
                 onDownloadedMusicClick = onDownloadedMusicClick,
             )
-            // Local Media is a settings section, not a content section, so the shelves above never
-            // list it — without this row the TV Library has no way into it at all (2026-11-15).
-            val settingsSections = visibleSettingsSections(hidden).filter { it == LibrarySection.LOCAL_MEDIA }
+            // Local Media and Settings are settings sections, not content sections, so the
+            // shelves above never list them — without these rows the TV Library has no way
+            // into Local Media at all (2026-11-15), and the Library settings toggle for the
+            // Settings section would do nothing on TV.
+            val settingsSections = visibleSettingsSections(hidden)
             if (settingsSections.isNotEmpty()) {
                 item(key = "library-settings", contentType = "settings") {
                     Column {
@@ -124,6 +127,7 @@ fun TvLibraryScreen(
                             LibrarySectionRow(section, counts = null) {
                                 when (section) {
                                     LibrarySection.LOCAL_MEDIA -> onOpenLocalMedia()
+                                    LibrarySection.SETTINGS -> onOpenSettings()
                                     else -> Unit
                                 }
                             }

@@ -249,18 +249,6 @@ class SabrStreamController(
         sessionState.playheadPositionMs = positionMs
     }
 
-    fun selectFormats(
-        audioItag: Int,
-        audioLmt: Long,
-        videoItag: Int,
-        videoLmt: Long,
-    ) {
-        sessionState.selectedAudioItag = audioItag
-        sessionState.selectedAudioLmt = audioLmt
-        sessionState.selectedVideoItag = videoItag
-        sessionState.selectedVideoLmt = videoLmt
-    }
-
     fun abort() {
         aborted = true
         dataSource.cancel()

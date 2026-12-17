@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +27,7 @@ import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
+import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFeedProgress
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
@@ -45,6 +47,7 @@ internal fun ChannelSearchResults(
     contentFocus: FocusRequester,
     onVideoClick: (Video) -> Unit,
     onRetry: () -> Unit,
+    onLoadMore: () -> Unit = {},
 ) {
     when {
         uiState.isSearching -> {
@@ -132,6 +135,16 @@ internal fun ChannelSearchResults(
                             onClick = { onVideoClick(video) },
                             thumbnailWidth = plan.listThumbnailWidth,
                         )
+                    }
+                    if (uiState.searchContinuation != null) {
+                        item(key = "search_load_more", span = { GridItemSpan(maxLineSpan) }) {
+                            LaunchedEffect(uiState.searchResults.size) { onLoadMore() }
+                            if (uiState.isLoadingMoreSearch) {
+                                GlideFeedProgress()
+                            } else {
+                                Spacer(Modifier.height(16.dp))
+                            }
+                        }
                     }
                     item(key = "bottom_gap", span = { GridItemSpan(maxLineSpan) }) { Spacer(Modifier.height(16.dp)) }
                 }

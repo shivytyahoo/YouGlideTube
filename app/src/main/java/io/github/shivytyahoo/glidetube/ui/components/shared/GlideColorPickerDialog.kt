@@ -99,7 +99,9 @@ fun GlideColorPickerDialog(
                         color = if (preview.luminance() > DARK_TEXT_LUMINANCE) Color.Black else Color.White,
                     )
                 }
+                val editing = rememberDpadTextFieldEditing()
                 OutlinedTextField(
+                    readOnly = !editing.value,
                     value = hexInput,
                     onValueChange = { raw ->
                         hexInput = sanitizeHexInput(raw)
@@ -122,7 +124,7 @@ fun GlideColorPickerDialog(
                     isError = !hexValid,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().dpadEditOnOk(editing),
                 )
                 ColorSlider(R.string.appearance_color_hue, hue, 0f..MAX_HUE) {
                     hue = it
@@ -162,7 +164,12 @@ private fun ColorSlider(
 ) {
     Column {
         Text(text = stringResource(label), style = MaterialTheme.typography.labelMedium)
-        Slider(value = value, onValueChange = onChange, valueRange = range)
+        Slider(
+            value = value,
+            onValueChange = onChange,
+            valueRange = range,
+            modifier = Modifier.dpadFocusHighlight(MaterialTheme.shapes.small),
+        )
     }
 }
 

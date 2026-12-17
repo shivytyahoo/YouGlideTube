@@ -138,7 +138,7 @@ private fun PostStrip(shelf: SearchResultItem.ShelfResult) {
         horizontalArrangement = Arrangement.spacedBy(PostSpacing),
     ) {
         items(shelf.posts, key = { it.id }) { post ->
-            SearchPostCard(post = post, onClick = {})
+            SearchPostCard(post = post)
         }
     }
 }

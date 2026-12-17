@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.music.collection
 
-import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -46,10 +46,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQ
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFlowPaneState
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberReorderableLazyListState
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberShareLinksWithoutText
-import io.github.shivytyahoo.glidetube.utils.PLAYLIST_FILE_MIME_TYPE
 import io.github.shivytyahoo.glidetube.utils.filterBySearch
 import io.github.shivytyahoo.glidetube.utils.shareLink
-import io.github.shivytyahoo.glidetube.utils.sharePlaylistFile
 import kotlinx.coroutines.launch
 
 // The same header column as the video playlist page, so both read as one design.
@@ -137,7 +135,9 @@ private fun CollectionContent(
     val sorted =
         remember(details.tracks, sortOrder, state.addedAt) { details.tracks.sortedForCollection(sortOrder, state.addedAt).withStableKeys() }
     var ordered by remember { mutableStateOf(sorted) }
-    val canReorder = false // Account playlists keep the account's order; there is no reorder API.
+    // Dragging reorders on the account through the move action; only your own
+    // playlist, in collection order, unsearched.
+    val canReorder = state.isOwn && sortOrder == MusicSortOrder.COLLECTION && !isSearching
     val reorderState =
         rememberReorderableLazyListState(
             listState = listState,

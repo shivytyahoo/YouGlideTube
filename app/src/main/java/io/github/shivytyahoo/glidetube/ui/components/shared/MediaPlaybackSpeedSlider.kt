@@ -27,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -129,6 +131,11 @@ internal fun MediaPlaybackSpeedSlider(
     modifier: Modifier = Modifier,
 ) {
     var sliderProgress by remember { mutableStateOf(speedToSlider(currentSpeed)) }
+    val sliderFocusRequester = remember { FocusRequester() }
+    val dpad = LocalDpadNavigation.current
+    LaunchedEffect(Unit) {
+        if (dpad) runCatching { sliderFocusRequester.requestFocus() }
+    }
     var lastAppliedSpeed by remember { mutableFloatStateOf(currentSpeed) }
     val roundedSpeed = roundedPlaybackSpeed(sliderProgress)
 
@@ -200,7 +207,7 @@ internal fun MediaPlaybackSpeedSlider(
                 onValueChangeFinished = {
                     onSpeedSelectionFinished(lastAppliedSpeed)
                 },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).dpadFocusHighlight().focusRequester(sliderFocusRequester),
             )
             IconButton(
                 onClick = {

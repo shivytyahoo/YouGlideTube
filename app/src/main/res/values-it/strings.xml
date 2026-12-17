@@ -40,7 +40,6 @@
     <string name="liked_videos">Mi piace</string>
     <string name="share_song">Condividi brano</string>
     <string name="empty_liked">Nessun Mi piace</string>
-    <string name="empty_liked_body">I contenuti a cui metti mi piace appariranno qui</string>
     <string name="song">Brani</string>
     <string name="video">Video</string>
     <string name="share">Condividi</string>
@@ -1461,9 +1460,6 @@
     <string name="history_no_results_body">Prova una ricerca o un filtro diverso</string>
     <string name="history_tab_videos">Video</string>
     <string name="history_tab_shorts">Shorts</string>
-    <string name="empty_liked_videos">Nessun video piaciuto</string>
-    <string name="empty_liked_music">Nessun brano piaciuto</string>
-    <string name="empty_liked_music_body">I brano che ti piacciono appariranno qui</string>
     <string name="hide_channel_shorts">Nascondi gli Short di questo canale</string>
     <string name="show_channel_shorts">Mostra gli Short di questo canale</string>
     <string name="content_settings_comments_enabled_title">Commenti</string>

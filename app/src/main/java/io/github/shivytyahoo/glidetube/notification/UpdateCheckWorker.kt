@@ -62,6 +62,26 @@ class UpdateCheckWorker(
             Log.d(TAG, "Scheduled update check every 12 hours")
         }
 
+        /**
+         * One check now, for the TV catch-up on app open: TV schedules no periodic
+         * background work, so opening the app is its only chance to learn of an update.
+         */
+        suspend fun checkNow(context: Context) {
+            if (!BuildConfig.UPDATER_ENABLED || BuildConfig.DEBUG) return
+            val preferences = PlayerPreferences(context)
+            if (!BackgroundCheckScheduler.updateCheckWanted(
+                    preferences.notificationsEnabled.first(),
+                    preferences.notifUpdatesEnabled.first(),
+                )
+            ) {
+                return
+            }
+            val updates =
+                EntryPointAccessors.fromApplication(context, UpdateEntryPoint::class.java).updateRepository()
+            val release = updates.releaseToAnnounce(UpdateAnnouncement.NOTIFICATION)
+            if (release != null) NotificationHelper.showUpdateNotification(context, release)
+        }
+
         fun cancelScheduledChecks(context: Context) {
             WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
             Log.d(TAG, "Cancelled scheduled update checks")
@@ -70,19 +90,7 @@ class UpdateCheckWorker(
 
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
-            if (!BuildConfig.UPDATER_ENABLED || BuildConfig.DEBUG) return@withContext Result.success()
-            val preferences = PlayerPreferences(applicationContext)
-            if (!BackgroundCheckScheduler.updateCheckWanted(
-                    preferences.notificationsEnabled.first(),
-                    preferences.notifUpdatesEnabled.first(),
-                )
-            ) {
-                Log.d(TAG, "Update notifications are off, skipping update check")
-                return@withContext Result.success()
-            }
-            val updates = EntryPointAccessors.fromApplication(applicationContext, UpdateEntryPoint::class.java).updateRepository()
-            val release = updates.releaseToAnnounce(UpdateAnnouncement.NOTIFICATION)
-            if (release != null) NotificationHelper.showUpdateNotification(applicationContext, release)
+            checkNow(applicationContext)
             Result.success()
         }
 }

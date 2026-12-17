@@ -152,6 +152,11 @@ class QualityManager(
         Log.w(TAG, "Stream marked as failed: $url - Error count: $streamErrorCount")
     }
 
+    /** Counts one stream error that did not mark a stream failed (that path counts itself). */
+    fun incrementStreamErrors() {
+        streamErrorCount++
+    }
+
     /**
      * Reset stream error count.
      */

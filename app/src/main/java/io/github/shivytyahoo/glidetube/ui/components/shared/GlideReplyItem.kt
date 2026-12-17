@@ -56,6 +56,7 @@ fun GlideReplyItem(
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit = { _, _ -> },
     tint: MediaArtworkTint? = null,
     onReplyWithKeyboard: ((Comment) -> Unit)? = null,
+    onEditWithKeyboard: ((Comment) -> Unit)? = null,
     onVoteUnavailable: (() -> Unit)? = null,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -90,9 +91,10 @@ fun GlideReplyItem(
                     .size(24.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .dpadFocusHighlight(CircleShape)
                     .clickable {
-                        onAvatarClick(reply.authorThumbnail)
-                        showFullSizeImage = true
+                        onAvatarClick(commentAuthorChannelRef(reply))
+                        if (!LocalDpadNavigation.current) showFullSizeImage = true
                     },
         )
 
@@ -163,7 +165,13 @@ fun GlideReplyItem(
                 onVoteUnavailable = onVoteUnavailable,
                 onEditClick =
                     if (reply.isOwn && reply.editParams != null) {
-                        { showEditComposer = true }
+                        {
+                            if (onEditWithKeyboard != null) {
+                                onEditWithKeyboard(reply)
+                            } else {
+                                showEditComposer = true
+                            }
+                        }
                     } else {
                         null
                     },

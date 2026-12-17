@@ -6,12 +6,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -33,9 +43,14 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import io.github.shivytyahoo.glidetube.R
+import kotlinx.coroutines.delay
 
 /**
  * True where a remote's D-pad moves focus instead of a finger, as on Android TV. Shared components
@@ -231,3 +246,151 @@ fun DpadInitialFocusBox(
         content()
     }
 }
+
+/**
+ * Opens a D-pad selection list with focus on the row already selected, the quality list's
+ * pattern for every settings page: choosing starts from the checkmark instead of the top.
+ * Wrap each row in the returned lambda with its selected flag; a no-op off a D-pad.
+ */
+@Composable
+fun rememberDpadSelectedFocus(): (Boolean, @Composable () -> Unit) -> Unit {
+    val dpad = LocalDpadNavigation.current
+    val selectedFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        if (dpad) {
+            // The selected row may compose a few frames after the sheet's enter pass.
+            repeat(SELECTED_FOCUS_ATTEMPTS) {
+                if (runCatching { selectedFocusRequester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+                kotlinx.coroutines.delay(SELECTED_FOCUS_RETRY_MS)
+            }
+        }
+    }
+    return { selected, content ->
+        DpadInitialFocusBox(requester = selectedFocusRequester, enabled = dpad && selected, content = content)
+    }
+}
+
+private const val SELECTED_FOCUS_ATTEMPTS = 30
+private const val SELECTED_FOCUS_RETRY_MS = 50L
+
+/**
+ * Wraps the currently selected row of a dialog or sheet: on a D-pad it takes focus when
+ * the dialog opens, so the remote's cursor starts on the current choice instead of
+ * nowhere or on the first row. The requester sits on a focus group around the row, not
+ * on the row itself (see [DpadInitialFocusBox]), and the request retries across the
+ * dialog's enter pass until the row is attached. A no-op off TV and for unselected rows.
+ */
+@Composable
+fun DpadSelectedFocus(
+    selected: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val dpad = LocalDpadNavigation.current
+    if (!dpad || !selected) {
+        content()
+        return
+    }
+    val requester = remember { FocusRequester() }
+    LaunchedEffect(requester) {
+        repeat(DPAD_SELECTED_FOCUS_ATTEMPTS) {
+            if (runCatching { requester.requestFocus() }.getOrDefault(false)) return@LaunchedEffect
+            delay(DPAD_SELECTED_FOCUS_RETRY_MS)
+        }
+    }
+    DpadInitialFocusBox(requester = requester, enabled = true, content = content)
+}
+
+private const val DPAD_SELECTED_FOCUS_ATTEMPTS = 30
+private const val DPAD_SELECTED_FOCUS_RETRY_MS = 50L
+
+/**
+ * Move up / Move down buttons for a reorderable row, shown only where a remote drives:
+ * dragging by a handle is touch-only, so on TV these are how a row changes place.
+ * Each button keeps its focus after the move, so repeated OK presses walk the row.
+ */
+@Composable
+fun DpadMoveButtons(
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    if (!LocalDpadNavigation.current) return
+    Row {
+        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowUp,
+                contentDescription = stringResource(R.string.move_up),
+            )
+        }
+        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.move_down),
+            )
+        }
+    }
+}
+
+/**
+ * Makes tall read-only content reachable by remote: the block becomes a focus stop (with the
+ * usual ring) so D-pad up/down scrolls through it instead of jumping past a screenful.
+ * Off TV it is a no-op — touch scrolls and text selection stay untouched.
+ */
+@Composable
+fun Modifier.dpadReadableBlock(shape: Shape = RoundedCornerShape(12.dp)): Modifier =
+    if (LocalDpadNavigation.current) {
+        this
+            .dpadFocusHighlight(shape)
+            .focusable()
+    } else {
+        this
+    }
+
+/**
+ * Editing state for a settings text field. On a phone it starts editable, as before. On TV it
+ * starts read-only: merely landing focus on the field must not throw the on-screen keyboard
+ * over the page — OK starts editing, Back stops.
+ */
+@Composable
+fun rememberDpadTextFieldEditing(): MutableState<Boolean> {
+    val dpad = LocalDpadNavigation.current
+    return remember(dpad) { mutableStateOf(!dpad) }
+}
+
+/** Pairs with [rememberDpadTextFieldEditing]: pass `readOnly = !editing.value` to the field. */
+fun Modifier.dpadEditOnOk(editing: MutableState<Boolean>): Modifier =
+    composed {
+        if (!LocalDpadNavigation.current) {
+            this
+        } else {
+            val keyboard = LocalSoftwareKeyboardController.current
+            LaunchedEffect(editing.value) {
+                if (editing.value) keyboard?.show() else keyboard?.hide()
+            }
+            this.onPreviewKeyEvent { event ->
+                val ok =
+                    event.key == Key.DirectionCenter ||
+                        event.key == Key.Enter ||
+                        event.key == Key.NumPadEnter
+                val back =
+                    event.key == Key.Back ||
+                        event.key == Key.Escape
+                when {
+                    !editing.value && ok && event.type == KeyEventType.KeyDown -> {
+                        editing.value = true
+                        true
+                    }
+
+                    editing.value && back && event.type == KeyEventType.KeyDown -> {
+                        editing.value = false
+                        true
+                    }
+
+                    else -> {
+                        false
+                    }
+                }
+            }
+        }
+    }

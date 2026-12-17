@@ -47,6 +47,6 @@ internal sealed interface PlayerSheet {
 
     data object SbSubmit : PlayerSheet
 
-    /** The video note editor, raised from the settings sheet so fullscreen can write one too. */
-    data object Note : PlayerSheet
+    /** The TV player's overflow actions: share, queue, chapters, background play and cast. */
+    data object More : PlayerSheet
 }

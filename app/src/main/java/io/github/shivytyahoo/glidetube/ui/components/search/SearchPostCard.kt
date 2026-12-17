@@ -34,11 +34,11 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.thumbnailUrlOrNull
 @Composable
 fun SearchPostCard(
     post: CommunityPost,
-    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // No channel or post route exists for a search-strip post (the response carries
+    // neither id), so the card is a reading surface, not a dead click target.
     OutlinedCard(
-        onClick = onClick,
         modifier = modifier.width(CardWidth),
         shape = MaterialTheme.shapes.large,
     ) {

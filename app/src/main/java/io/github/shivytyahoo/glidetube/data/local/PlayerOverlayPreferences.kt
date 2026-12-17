@@ -3,6 +3,11 @@ package io.github.shivytyahoo.glidetube.data.local
 data class PlayerOverlayPreferences(
     val castEnabled: Boolean = true,
     val captionsEnabled: Boolean = false,
+    /**
+     * Whether the viewer ever chose the captions-button setting. The phone default is off,
+     * but the TV bar has always carried the button, so TV hides it only on an explicit off.
+     */
+    val captionsButtonChosen: Boolean = false,
     val pipEnabled: Boolean = false,
     val autoplayEnabled: Boolean = false,
     val sleepTimerEnabled: Boolean = true,

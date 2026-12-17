@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -41,10 +43,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnail
 import io.github.shivytyahoo.glidetube.ui.components.shared.ReorderHandle
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.LocalVideoCardPreferences
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.VideoQuickActionsBottomSheet
 
 private val ThumbnailWidth: Dp = 112.dp
@@ -71,6 +75,8 @@ internal fun PlaylistQueueItem(
     modifier: Modifier = Modifier,
 ) {
     var showQuickActions by remember { mutableStateOf(false) }
+    var showQueueMenu by remember { mutableStateOf(false) }
+    val dpad = LocalDpadNavigation.current
     val shape = MaterialTheme.shapes.large
     // Not rememberSaveable: the lazy list restores saved state by key, so an undone removal would
     // come back already dismissed and remove itself again.
@@ -95,11 +101,50 @@ internal fun PlaylistQueueItem(
             isPlayed = isPlayed,
             dragHandleModifier = dragHandleModifier,
             onClick = onClick,
-            onLongClick = { showQuickActions = true },
+            onLongClick = { if (dpad) showQueueMenu = true else showQuickActions = true },
+            onMenuClick = { showQueueMenu = true },
             onRemove = onRemove,
             onMoveUp = onMoveUp,
             onMoveDown = onMoveDown,
         )
+    }
+
+    if (showQueueMenu) {
+        // The remote's queue menu: reorder and remove without swipe or drag.
+        Box(modifier = Modifier.fillMaxWidth()) {
+            DropdownMenu(expanded = true, onDismissRequest = { showQueueMenu = false }) {
+                onMoveUp?.let { move ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.move_up)) },
+                        modifier = Modifier.dpadFocusHighlight(),
+                        onClick = {
+                            showQueueMenu = false
+                            move()
+                        },
+                    )
+                }
+                onMoveDown?.let { move ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.move_down)) },
+                        modifier = Modifier.dpadFocusHighlight(),
+                        onClick = {
+                            showQueueMenu = false
+                            move()
+                        },
+                    )
+                }
+                onRemove?.let { remove ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.remove_from_queue)) },
+                        modifier = Modifier.dpadFocusHighlight(),
+                        onClick = {
+                            showQueueMenu = false
+                            remove()
+                        },
+                    )
+                }
+            }
+        }
     }
 
     if (showQuickActions) {
@@ -121,6 +166,7 @@ private fun QueueRowContent(
     dragHandleModifier: Modifier,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onMenuClick: () -> Unit = {},
     onRemove: (() -> Unit)?,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
@@ -152,6 +198,7 @@ private fun QueueRowContent(
             Modifier
                 .fillMaxWidth()
                 .dpadFocusHighlight(MaterialTheme.shapes.large)
+                .onMenuKey(onMenuClick)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 .semantics { customActions = actions },
     ) {

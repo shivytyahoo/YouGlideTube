@@ -61,6 +61,8 @@ import io.github.shivytyahoo.glidetube.ui.tv.music.TvMiniPlayer
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TvNavHost
 import io.github.shivytyahoo.glidetube.ui.tv.navigation.TvNavigation
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -83,6 +85,8 @@ fun TvShell(
     onPlayVideo: (Video) -> Unit,
     onPlayPlaylist: (videos: List<Video>, startIndex: Int, title: String, shuffle: Boolean) -> Unit,
     onPlayVideoId: (String) -> Unit,
+    shortsContentEnabled: Boolean = true,
+    disableShortsPlayer: Boolean = false,
     activeMusicTrack: MusicTrack?,
     onExpandMusic: () -> Unit,
     onDismissMusic: () -> Unit,
@@ -199,14 +203,19 @@ fun TvShell(
                     ?.destination
                     ?.route
                     ?.substringBefore("?")
-        selectRoot(route)
+        // On a reselect the scroll event must not be emitted yet: the focus effect below
+        // subscribes only after recomposition, so an event emitted here is missed and
+        // focus waits out the whole timeout. The effect emits it once subscribed.
+        if (!reselect) selectRoot(route)
         pageFocusRequest = PageFocusRequest(route, afterScroll = reselect)
     }
     LaunchedEffect(pageFocusRequest) {
         val request = pageFocusRequest ?: return@LaunchedEffect
         if (request.afterScroll) {
-            withTimeoutOrNull(PAGE_SCROLL_WAIT_MS) {
-                TabScrollEventBus.scrollToTopEvents.first { it == request.route }
+            coroutineScope {
+                val scrolled = async { TabScrollEventBus.scrollToTopEvents.first { it == request.route } }
+                TabScrollEventBus.emitScrollToTop(request.route)
+                withTimeoutOrNull(PAGE_SCROLL_WAIT_MS) { scrolled.await() }
             }
         } else {
             navController.visibleEntries.first { entries -> entries.count { it.destination !is NavGraph } <= 1 }
@@ -230,6 +239,8 @@ fun TvShell(
                 onPlayVideo = onPlayVideo,
                 onPlayPlaylist = onPlayPlaylist,
                 onPlayVideoId = onPlayVideoId,
+                shortsContentEnabled = shortsContentEnabled,
+                disableShortsPlayer = disableShortsPlayer,
                 onSelectRoot = ::selectRoot,
                 modifier = modifier.fillMaxSize(),
             )

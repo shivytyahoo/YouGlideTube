@@ -1,13 +1,19 @@
 package io.github.shivytyahoo.glidetube.ui.screens.settings.playback
 
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.util.UnstableApi
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.BufferProfile
+import io.github.shivytyahoo.glidetube.player.factory.LoadControlFactory
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingEntry
+import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsFootnote
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsGroupScope
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsPage
 import io.github.shivytyahoo.glidetube.ui.components.settings.option
@@ -21,6 +27,7 @@ private const val MS_PER_SECOND = 1000f
 private val PresetProfiles = listOf(BufferProfile.STABLE, BufferProfile.AGGRESSIVE, BufferProfile.DATASAVER)
 
 /** How much video the player holds ahead: a preset, or the four durations set by hand. */
+@OptIn(UnstableApi::class)
 @Composable
 internal fun BufferSettingsScreen(
     onBack: (() -> Unit)?,
@@ -33,6 +40,22 @@ internal fun BufferSettingsScreen(
     val startBuffer by viewModel.startBufferMs.collectAsStateWithLifecycle()
     val rebuffer by viewModel.rebufferMs.collectAsStateWithLifecycle()
     val profileLabels = BufferProfile.entries.associateWith { profileLabel(it) }
+    val effective by viewModel.effective.collectAsStateWithLifecycle()
+    val longBuffer by viewModel.longBufferEnabled.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    // What this device will really bank, after its heap caps: shown whenever it differs
+    // from the stored window, so the page never promises a buffer playback won't use.
+    val effectiveOnDevice =
+        remember(context, effective, longBuffer) {
+            LoadControlFactory.effectiveVideoDurations(
+                context = context,
+                minMs = effective.minMs,
+                maxMs = effective.maxMs,
+                playbackMs = effective.playbackMs,
+                rebufferMs = effective.rebufferMs,
+                longBuffer = longBuffer,
+            )
+        }
 
     SettingsPage(
         title = stringResource(R.string.buffer_settings_title),
@@ -59,8 +82,10 @@ internal fun BufferSettingsScreen(
                 onClick = { viewModel.setProfile(BufferProfile.CUSTOM) },
             )
             if (profile == BufferProfile.CUSTOM) {
+                // Ranges cover every preset, so switching to Custom starts from the
+                // preset's own values instead of jumping to a slider end.
                 millisSlider(BufferIndex.minBuffer, minBuffer, 1_000..60_000, 1_000, viewModel::setMinBuffer)
-                millisSlider(BufferIndex.maxBuffer, maxBuffer, 30_000..180_000, 5_000, viewModel::setMaxBuffer)
+                millisSlider(BufferIndex.maxBuffer, maxBuffer, 10_000..300_000, 5_000, viewModel::setMaxBuffer)
                 millisSlider(BufferIndex.startBuffer, startBuffer, 500..5_000, 500, viewModel::setStartBuffer)
                 millisSlider(BufferIndex.rebuffer, rebuffer, 1_000..10_000, 500, viewModel::setRebuffer)
             }
@@ -70,6 +95,17 @@ internal fun BufferSettingsScreen(
         }
         group(key = BufferIndex.longBuffer.key) {
             switch(BufferIndex.longBuffer, viewModel.longBufferEnabled, viewModel::setLongBufferEnabled)
+        }
+        if (effectiveOnDevice.minMs != effective.minMs || effectiveOnDevice.maxMs != effective.maxMs) {
+            item("buffer.effective") {
+                SettingsFootnote(
+                    stringResource(
+                        R.string.buffer_effective_on_device,
+                        secondsText(effectiveOnDevice.minMs),
+                        secondsText(effectiveOnDevice.maxMs),
+                    ),
+                )
+            }
         }
     }
 }

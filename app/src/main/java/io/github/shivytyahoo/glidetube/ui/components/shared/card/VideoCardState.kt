@@ -244,13 +244,14 @@ internal class VideoCardState(
 @Composable
 internal fun rememberVideoCardState(video: Video): VideoCardState {
     val preferences = LocalVideoCardPreferences.current
-    // TV shows the flat tile: the raw title and channel name, with no DeArrow, original-title or
-    // collaborator lookups. The lookups are gated, not deleted: the phone card still resolves them.
+    // DeArrow and original titles resolve on TV exactly as on a phone: both are opt-in
+    // settings, and a switch that silently does nothing on one form factor is a dead
+    // setting. Collaborator lookups stay phone-only; they are not a setting.
     // The branch reads a CompositionLocal fixed for the process (a D-pad is a device property), so
     // the set of remembered values below never changes under a live card.
     val isTv = LocalDpadNavigation.current
-    val deArrow = rememberDeArrowResult(video, preferences.deArrowEnabled && !isTv, preferences.deArrowRandomFrame)
-    val originalTitle = rememberOriginalTitle(video.id, !isTv && preferences.originalTitlesEnabled && deArrow?.title == null)
+    val deArrow = rememberDeArrowResult(video, preferences.deArrowEnabled, preferences.deArrowRandomFrame)
+    val originalTitle = rememberOriginalTitle(video.id, preferences.originalTitlesEnabled && deArrow?.title == null)
     val collaborators = if (isTv) emptyList() else rememberCollaboratorItems(video)
     val channelName = rememberCollaboratorChannelDisplayName(video.channelName, collaborators)
     val watchProgress = rememberWatchProgress(video.id)

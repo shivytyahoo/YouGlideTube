@@ -21,11 +21,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -74,6 +79,8 @@ fun MediaShortsShelf(
                 .collect { currentOnShortsShown(it) }
         }
     }
+    val headerFocus = remember { FocusRequester() }
+    var headerHasFocus by remember { mutableStateOf(false) }
     Column(
         modifier =
             modifier
@@ -84,8 +91,17 @@ fun MediaShortsShelf(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .then(if (onSeeAllClick != null) Modifier.clickable(onClick = onSeeAllClick) else Modifier)
-                    .padding(horizontal = HeaderHorizontalPadding, vertical = HeaderVerticalPadding),
+                    .then(
+                        if (onSeeAllClick != null) {
+                            Modifier
+                                .focusRequester(headerFocus)
+                                .onFocusChanged { headerHasFocus = it.hasFocus }
+                                .clickable(onClick = onSeeAllClick)
+                                .dpadFocusHighlight()
+                        } else {
+                            Modifier
+                        },
+                    ).padding(horizontal = HeaderHorizontalPadding, vertical = HeaderVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -113,6 +129,12 @@ fun MediaShortsShelf(
 
         LazyRow(
             state = rowState,
+            modifier =
+                if (onSeeAllClick != null) {
+                    Modifier.dpadShelfRow(headerFocus) { headerHasFocus }
+                } else {
+                    Modifier.dpadFocusGroup()
+                },
             contentPadding = StripContentPadding,
             // Wider on TV, where the focus highlight needs air around the focused reel.
             horizontalArrangement =

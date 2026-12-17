@@ -62,8 +62,6 @@
     <string name="liked_music">좋아요 표시한 음악</string>
     <string name="liked_videos">좋아요</string>
     <string name="share_song">노래 공유</string>
-    <string name="empty_liked_body">좋아요 표시한 동영상이 여기에 표시됩니다</string>
-    <string name="empty_liked_music_body">좋아요 표시한 노래가 여기에 표시됩니다</string>
     <string name="video">동영상</string>
     <string name="share">공유</string>
     <string name="downloaded">다운로드됨</string>
@@ -90,8 +88,6 @@
     <string name="library_music_playlists_label">음악 재생목록</string>
     <string name="history_tab_local_music">로컬 음악</string>
     <string name="empty_liked">좋아요 표시한 항목이 없습니다</string>
-    <string name="empty_liked_videos">좋아요 표시한 동영상이 없습니다</string>
-    <string name="empty_liked_music">좋아요 표시한 음악이 없습니다</string>
     <string name="resume">계속 재생</string>
     <string name="play">재생</string>
     <string name="next">다음</string>

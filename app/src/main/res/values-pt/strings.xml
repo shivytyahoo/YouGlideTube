@@ -35,7 +35,6 @@
     <string name="liked">"Gostei "</string>
     <string name="liked_music">Músicas Curtidas</string>
     <string name="share_song">Partilhar música</string>
-    <string name="empty_liked_body">Os vídeos que curtir irão aparecer aqui</string>
     <string name="song">Música</string>
     <string name="video">Vídeo</string>
     <string name="share">Partilhar</string>
@@ -329,9 +328,6 @@
     <string name="history_tab_shorts">Curtas</string>
     <string name="liked_videos">Curtidos</string>
     <string name="empty_liked">Sem curtidas</string>
-    <string name="empty_liked_videos">Sem vídeos curtidos</string>
-    <string name="empty_liked_music">Sem músicas curtidas</string>
-    <string name="empty_liked_music_body">Músicas que você curte vão aparecer aqui</string>
     <plurals name="download_all_confirmation">
         <item quantity="one">Baixar %1$d vídeo? Pode utilizar um espaço de armazento considerável.</item>
         <item quantity="many">Baixar %1$d vídeos? Pode utilizar um espaço de armazento considerável.</item>

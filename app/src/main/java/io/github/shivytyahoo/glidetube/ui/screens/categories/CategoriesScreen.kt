@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.categories
 
-import androidx.compose.ui.graphics.Color
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -24,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -47,6 +47,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedGridSkeleton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoiceDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.utils.RegionCatalog
 
 /**
@@ -65,8 +66,13 @@ fun CategoriesScreen(
     val pagingItems = viewModel.gridItems.collectAsLazyPagingItems()
     var showRegionDialog by rememberSaveable { mutableStateOf(false) }
 
-    // Cards per row is the Home grid's setting; other feeds stay responsive.
-    val columnPreference = HomeFeedColumns.AUTO
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val preferences =
+        remember(context) {
+            io.github.shivytyahoo.glidetube.data.local
+                .PlayerPreferences(context)
+        }
+    val columnPreference by preferences.homeFeedColumns.collectAsStateWithLifecycle(initialValue = HomeFeedColumns.AUTO)
 
     val shelfState = rememberLazyGridState()
     val gridState = rememberLazyGridState()
@@ -87,14 +93,14 @@ fun CategoriesScreen(
                 title = uiState.openShelfTitle ?: stringResource(R.string.categories_title),
                 onBack = uiState.openShelfTitle?.let { { viewModel.closeShelf() } },
                 actions = {
-                    IconButton(onClick = { showRegionDialog = true }) {
+                    IconButton(onClick = { showRegionDialog = true }, modifier = Modifier.dpadFocusHighlight()) {
                         Icon(
                             imageVector = Icons.Outlined.Language,
                             contentDescription =
                                 stringResource(R.string.categories_region_picker_desc, trendingRegion),
                         )
                     }
-                    IconButton(onClick = viewModel::toggleViewMode) {
+                    IconButton(onClick = viewModel::toggleViewMode, modifier = Modifier.dpadFocusHighlight()) {
                         Icon(
                             imageVector = if (uiState.isListView) Icons.Outlined.GridView else Icons.Outlined.List,
                             contentDescription =

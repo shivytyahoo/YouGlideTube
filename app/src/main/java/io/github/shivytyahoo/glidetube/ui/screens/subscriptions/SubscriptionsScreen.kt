@@ -1,9 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.subscriptions
 
-import androidx.compose.ui.graphics.Color
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +12,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,13 +33,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
-import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
@@ -184,7 +179,7 @@ fun SubscriptionsScreen(
                     SubscriptionsManageContent(
                         channels = sortedChannels,
                         searchQuery = searchQuery,
-                        notificationStates = uiState.notificationStates,
+                        mutedChannelIds = uiState.mutedChannelIds,
                         excludedShortsChannelIds = uiState.excludedShortsChannelIds,
                         onChannelClick = onChannelClick,
                         onNotificationChange = viewModel::updateNotificationState,
@@ -232,7 +227,6 @@ fun SubscriptionsScreen(
             }
         }
     }
-
 }
 
 private suspend fun unsubscribeWithUndo(

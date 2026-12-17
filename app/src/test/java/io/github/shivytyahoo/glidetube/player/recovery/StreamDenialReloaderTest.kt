@@ -239,4 +239,31 @@ class StreamDenialReloaderTest {
 
             assertThat(prepared).isEmpty()
         }
+
+    @Test
+    fun `cancel on teardown drops the in-flight reload and clears the latch`() =
+        runTest {
+            extractGate = CompletableDeferred()
+            val reloader = reloader()
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+            assertThat(reloader.isReloading("vid_a")).isTrue()
+
+            // stop()/release(): nothing may prepare or abandon after this.
+            videoId = null
+            reloader.cancel()
+            extractGate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertThat(reloader.isReloading("vid_a")).isFalse()
+            assertThat(prepared).isEmpty()
+            assertThat(abandoned).isEmpty()
+
+            // A later play of the same video starts with a fresh budget.
+            videoId = "vid_a"
+            extractGate = null
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+            assertThat(prepared).containsExactly("vid_a" to 59_814L)
+        }
 }

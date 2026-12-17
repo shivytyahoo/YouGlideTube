@@ -55,7 +55,7 @@ private val SelectorContentPadding = PaddingValues(horizontal = 12.dp, vertical 
 internal fun SubscriptionsManageContent(
     channels: List<Channel>,
     searchQuery: String,
-    notificationStates: Map<String, Boolean>,
+    mutedChannelIds: Set<String>,
     excludedShortsChannelIds: Set<String>,
     onChannelClick: (Channel) -> Unit,
     onNotificationChange: (String, Boolean) -> Unit,
@@ -139,7 +139,7 @@ internal fun SubscriptionsManageContent(
                     channel = channel,
                     onClick = { onChannelClick(channel) },
                     onUnsubscribe = { onUnsubscribe(channel) },
-                    isNotificationsEnabled = notificationStates[channel.id] ?: false,
+                    isNotificationsEnabled = channel.id !in mutedChannelIds,
                     areShortsExcluded = channel.id in excludedShortsChannelIds,
                     onNotificationChange = { enabled -> onNotificationChange(channel.id, enabled) },
                     onShortsExcludeChange = { excluded -> onShortsExcludeChange(channel.id, excluded) },

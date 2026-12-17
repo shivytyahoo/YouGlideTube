@@ -24,6 +24,8 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.scrobble.AudioscrobblerKeys
 import io.github.shivytyahoo.glidetube.data.scrobble.ScrobbleService
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 
 private val FieldSpacing = 8.dp
 
@@ -58,13 +60,15 @@ internal fun SignInDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing)) {
                 if (!usesToken) {
+                    val editing = rememberDpadTextFieldEditing()
                     OutlinedTextField(
+                        readOnly = !editing.value,
                         value = userName,
                         onValueChange = { userName = it },
                         label = { Text(stringResource(R.string.scrobbling_user_name)) },
                         singleLine = true,
                         enabled = !working,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().dpadEditOnOk(editing),
                     )
                 }
                 SecretField(
@@ -154,12 +158,14 @@ internal fun OwnKeyDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing)) {
                 Text(stringResource(R.string.scrobbling_own_key_dialog_body), style = MaterialTheme.typography.bodyMedium)
+                val editing2 = rememberDpadTextFieldEditing()
                 OutlinedTextField(
+                    readOnly = !editing2.value,
                     value = apiKey,
                     onValueChange = { apiKey = it },
                     label = { Text(stringResource(R.string.scrobbling_api_key)) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().dpadEditOnOk(editing2),
                 )
                 SecretField(
                     value = secret,
@@ -187,7 +193,9 @@ private fun SecretField(
     enabled: Boolean,
 ) {
     var visible by rememberSaveable { mutableStateOf(false) }
+    val editing3 = rememberDpadTextFieldEditing()
     OutlinedTextField(
+        readOnly = !editing3.value,
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
@@ -200,6 +208,6 @@ private fun SecretField(
                 Text(stringResource(if (visible) R.string.scrobbling_hide_secret else R.string.scrobbling_show_secret))
             }
         },
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().dpadEditOnOk(editing3),
     )
 }

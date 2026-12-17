@@ -9,8 +9,8 @@ import javax.inject.Singleton
 private const val UPDATE_WAIT_MS = 15_000L
 
 /**
- * Keeps each launch to one prompt. The update page goes first; the donation prompt waits for the
- * launch update check and stands down for this launch if the update page opened.
+ * Keeps each launch to one prompt: other launch prompts wait for the update check
+ * and stand down for this launch if the update page opened.
  */
 @Singleton
 class LaunchPrompts
@@ -24,12 +24,6 @@ class LaunchPrompts
         fun updateCheckFinished(shownUpdate: Boolean) {
             updateShown = updateShown || shownUpdate
             updateSettled.value = true
-        }
-
-        /** Waits for the launch update check (at most [waitMs]), then says whether a donation prompt may show. */
-        suspend fun donationMayShow(waitMs: Long = UPDATE_WAIT_MS): Boolean {
-            withTimeoutOrNull(waitMs) { updateSettled.first { it } }
-            return !updateShown
         }
 
         /** Waits for the launch update check (at most [waitMs]), then says whether it showed the update prompt. */

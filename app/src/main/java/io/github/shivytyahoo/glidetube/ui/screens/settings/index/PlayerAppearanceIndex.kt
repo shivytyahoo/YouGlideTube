@@ -1,10 +1,15 @@
 package io.github.shivytyahoo.glidetube.ui.screens.settings.index
 
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.settings.SettingAvailability
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingEntry
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestination
 
 internal object PlayerAppearanceIndex {
+    // NotOnTv rows are portrait/touch-only (portrait seek bar, swipes, gesture overlay,
+    // video mini-player, lock-screen lyrics) or buttons the TV bar does not carry.
+    // Fullscreen seek-bar width, slider style, scrub preview and frame-step buttons are
+    // wired into the TV player; the music mini-player look is shared with TV.
     private val page = SettingsDestination.PLAYER_APPEARANCE
 
     private fun entry(
@@ -13,6 +18,7 @@ internal object PlayerAppearanceIndex {
         summary: Int? = null,
         section: Int,
         revealVia: String? = null,
+        availability: SettingAvailability = SettingAvailability.Always,
     ) = SettingEntry(
         key = "player_appearance.$key",
         title = title,
@@ -20,6 +26,7 @@ internal object PlayerAppearanceIndex {
         section = section,
         revealVia = revealVia,
         destination = page,
+        availability = availability,
     )
 
     val sliderStyle =
@@ -29,13 +36,20 @@ internal object PlayerAppearanceIndex {
             R.string.player_appearance_style_subtitle,
             R.string.settings_section_seek_bar,
         )
-    val portraitWidth = entry("portrait_width", R.string.player_portrait_seekbar_width_title, section = R.string.settings_section_seek_bar)
+    val portraitWidth =
+        entry(
+            "portrait_width",
+            R.string.player_portrait_seekbar_width_title,
+            section = R.string.settings_section_seek_bar,
+            availability = SettingAvailability.NotOnTv,
+        )
     val portraitCustom =
         entry(
             "portrait_custom",
             R.string.settings_seekbar_custom_width,
             section = R.string.settings_section_seek_bar,
             revealVia = "player_appearance.portrait_width",
+            availability = SettingAvailability.NotOnTv,
         )
     val fullscreenWidth =
         entry("fullscreen_width", R.string.player_fullscreen_seekbar_width_title, section = R.string.settings_section_seek_bar)
@@ -52,6 +66,7 @@ internal object PlayerAppearanceIndex {
             R.string.player_appearance_scrub_preview_title,
             R.string.player_appearance_scrub_preview_subtitle,
             R.string.settings_section_seek_bar,
+            availability = SettingAvailability.NotOnTv,
         )
     val frameStep =
         entry(
@@ -114,15 +129,28 @@ internal object PlayerAppearanceIndex {
             R.string.settings_section_music_player,
         )
     val queueSwipeLeft =
-        entry("queue_swipe_left", R.string.queue_swipe_left, R.string.queue_swipe_subtitle, R.string.settings_section_music_player)
+        entry(
+            "queue_swipe_left",
+            R.string.queue_swipe_left,
+            R.string.queue_swipe_subtitle,
+            R.string.settings_section_music_player,
+            availability = SettingAvailability.NotOnTv,
+        )
     val queueSwipeRight =
-        entry("queue_swipe_right", R.string.queue_swipe_right, R.string.queue_swipe_subtitle, R.string.settings_section_music_player)
+        entry(
+            "queue_swipe_right",
+            R.string.queue_swipe_right,
+            R.string.queue_swipe_subtitle,
+            R.string.settings_section_music_player,
+            availability = SettingAvailability.NotOnTv,
+        )
     val adaptiveSize =
         entry(
             "adaptive_size",
             R.string.player_adaptive_size_title,
             R.string.player_adaptive_size_subtitle,
             R.string.settings_section_video_player,
+            availability = SettingAvailability.NotOnTv,
         )
     val ambientMode =
         entry(
@@ -151,6 +179,7 @@ internal object PlayerAppearanceIndex {
             R.string.player_appearance_gesture_overlay_title,
             R.string.player_appearance_gesture_overlay_subtitle,
             R.string.settings_section_video_player,
+            availability = SettingAvailability.NotOnTv,
         )
     val shortsUi =
         entry(
@@ -159,25 +188,45 @@ internal object PlayerAppearanceIndex {
             R.string.player_appearance_shorts_ui_subtitle,
             R.string.content_settings_header_shorts,
         )
-    val miniPlayerSize = entry("mini_player_size", R.string.mini_player_size, section = R.string.settings_section_mini_player)
+    val miniPlayerSize =
+        entry(
+            "mini_player_size",
+            R.string.mini_player_size,
+            section = R.string.settings_section_mini_player,
+            availability = SettingAvailability.NotOnTv,
+        )
     val miniPlayerSkip =
-        entry("mini_player_skip", R.string.skip_button_title, R.string.skip_button_subtitle, R.string.settings_section_mini_player)
+        entry(
+            "mini_player_skip",
+            R.string.skip_button_title,
+            R.string.skip_button_subtitle,
+            R.string.settings_section_mini_player,
+            availability = SettingAvailability.NotOnTv,
+        )
     val miniPlayerNextPrev =
         entry(
             "mini_player_next_prev",
             R.string.player_nav_btn_title,
             R.string.player_nav_btn_subtitle,
             R.string.settings_section_mini_player,
+            availability = SettingAvailability.NotOnTv,
         )
 
     val miniBarSwipeLeft =
-        entry("mini_bar_swipe_left", R.string.mini_bar_swipe_left, R.string.mini_bar_swipe_subtitle, R.string.settings_section_mini_player)
+        entry(
+            "mini_bar_swipe_left",
+            R.string.mini_bar_swipe_left,
+            R.string.mini_bar_swipe_subtitle,
+            R.string.settings_section_mini_player,
+            availability = SettingAvailability.NotOnTv,
+        )
     val miniBarSwipeRight =
         entry(
             "mini_bar_swipe_right",
             R.string.mini_bar_swipe_right,
             R.string.mini_bar_swipe_subtitle,
             R.string.settings_section_mini_player,
+            availability = SettingAvailability.NotOnTv,
         )
     val miniCoverShape =
         entry(
@@ -240,7 +289,12 @@ internal object PlayerAppearanceIndex {
     val miniCoverTap =
         entry("mini_cover_tap", R.string.player_appearance_mini_cover_tap_title, section = R.string.settings_section_music_mini_player)
     val miniLongPress =
-        entry("mini_long_press", R.string.player_appearance_mini_long_press_title, section = R.string.settings_section_music_mini_player)
+        entry(
+            "mini_long_press",
+            R.string.player_appearance_mini_long_press_title,
+            section = R.string.settings_section_music_mini_player,
+            availability = SettingAvailability.NotOnTv,
+        )
     val lyricsAnimation =
         entry(
             "lyrics_animation",
@@ -282,6 +336,7 @@ internal object PlayerAppearanceIndex {
             R.string.lyrics_on_lock_screen,
             R.string.lyrics_on_lock_screen_summary,
             R.string.settings_section_lyrics,
+            availability = SettingAvailability.NotOnTv,
         )
 
     val all =

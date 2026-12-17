@@ -45,17 +45,20 @@ fun MediaPlaybackSpeedPicker(
         remember(customSpeedsEnabled, customSpeedPresetsRaw) {
             playbackSpeedOptions(customSpeedsEnabled, customSpeedPresetsRaw)
         }
+    val selectedFocus = rememberDpadSelectedFocus()
     GlideRowGroup(modifier = modifier.fillMaxWidth()) {
         speeds.forEachIndexed { index, speed ->
-            GlideSelectionRow(
-                title = playbackSpeedLabel(speed),
-                selected = speed == currentSpeed,
-                shape = flowRowGroupShape(index, speeds.size),
-                onClick = {
-                    onSpeedSelected(speed)
-                    onSpeedRowSelected(speed)
-                },
-            )
+            selectedFocus(speed == currentSpeed) {
+                GlideSelectionRow(
+                    title = playbackSpeedLabel(speed),
+                    selected = speed == currentSpeed,
+                    shape = flowRowGroupShape(index, speeds.size),
+                    onClick = {
+                        onSpeedSelected(speed)
+                        onSpeedRowSelected(speed)
+                    },
+                )
+            }
         }
     }
 }

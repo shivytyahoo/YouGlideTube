@@ -41,6 +41,7 @@ import io.github.shivytyahoo.glidetube.ui.components.FeedCardMinWidth
 import io.github.shivytyahoo.glidetube.ui.components.layout.flowBottomContentPadding
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
+import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlidePullToRefreshBox
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaShortsShelf
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
@@ -183,6 +184,12 @@ internal fun SubscriptionsFeedContent(
                         useInternalPadding = !feedLayout.cardsBleed,
                         thumbnailWidth = plan.listThumbnailWidth,
                     )
+                }
+
+                if (state.isLoadingMore) {
+                    item(span = { GridItemSpan(maxLineSpan) }, contentType = "loading-more") {
+                        GlideLoadingIndicator(modifier = Modifier.padding(vertical = 24.dp))
+                    }
                 }
             }
         }

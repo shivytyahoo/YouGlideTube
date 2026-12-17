@@ -15,9 +15,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.ui.components.shared.CollectionEditDialog
@@ -35,7 +35,6 @@ internal sealed interface PlaylistDialog {
     data object AddAll : PlaylistDialog
 
     data object DownloadAll : PlaylistDialog
-
 
     data class RemoveSelected(
         val ids: Set<String>,
@@ -62,7 +61,7 @@ internal fun PlaylistDetailDialogs(
                 title = stringResource(R.string.edit_playlist_action),
                 confirmLabel = stringResource(R.string.action_save),
                 initialName = uiState.playlistName,
-                initialDescription = uiState.description,
+                showDescription = false,
                 icon = Icons.Default.Edit,
                 onDismiss = onDismiss,
                 onConfirm = { name, description ->
@@ -126,6 +125,7 @@ internal fun PlaylistDetailDialogs(
                     confirmLabel = stringResource(R.string.create),
                     icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                     isBusy = isCreating,
+                    showDescription = false,
                     onDismiss = { creating = false },
                     onConfirm = { name, description ->
                         viewModel.createAndMerge(name, description) {
@@ -136,7 +136,6 @@ internal fun PlaylistDetailDialogs(
                 )
             }
         }
-
 
         is PlaylistDialog.RemoveSelected -> {
             val count = dialog.ids.size

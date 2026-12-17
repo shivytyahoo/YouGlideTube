@@ -294,8 +294,9 @@ class PlayerErrorHandler(
             ) &&
             videoContent != null
         ) {
+            // markStreamFailed counts the error itself; incrementing here too would
+            // spend the budget twice for one parser failure.
             markStreamFailed(videoContent)
-            incrementStreamErrors()
             Log.w(TAG, "Corrupted stream (NAL/Parser): $videoContent — error count: ${getStreamErrorCount()}")
             if (getStreamErrorCount() >= PlayerConfig.MAX_STREAM_ERRORS) {
                 if (isAdaptiveQualityEnabled()) {
@@ -330,8 +331,8 @@ class PlayerErrorHandler(
             Log.e(TAG, "Parser error in IO path: $fullErrorInfo")
             val videoContent = getCurrentVideoStream()?.getContent()
             if (videoContent != null) {
+                // As above, markStreamFailed is the one count for this failure.
                 markStreamFailed(videoContent)
-                incrementStreamErrors()
                 if (getStreamErrorCount() >= PlayerConfig.MAX_STREAM_ERRORS) {
                     if (isAdaptiveQualityEnabled()) {
                         onQualityDowngrade()

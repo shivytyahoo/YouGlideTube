@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 /**
  * The bell and Settings actions every root destination gets.
@@ -65,14 +66,14 @@ internal fun GlideGlobalActionsRow() {
             }
         },
     ) {
-        IconButton(onClick = actions.onOpenNotifications) {
+        IconButton(onClick = actions.onOpenNotifications, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.Outlined.Notifications,
                 contentDescription = stringResource(R.string.notifications),
             )
         }
     }
-    IconButton(onClick = actions.onOpenSettings) {
+    IconButton(onClick = actions.onOpenSettings, modifier = Modifier.dpadFocusHighlight()) {
         Icon(
             imageVector = Icons.Outlined.Settings,
             contentDescription = stringResource(R.string.settings),
@@ -97,7 +98,7 @@ fun GlideTopBarOverflow(
     var expanded by remember { mutableStateOf(false) }
 
     Box(modifier = modifier) {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
                 contentDescription = contentDescription,
@@ -119,6 +120,7 @@ fun GlideTopBarOverflow(
                         expanded = false
                         item.onClick()
                     },
+                    modifier = Modifier.dpadFocusHighlight(),
                 )
             }
         }

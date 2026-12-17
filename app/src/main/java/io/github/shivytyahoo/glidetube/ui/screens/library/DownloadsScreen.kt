@@ -270,6 +270,7 @@ fun DownloadsScreen(
                                 isRefreshing = uiState.isScanning,
                                 onRefresh = viewModel::rescan,
                                 onMusicClick = onMusicClick,
+                                onDelete = { id, title -> pendingDeletion = PendingDeletion(setOf(id), title) },
                                 onHomeClick = onHomeClick,
                             )
                         }
@@ -296,7 +297,7 @@ fun DownloadsScreen(
             onDismiss = { pendingDeletion = null },
             onConfirm = {
                 haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-                viewModel.deleteDownloads(deletion.ids)
+                viewModel.deleteDownloads(deletion.ids, audioOnly = selectedKind == MediaKind.Music)
                 pendingDeletion = null
                 exitSelection()
             },

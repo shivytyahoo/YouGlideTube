@@ -29,15 +29,14 @@ internal object DiagnosticsIndex {
     val appVersion = entry("app_version", R.string.settings_diagnostics_app_version, R.string.settings_section_this_device)
     val copy = entry("copy", R.string.diagnostics_copy, R.string.settings_section_report, R.string.settings_diagnostics_copy_summary)
 
-    // TV only: a copied report has nowhere to go on a TV with no text editor, so the report
-    // is saved straight to Downloads instead. Phones keep copy and share.
+    // Everywhere: a TV has no text editor for a copied report, and on a phone saving to
+    // Downloads is still the easiest way to attach the report to a bug report.
     val save =
         entry(
             "save",
             R.string.diagnostics_save,
             R.string.settings_section_report,
             R.string.settings_diagnostics_save_summary,
-            SettingAvailability.TvOnly,
         )
     val share = entry("share", R.string.diagnostics_share, R.string.settings_section_report, R.string.settings_diagnostics_share_summary)
     val resetSession =
@@ -57,5 +56,6 @@ internal object DiagnosticsIndex {
             save,
             share,
             resetSession,
+            clearCrashes,
         )
 }

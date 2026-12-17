@@ -64,7 +64,7 @@ fun <T> GlideConnectedToggleGroup(
                 },
                 shapes = connectedButtonShapes(index = index, count = options.size),
                 contentPadding = ContentPadding,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).dpadFocusHighlight(MaterialTheme.shapes.medium),
             ) {
                 if (option.icon != null) {
                     Icon(

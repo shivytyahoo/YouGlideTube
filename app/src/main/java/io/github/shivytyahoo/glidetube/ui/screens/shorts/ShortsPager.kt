@@ -10,7 +10,11 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -23,11 +27,14 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.ShortVideo
+import io.github.shivytyahoo.glidetube.player.shorts.ShortsPlayerPool
+import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsPauseIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsReelActions
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsReelPage
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsReelSettings
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsSettingsSheetState
 import io.github.shivytyahoo.glidetube.ui.components.shorts.ShortsSheetInsetState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -57,6 +64,9 @@ internal fun BoxScope.ShortsPager(
     railFocusRequester: FocusRequester,
     railHasFocus: Boolean,
     onRailFocusChanged: (Boolean) -> Unit,
+    metadataFocusRequester: FocusRequester,
+    metadataHasFocus: Boolean,
+    onMetadataFocusChanged: (Boolean) -> Unit,
     onChannelClick: (String) -> Unit,
     onCommentsClick: (ShortVideo) -> Unit,
     onDescriptionClick: (ShortVideo) -> Unit,
@@ -84,6 +94,20 @@ internal fun BoxScope.ShortsPager(
     LaunchedEffect(enableDpadPaging) {
         if (enableDpadPaging) pagerFocusRequester.requestFocus()
     }
+    // TV playback feedback for OK / media keys, mirroring the phone tap indicator.
+    var showPlaybackIndicator by remember { mutableStateOf(false) }
+    var indicatorIsPlaying by remember { mutableStateOf(true) }
+    LaunchedEffect(showPlaybackIndicator) {
+        if (showPlaybackIndicator) {
+            delay(600)
+            showPlaybackIndicator = false
+        }
+    }
+
+    fun playbackFeedback() {
+        indicatorIsPlaying = ShortsPlayerPool.getInstance().isPlaying()
+        showPlaybackIndicator = true
+    }
     VerticalPager(
         state = pagerState,
         modifier =
@@ -97,9 +121,61 @@ internal fun BoxScope.ShortsPager(
                             .onKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                                 if (screenSheetOpen) return@onKeyEvent false
-                                if (railHasFocus) return@onKeyEvent false
+                                // Playback keys work wherever focus rests on the reel;
+                                // a focused rail/metadata button consumes OK itself, so
+                                // only the pager's own OK reaches here as a toggle.
+                                val pool = ShortsPlayerPool.getInstance()
+                                when (event.key) {
+                                    Key.MediaPlayPause -> {
+                                        pool.togglePlayPause()
+                                        playbackFeedback()
+                                        return@onKeyEvent true
+                                    }
+
+                                    Key.MediaPlay -> {
+                                        pool.play()
+                                        playbackFeedback()
+                                        return@onKeyEvent true
+                                    }
+
+                                    Key.MediaPause -> {
+                                        pool.pause()
+                                        playbackFeedback()
+                                        return@onKeyEvent true
+                                    }
+
+                                    Key.MediaFastForward -> {
+                                        val duration = pool.playbackDuration()
+                                        pool.seekTo(
+                                            (pool.playbackPosition() + TV_SEEK_STEP_MS)
+                                                .coerceAtMost(if (duration > 0) duration else Long.MAX_VALUE),
+                                        )
+                                        playbackFeedback()
+                                        return@onKeyEvent true
+                                    }
+
+                                    Key.MediaRewind -> {
+                                        pool.seekTo((pool.playbackPosition() - TV_SEEK_STEP_MS).coerceAtLeast(0L))
+                                        playbackFeedback()
+                                        return@onKeyEvent true
+                                    }
+
+                                    else -> {
+                                        Unit
+                                    }
+                                }
+                                if (railHasFocus || metadataHasFocus) return@onKeyEvent false
+                                if (event.key == Key.DirectionCenter || event.key == Key.Enter) {
+                                    pool.togglePlayPause()
+                                    playbackFeedback()
+                                    return@onKeyEvent true
+                                }
                                 if (event.key == Key.DirectionRight) {
                                     railFocusRequester.requestFocus()
+                                    return@onKeyEvent true
+                                }
+                                if (event.key == Key.DirectionLeft) {
+                                    metadataFocusRequester.requestFocus()
                                     return@onKeyEvent true
                                 }
                                 val target =
@@ -133,6 +209,8 @@ internal fun BoxScope.ShortsPager(
             railFocusRequester = railFocusRequester,
             pagerFocusRequester = pagerFocusRequester,
             onRailFocusChanged = onRailFocusChanged,
+            metadataFocusRequester = metadataFocusRequester,
+            onMetadataFocusChanged = onMetadataFocusChanged,
             actions =
                 ShortsReelActions(
                     onChannelClick = { onChannelClick(short.channelId) },
@@ -150,6 +228,13 @@ internal fun BoxScope.ShortsPager(
         )
     }
 
+    if (enableDpadPaging) {
+        ShortsPauseIndicator(
+            visible = showPlaybackIndicator,
+            isPlaying = indicatorIsPlaying,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
     if (isLoadingMore && !isInPip) {
         LinearProgressIndicator(
             modifier =
@@ -159,3 +244,5 @@ internal fun BoxScope.ShortsPager(
         )
     }
 }
+
+private const val TV_SEEK_STEP_MS = 10_000L

@@ -58,10 +58,6 @@
     <string name="liked_music">Polubiona Muzyka</string>
     <string name="liked_videos">Polubione Filmy</string>
     <string name="empty_liked">Brak Polubionych Treści</string>
-    <string name="empty_liked_body">Tu pojawią się twoje polubione treści</string>
-    <string name="empty_liked_videos">Brak polubionych filmów</string>
-    <string name="empty_liked_music">Brak polubionej muzyki</string>
-    <string name="empty_liked_music_body">Utwory które polubisz pojawią się tutaj</string>
     <string name="song">Utwór</string>
     <string name="video">Film</string>
     <string name="downloaded">Pobrane</string>

@@ -5,13 +5,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -20,17 +28,23 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.components.rememberFeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedBody
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedEffects
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipRow
+import io.github.shivytyahoo.glidetube.ui.screens.home.chips.topTopicChannels
+import io.github.shivytyahoo.glidetube.ui.screens.home.chips.topicChannels
 import io.github.shivytyahoo.glidetube.ui.screens.home.rememberHomeGridStates
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInUnavailableDialog
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import io.github.shivytyahoo.glidetube.utils.NetworkState
 import io.github.shivytyahoo.glidetube.utils.ThumbnailPrefetcher
+import kotlinx.coroutines.flow.collectLatest
 
 /** Grid cells sit edge to edge and each card insets itself, so this much of the margin is already there. */
 private val CardInset = 16.dp
@@ -45,7 +59,9 @@ private val CardInset = 16.dp
 fun TvHomeScreen(
     viewModel: HomeViewModel,
     onVideoClick: (Video) -> Unit,
-    onPlayPlaylist: (List<Video>, String) -> Unit,
+    onShortClick: (ShortsQueueSource) -> Unit,
+    onOpenShortsFeed: () -> Unit,
+    onOpenSearch: (String) -> Unit,
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
     settings: TvHomeViewModel = hiltViewModel(),
@@ -57,6 +73,21 @@ fun TvHomeScreen(
     val feedEnabled by settings.feedEnabled.collectAsStateWithLifecycle()
     val refreshOnReselect by settings.refreshOnReselect.collectAsStateWithLifecycle()
     val gridStates = rememberHomeGridStates()
+    var showSignInUnavailable by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val refreshFailed = stringResource(R.string.home_refresh_failed)
+    val retryLabel = stringResource(R.string.retry)
+    LaunchedEffect(viewModel) {
+        viewModel.refreshFailures.collectLatest {
+            val result =
+                snackbarHostState.showSnackbar(
+                    refreshFailed,
+                    actionLabel = retryLabel,
+                    duration = SnackbarDuration.Long,
+                )
+            if (result == SnackbarResult.ActionPerformed) viewModel.refreshFeed()
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.initialize(context.applicationContext)
@@ -99,6 +130,12 @@ fun TvHomeScreen(
                 scrollState = rememberTopAppBarState(),
                 onSelect = viewModel::selectChip,
                 modifier = Modifier.dpadFocusGroup(),
+                moreLabels =
+                    if (uiState.showLocalFeatures) {
+                        (topicChannels.keys - topTopicChannels.toSet()).toList()
+                    } else {
+                        emptyList()
+                    },
             )
         }
         BoxWithConstraints(
@@ -121,12 +158,24 @@ fun TvHomeScreen(
                 isListView = false,
                 homeFeedEnabled = feedEnabled,
                 onVideoClick = onVideoClick,
-                onPlayMix = onPlayPlaylist,
-                onShortClick = {},
+                onShortClick = onShortClick,
                 onNavigateToHistory = onOpenLibrary,
-                onOpenShortsFeed = {},
-                showShorts = false,
+                onOpenShortsFeed = onOpenShortsFeed,
+                onOpenSearch = onOpenSearch,
+                onSignIn = { showSignInUnavailable = true },
+                showShorts = true,
             )
+        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier =
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(bottom = dimens.overscanVertical)
+                    .dpadFocusHighlight(),
+        )
+        if (showSignInUnavailable) {
+            TvSignInUnavailableDialog(onDismiss = { showSignInUnavailable = false })
         }
     }
 }

@@ -198,7 +198,7 @@ class PlaybackTracker(
                     // No error ever arrives for a plain starved buffer, so a long stall
                     // would sit stopped forever: hand it to the self-heal ladder, then
                     // re-arm for another full window before asking again.
-                    if (isTelevision && stuckCount >= PlayerConfig.TV_PROLONGED_STALL_SECONDS) {
+                    if (stuckCount >= PlayerConfig.PROLONGED_STALL_SECONDS) {
                         stuckCount = 0
                         isolated("prolongedStall") { onProlongedStall() }
                     }

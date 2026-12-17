@@ -41,6 +41,7 @@ class TvPlayerControlsTest {
                 TvPlayerUtilityKey.DOWNLOAD,
                 TvPlayerUtilityKey.COMMENTS,
                 TvPlayerUtilityKey.INFO,
+                TvPlayerUtilityKey.MORE,
                 TvPlayerUtilityKey.SETTINGS,
                 TvPlayerUtilityKey.RESIZE,
             ).inOrder()
@@ -56,6 +57,7 @@ class TvPlayerControlsTest {
                 TvPlayerUtilityKey.DOWNLOAD,
                 TvPlayerUtilityKey.COMMENTS,
                 TvPlayerUtilityKey.INFO,
+                TvPlayerUtilityKey.MORE,
                 TvPlayerUtilityKey.SETTINGS,
                 TvPlayerUtilityKey.RESIZE,
             ).inOrder()
@@ -70,6 +72,7 @@ class TvPlayerControlsTest {
                 TvPlayerUtilityKey.SAVE,
                 TvPlayerUtilityKey.LIVE_CHAT,
                 TvPlayerUtilityKey.INFO,
+                TvPlayerUtilityKey.MORE,
                 TvPlayerUtilityKey.SETTINGS,
                 TvPlayerUtilityKey.RESIZE,
             ).inOrder()

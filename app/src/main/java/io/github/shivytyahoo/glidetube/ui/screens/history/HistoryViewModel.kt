@@ -6,22 +6,22 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.shivytyahoo.glidetube.R
-import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
-import io.github.shivytyahoo.glidetube.data.local.VideoHistoryEntry
-import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.data.local.AccountHistoryCapture
+import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.local.SessionHistory
+import io.github.shivytyahoo.glidetube.data.local.VideoHistoryEntry
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.data.shorts.ShortsContentFilter
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueHandoff
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
+import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import io.github.shivytyahoo.glidetube.utils.mergeHistoryOrder
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -32,8 +32,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -100,8 +100,8 @@ class HistoryViewModel
         val messages: Flow<HistoryUiMessage> = _messages.receiveAsFlow()
 
         // Signed-in server list, kept apart so session plays can head it live.
-        private val _serverEntries = MutableStateFlow<List<VideoHistoryEntry>>(emptyList())
-        private val _serverShorts = MutableStateFlow<Map<String, io.github.shivytyahoo.glidetube.data.model.Video>>(emptyMap())
+        private val serverEntriesState = MutableStateFlow<List<VideoHistoryEntry>>(emptyList())
+        private val serverShortsState = MutableStateFlow<Map<String, io.github.shivytyahoo.glidetube.data.model.Video>>(emptyMap())
 
         /** The Clear-all token the last FEhistory page carried, if the server sent one. */
         private var clearHistoryToken: String? = null
@@ -114,6 +114,13 @@ class HistoryViewModel
         // until it finishes, then both are collectable.
         private val clearScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private val isClearing = AtomicBoolean(false)
+
+        val watchHistoryPaused: StateFlow<Boolean> =
+            playerPreferences.watchHistoryPaused.stateIn(viewModelScope, sharing, false)
+
+        fun setWatchHistoryPaused(paused: Boolean) {
+            viewModelScope.launch { playerPreferences.setWatchHistoryPaused(paused) }
+        }
 
         private val _searchQuery = MutableStateFlow("")
         val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -188,15 +195,15 @@ class HistoryViewModel
                             // never surface here until the user unpauses and reopens
                             // History. Local writes are already blocked by
                             // SessionHistory's own pause gate.
-                            _serverEntries.value = accountHistoryCapture.entriesFlow.first()
+                            serverEntriesState.value = accountHistoryCapture.entriesFlow.first()
                             _uiState.update { it.copy(isLoading = false) }
                         } else {
                             loadServerHistory()
                         }
                     }
                     combine(
-                        _serverEntries,
-                        _serverShorts,
+                        serverEntriesState,
+                        serverShortsState,
                         viewHistory.getAllHistory(),
                         shortsContentFilter.enabled,
                     ) { server, serverShorts, local, shortsEnabled ->
@@ -257,35 +264,35 @@ class HistoryViewModel
                             .sortedByDescending { it.timestamp }
                     if (shortsEnabled) merged else merged.filterNot { it.isShort }
                 }.collect { history ->
-                        val enriched = history
-                        val shortVideos = loadShortVideos(enriched)
+                    val enriched = history
+                    val shortVideos = loadShortVideos(enriched)
 
-                        _uiState.update {
-                            it.copy(
-                                historyEntries = enriched,
-                                shortVideos = shortVideos,
-                                isLoading = false,
-                            )
-                        }
-
-                        val stubs =
-                            enriched
-                                .asSequence()
-                                .filter { entry ->
-                                    !entry.isLocal &&
-                                        entry.videoId !in attemptedEnrichment &&
-                                        (
-                                            entry.title.isEmpty() ||
-                                                entry.channelName.isEmpty() ||
-                                                (entry.isShort && !shortVideos.containsKey(entry.videoId))
-                                        )
-                                }.distinctBy { it.videoId }
-                                .take(ENRICHMENT_BATCH_LIMIT)
-                                .toList()
-                        if (stubs.isNotEmpty()) {
-                            enrichFromApi(stubs)
-                        }
+                    _uiState.update {
+                        it.copy(
+                            historyEntries = enriched,
+                            shortVideos = shortVideos,
+                            isLoading = false,
+                        )
                     }
+
+                    val stubs =
+                        enriched
+                            .asSequence()
+                            .filter { entry ->
+                                !entry.isLocal &&
+                                    entry.videoId !in attemptedEnrichment &&
+                                    (
+                                        entry.title.isEmpty() ||
+                                            entry.channelName.isEmpty() ||
+                                            (entry.isShort && !shortVideos.containsKey(entry.videoId))
+                                    )
+                            }.distinctBy { it.videoId }
+                            .take(ENRICHMENT_BATCH_LIMIT)
+                            .toList()
+                    if (stubs.isNotEmpty()) {
+                        enrichFromApi(stubs)
+                    }
+                }
             }
         }
 
@@ -335,8 +342,8 @@ class HistoryViewModel
                 }
             clearHistoryToken = clearToken
             ShivLog.i("historyTokens clear=${clearToken != null} src=$clearTokenSource removes=${removeTokens.size} videos=${videos.size}")
-            _serverEntries.value = entries
-            _serverShorts.value = shortVideos
+            serverEntriesState.value = entries
+            serverShortsState.value = shortVideos
             // Snapshot the account list now: without this a logout drops every
             // server row, and the signed-out screen would show session plays only.
             accountHistoryCapture.save(entries)
@@ -442,15 +449,15 @@ class HistoryViewModel
                         while (pass < MAX_CLEAR_PASSES) {
                             pass++
                             loadServerHistory()
-                            val entries = _serverEntries.value
+                            val entries = serverEntriesState.value
                             if (entries.isEmpty()) break
                             if (!clearLoadedHistory(entries)) {
                                 _messages.send(HistoryUiMessage.Failed(R.string.history_clear_failed))
                                 return@launch
                             }
-                            ShivLog.i("historyClearPass pass=$pass remaining=${_serverEntries.value.size}")
+                            ShivLog.i("historyClearPass pass=$pass remaining=${serverEntriesState.value.size}")
                         }
-                        if (_serverEntries.value.isNotEmpty()) {
+                        if (serverEntriesState.value.isNotEmpty()) {
                             _messages.send(HistoryUiMessage.Failed(R.string.history_clear_failed))
                             return@launch
                         }
@@ -458,8 +465,8 @@ class HistoryViewModel
                     viewHistory.clearAllHistory()
                     accountHistoryCapture.save(emptyList())
                     clearHistoryToken = null
-                    _serverEntries.value = emptyList()
-                    _serverShorts.value = emptyMap()
+                    serverEntriesState.value = emptyList()
+                    serverShortsState.value = emptyMap()
                     _uiState.update { it.copy(historyEntries = emptyList(), shortVideos = emptyMap()) }
                 } finally {
                     isClearing.set(false)
@@ -490,7 +497,7 @@ class HistoryViewModel
                     return false
                 }
                 val removedIds = chunk.map { it.first }.toSet()
-                _serverEntries.update { list -> list.filterNot { it.videoId in removedIds } }
+                serverEntriesState.update { list -> list.filterNot { it.videoId in removedIds } }
                 _uiState.update { state ->
                     state.copy(
                         historyEntries = state.historyEntries.filterNot { it.videoId in removedIds },
@@ -507,7 +514,7 @@ class HistoryViewModel
                     // No single "delete all Shorts" token exists: every short
                     // carries its own remove token, and the feedback endpoint
                     // takes a list of them in one call.
-                    val serverShorts = _serverEntries.value.filter { it.isShort }
+                    val serverShorts = serverEntriesState.value.filter { it.isShort }
                     if (serverShorts.isNotEmpty()) {
                         val tokens = serverShorts.mapNotNull { it.removeFeedbackToken }
                         if (tokens.isEmpty() ||
@@ -524,8 +531,8 @@ class HistoryViewModel
                 accountHistoryCapture.save(
                     accountHistoryCapture.entriesFlow.first().filterNot { it.isShort },
                 )
-                _serverEntries.update { entries -> entries.filterNot { it.isShort } }
-                _serverShorts.value = emptyMap()
+                serverEntriesState.update { entries -> entries.filterNot { it.isShort } }
+                serverShortsState.value = emptyMap()
                 _uiState.update { state ->
                     state.copy(
                         historyEntries = state.historyEntries.filterNot { it.isShort },
@@ -540,7 +547,7 @@ class HistoryViewModel
                 val entry = _uiState.value.historyEntries.firstOrNull { it.videoId == videoId }
                 if (YouTube.isSignedIn()) {
                     val token =
-                        _serverEntries.value.firstOrNull { it.videoId == videoId }?.removeFeedbackToken
+                        serverEntriesState.value.firstOrNull { it.videoId == videoId }?.removeFeedbackToken
                     if (token != null &&
                         !YouTube.sendHistoryFeedback(listOf(token)).getOrDefault(false)
                     ) {
@@ -551,8 +558,8 @@ class HistoryViewModel
                     // carried its token — a local remove is all there is.
                 }
                 viewHistory.clearVideoHistory(videoId)
-                _serverEntries.update { entries -> entries.filterNot { it.videoId == videoId } }
-                _serverShorts.update { shorts -> shorts - videoId }
+                serverEntriesState.update { entries -> entries.filterNot { it.videoId == videoId } }
+                serverShortsState.update { shorts -> shorts - videoId }
                 _uiState.update { state ->
                     state.copy(
                         historyEntries = state.historyEntries.filterNot { it.videoId == videoId },
@@ -581,9 +588,13 @@ internal fun historyYear(timestamp: Long): Int = Calendar.getInstance().apply { 
 
 /** One-off History outcomes the screen shows: a removed row (with Undo) or a server refusal. */
 sealed interface HistoryUiMessage {
-    data class Removed(val entry: VideoHistoryEntry) : HistoryUiMessage
+    data class Removed(
+        val entry: VideoHistoryEntry,
+    ) : HistoryUiMessage
 
-    data class Failed(val stringRes: Int) : HistoryUiMessage
+    data class Failed(
+        val stringRes: Int,
+    ) : HistoryUiMessage
 }
 
 data class HistoryUiState(

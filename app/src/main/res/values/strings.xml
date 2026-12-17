@@ -107,10 +107,6 @@
     <string name="liked_videos">Likes</string>
     <string name="share_song">Share song</string>
     <string name="empty_liked">No Likes</string>
-    <string name="empty_liked_body">Your liked content will appear here</string>
-    <string name="empty_liked_videos">No liked videos</string>
-    <string name="empty_liked_music">No liked music</string>
-    <string name="empty_liked_music_body">Songs you like will appear here</string>
     <string name="song">Song</string>
     <string name="video">Video</string>
     <string name="share">Share</string>
@@ -692,6 +688,8 @@
     <string name="notifications_group_last_week">Last 7 days</string>
     <string name="notifications_meta">%1$s · %2$s</string>
     <string name="notifications_removed">Notification removed</string>
+    <string name="notifications_mark_all_read">Mark all as read</string>
+    <string name="notifications_open_failed">Could not open this notification</string>
     <string name="notifications_open_settings">Notification settings</string>
     <string name="notifications_clear_title">Clear all notifications?</string>
     <plurals name="notifications_clear_body">
@@ -774,6 +772,7 @@
     <string name="notif_background_restricted_subtitle">Android blocks checks while YouGlideTube is closed. Tap to allow background activity.</string>
     <string name="notif_check_interval">New Video Check Interval</string>
     <string name="notif_check_interval_subtitle_template">Check every %s</string>
+    <string name="notif_check_interval_tv_template">Checked when you open the app, at most every %s</string>
     <string name="notif_check_interval_disabled">Background notification checks are disabled</string>
     <string name="notif_check_interval_off_new_videos">Off while New Videos is off</string>
     <string name="notif_check_interval_off_both">Off while New Videos and Comment Activity are off</string>
@@ -1186,6 +1185,7 @@
     <string name="content_settings_home_subscriptions_subtitle">Mix videos from channels you follow into Home</string>
     <string name="settings_section_watch_history">Watch history</string>
     <string name="pause_watch_history_title">Pause watch history</string>
+    <string name="resume_watch_history_title">Resume watch history</string>
     <string name="pause_watch_history_subtitle">Stop saving what you watch</string>
     <string name="content_settings_show_app_logo_title">Show app logo icon</string>
     <string name="content_settings_show_app_logo_subtitle">Show the YouGlideTube logo in the Home top bar</string>
@@ -1576,6 +1576,7 @@
     <string name="settings_keywords_buffer_further_ahead">buffer further ahead, long buffer, 8K, smooth, stall</string>
     <string name="settings_keywords_read_ahead">read ahead, prefetch, pre-download, buffering, cache</string>
     <string name="buffer_custom_mode_desc">Larger buffers stall less but take longer to start.</string>
+    <string name="buffer_effective_on_device">On this device the player banks %1$s s to %2$s s, after its memory limits.</string>
     <string name="buffer_switch_to_custom">Switch to \'Custom\' to enable sliders.</string>
     <string name="buffer_label_min">Min Buffer: %1$ds</string>
     <string name="buffer_label_max">Max Buffer: %1$ds</string>
@@ -1707,7 +1708,7 @@
     <string name="tools_subtitle">Set reminders to balance your viewing habits</string>
     <string name="bedtime_start_title">Bedtime Start</string>
     <string name="bedtime_end_title">Wake Up Time</string>
-    <string name="bedtime_end_subtitle">End of the sleep window, shown with bedtime</string>
+    <string name="bedtime_end_subtitle">Break reminders stay quiet until this time</string>
     <string name="confirm">Confirm</string>
     <!-- Sleep Timer -->
     <string name="sleep_timer">Sleep Timer</string>
@@ -1936,7 +1937,7 @@
     <string name="about_creator">Creator</string>
     <string name="about_creator_name">shivytyahoo</string>
     <string name="about_website">Website</string>
-    <string name="about_website_address">github.com/shivytyahoo/YouGlideTube</string>
+    <string name="about_website_address">shivytyahoo.github.io/YouGlideTube</string>
     <string name="github_subtitle">Source code &amp; Issues</string>
     <string name="newpipe_extractor_title">NewPipe Extractor</string>
     <string name="newpipe_extractor_subtitle">Core extraction library</string>
@@ -2306,6 +2307,7 @@
     <string name="daily_discover_based_on">Based on %1$s</string>
     <string name="daily_discover_for_fans_of">For fans of %1$s</string>
     <string name="section_recommended">Recommended</string>
+    <string name="section_more_recommended">More recommended</string>
     <string name="section_recently_played">Recently played</string>
     <string name="auto_tab_for_you">For you</string>
     <string name="auto_tab_queue">Queue</string>
@@ -4187,6 +4189,7 @@
     <string name="search_in_playlist">Search in playlist</string>
     <string name="playlist_search_no_results">No videos match “%1$s”</string>
     <string name="export_playlist_action">Save as file</string>
+    <string name="playlist_reorder_failed">Could not reorder this playlist</string>
     <string name="import_playlist_action">Import from file</string>
     <string name="imported_playlist_default_name">Imported playlist</string>
     <string name="playlist_exported">Playlist saved</string>
@@ -4279,19 +4282,6 @@
     <string name="home_chip_all">All</string>
     <string name="home_chip_discover">Discover</string>
     <string name="home_chip_more">More</string>
-    <string name="home_chip_new_to_you">New to you</string>
-    <string name="home_chip_recently_uploaded">Recently uploaded</string>
-    <string name="home_chip_mixes">Mixes</string>
-    <string name="home_chip_live">Live</string>
-    <string name="home_chip_watched">Watched</string>
-    <string name="home_theme_science">Science &amp; tech</string>
-    <string name="home_theme_comedy">Comedy</string>
-    <string name="home_theme_film">Film &amp; animation</string>
-    <string name="home_theme_autos">Cars &amp; vehicles</string>
-    <string name="home_theme_pets">Pets &amp; animals</string>
-    <string name="home_theme_travel">Travel</string>
-    <string name="home_theme_howto">How-to &amp; style</string>
-    <string name="home_theme_nonprofits">Nonprofits</string>
     <string name="home_chip_description">Show %1$s on Home</string>
     <string name="home_chip_empty_title">Nothing here right now</string>
     <string name="home_chip_empty_body">Pull down to look again later.</string>
@@ -4310,7 +4300,6 @@
     <string name="home_shelf_picked_for">Picked for \"%1$s\"</string>
     <string name="home_shelf_for_you">For you</string>
     <string name="home_shelf_new_from_subscriptions">New from your subscriptions</string>
-    <string name="home_mix_title">Mix - %1$s</string>
     <string name="library_video_playlists">Video playlists</string>
     <string name="library_music_playlists">Music playlists</string>
     <string name="playlists_sort_newest">Newest</string>
@@ -4649,6 +4638,7 @@
     <string name="backup_invalid">That file isn’t a settings backup</string>
     <string name="backup_stores_covered">Covers %1$d settings stores</string>
     <string name="backup_preserved_note">Your current settings were kept as a backup first, so a bad import can be undone.</string>
+    <string name="backup_secrets_excluded">Passwords, sign-in tokens and account keys are never included in a backup. Restoring keeps the accounts signed in on this device.</string>
     <string name="startup_crashed_title">The app closed during startup</string>
     <string name="startup_crashed_text">The last launch didn’t reach the home screen. You can try again in safe mode, which skips startup warm-ups, or reset settings to their defaults.</string>
     <string name="startup_continue">Continue normally</string>
@@ -4664,6 +4654,7 @@
     <string name="profiles_change_pin">Change PIN</string>
     <string name="profiles_remove_pin">Remove PIN</string>
     <string name="profiles_enter_pin">Enter the PIN for %1$s</string>
+    <string name="profiles_enter_current_pin">Enter %1$s\'s current PIN</string>
     <string name="profiles_wrong_pin">Wrong PIN — try again</string>
     <string name="profiles_ask_on_open">Ask who’s watching on open</string>
     <string name="profiles_remove_confirm">Remove %1$s and their settings?</string>

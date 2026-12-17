@@ -42,7 +42,9 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.CoverShape
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.mini.coverPolygon
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.mini.coverShapeLabel
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSheetHeader
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFlowSheetState
 
 private val ShapeSize = 52.dp
@@ -92,7 +94,9 @@ internal fun CoverShapeSheet(
                 }
             }
             items(CoverShape.entries) { shape ->
-                ShapeCell(shape, isSelected = shape in selected, multiple = multiple, onPick = { onPick(shape) })
+                DpadSelectedFocus(selected = shape == selected.firstOrNull { it != null }) {
+                    ShapeCell(shape, isSelected = shape in selected, multiple = multiple, onPick = { onPick(shape) })
+                }
             }
         }
     }
@@ -115,6 +119,7 @@ private fun ShapeCell(
         modifier =
             Modifier
                 .clip(MaterialTheme.shapes.large)
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
                 .then(pick)
                 .padding(vertical = 12.dp, horizontal = 4.dp),

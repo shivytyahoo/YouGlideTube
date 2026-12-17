@@ -1,10 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.screens.playlists
 
-import androidx.compose.ui.graphics.Color
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,10 +48,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQ
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFlowPaneState
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberReorderableLazyListState
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberShareLinksWithoutText
-import io.github.shivytyahoo.glidetube.utils.PLAYLIST_FILE_MIME_TYPE
 import io.github.shivytyahoo.glidetube.utils.filterBySearch
 import io.github.shivytyahoo.glidetube.utils.sharePlaylist
-import io.github.shivytyahoo.glidetube.utils.sharePlaylistFile
 import kotlinx.coroutines.launch
 
 @Composable
@@ -90,14 +86,15 @@ fun PlaylistDetailScreen(
     val panes = rememberFlowPaneState()
     val twoPane = panes.showsSidePane
 
-    val isUserCreated = uiState.isLocalPlaylist && !uiState.isSaved
-    val canReorder = false // Account playlists keep the account's order; there is no reorder API.
     // Any playlist in the account list is editable here, the same rule the music
     // page uses (its OWN kind is "in the aggregation list"): the user's own
     // playlists must offer remove. A playlist saved from someone else refuses the
     // edit on the server and the row comes back (report 17: diwali showed no
     // remove button at all, because isSaved is true for every library playlist).
     val canModify = uiState.isLocalPlaylist
+    // Dragging reorders on the account through the move action; only in manual
+    // order, unsearched, and never for Liked videos, which has no order of its own.
+    val canReorder = canModify && !uiState.isLikes && sortOrder == PlaylistSortOrder.MANUAL && !isSearching
     val exitSelection = {
         selectionMode = false
         selectedIds = emptySet()
@@ -156,10 +153,8 @@ fun PlaylistDetailScreen(
             onShare = {
                 sharePlaylist(context, viewModel.playlistId, uiState.playlistName, shareLinkOnly)
             },
-            onExport = {},
             onEdit = { dialog = PlaylistDialog.Edit },
             onDelete = { dialog = PlaylistDialog.Delete },
-            onMoveLibrary = {},
             onDownloadAll = { dialog = PlaylistDialog.DownloadAll },
         )
 

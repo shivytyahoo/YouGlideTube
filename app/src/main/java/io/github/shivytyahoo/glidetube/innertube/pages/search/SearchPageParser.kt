@@ -39,7 +39,6 @@ fun JsonObject.toSearchResultsPage(): SearchResultsPage {
     }
 
     return SearchResultsPage(
-        header = toSearchHeader(),
         sections = sections,
         estimatedResults = this["estimatedResults"].stringOrNull()?.toLongOrNull(),
         continuation = continuation,
@@ -97,87 +96,3 @@ private fun JsonObject.continuationToken(): String? =
         ?.get("token")
         .stringOrNull()
         ?.takeIf(String::isNotBlank)
-
-private fun JsonObject.toSearchHeader(): SearchHeader {
-    val header = this["header"].objectOrNull()?.get("searchHeaderRenderer").objectOrNull()
-    return SearchHeader(
-        chips = header?.get("chipBar").toSearchChips(),
-        filterGroups = header?.get("searchFilterButton").toSearchFilterGroups(),
-    )
-}
-
-private fun JsonElement?.toSearchChips(): List<SearchChip> =
-    objectOrNull()
-        ?.get("chipCloudRenderer")
-        .objectOrNull()
-        ?.get("chips")
-        .arrayOrNull()
-        .orEmpty()
-        .mapNotNull { it.objectOrNull()?.get("chipCloudChipRenderer").objectOrNull() }
-        .mapNotNull { chip ->
-            val label = chip["text"].searchText() ?: return@mapNotNull null
-            SearchChip(
-                label = label,
-                selected = chip["isSelected"].stringOrNull() == "true",
-                continuation =
-                    chip["navigationEndpoint"]
-                        .objectOrNull()
-                        ?.get("continuationCommand")
-                        .objectOrNull()
-                        ?.get("token")
-                        .stringOrNull(),
-            )
-        }
-
-private fun JsonElement?.toSearchFilterGroups(): List<SearchFilterGroup> =
-    objectOrNull()
-        ?.get("buttonRenderer")
-        .objectOrNull()
-        ?.get("command")
-        .objectOrNull()
-        ?.get("openPopupAction")
-        .objectOrNull()
-        ?.get("popup")
-        .objectOrNull()
-        ?.get("searchFilterOptionsDialogRenderer")
-        .objectOrNull()
-        ?.get("groups")
-        .arrayOrNull()
-        .orEmpty()
-        .mapNotNull { it.objectOrNull()?.get("searchFilterGroupRenderer").objectOrNull() }
-        .mapNotNull { group ->
-            val title = group["title"].searchText() ?: return@mapNotNull null
-            val options =
-                group["filters"]
-                    .arrayOrNull()
-                    .orEmpty()
-                    .mapNotNull { it.objectOrNull()?.get("searchFilterRenderer").objectOrNull() }
-                    .mapNotNull { filter ->
-                        val label = filter["label"].searchText() ?: return@mapNotNull null
-                        SearchFilterOption(
-                            label = label,
-                            selected = filter["status"].stringOrNull() == "FILTER_STATUS_SELECTED",
-                            params =
-                                filter["navigationEndpoint"]
-                                    .objectOrNull()
-                                    ?.get("searchEndpoint")
-                                    .objectOrNull()
-                                    ?.get("params")
-                                    .stringOrNull(),
-                        )
-                    }
-            SearchFilterGroup(title, options).takeIf { options.isNotEmpty() }
-        }
-
-private fun JsonElement?.searchText(): String? {
-    objectOrNull()
-        ?.get("simpleText")
-        .stringOrNull()
-        ?.takeIf(String::isNotBlank)
-        ?.let { return it }
-    val runs = objectOrNull()?.get("runs") as? JsonArray ?: return null
-    return runs
-        .mapNotNull { it.objectOrNull()?.get("text").stringOrNull() }
-        .joinToString("")
-        .takeIf(String::isNotBlank)
-}

@@ -34,7 +34,11 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 import io.github.shivytyahoo.glidetube.ui.theme.SponsorBlockSegmentPresets
 import io.github.shivytyahoo.glidetube.utils.sponsorCategoryLabelRes
 
@@ -61,7 +65,10 @@ internal fun IntegrationsDialogs(
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(PresetSpacing)) {
                         Text(stringResource(R.string.sb_user_id_dialog_body), style = MaterialTheme.typography.bodyMedium)
+                        val editing = rememberDpadTextFieldEditing()
                         OutlinedTextField(
+                            readOnly = !editing.value,
+                            modifier = Modifier.dpadEditOnOk(editing),
                             value = input,
                             onValueChange = { input = it },
                             label = { Text(stringResource(R.string.sb_user_id_hint)) },
@@ -104,32 +111,36 @@ internal fun SegmentColourDialog(
             ) {
                 SponsorBlockSegmentPresets.forEach { preset ->
                     val selected = preset.toArgb() == current
-                    IconButton(
-                        onClick = {
-                            onSelect(preset.toArgb())
-                            onDismiss()
-                        },
-                        modifier =
-                            Modifier.semantics {
-                                role = Role.RadioButton
-                                this.selected = selected
+                    DpadSelectedFocus(selected = selected) {
+                        IconButton(
+                            onClick = {
+                                onSelect(preset.toArgb())
+                                onDismiss()
                             },
-                    ) {
-                        Box(
                             modifier =
                                 Modifier
-                                    .size(PresetSize)
-                                    .clip(CircleShape)
-                                    .background(preset)
-                                    .border(PresetBorder, MaterialTheme.colorScheme.outlineVariant, CircleShape),
-                            contentAlignment = Alignment.Center,
+                                    .dpadFocusHighlight(CircleShape)
+                                    .semantics {
+                                        role = Role.RadioButton
+                                        this.selected = selected
+                                    },
                         ) {
-                            if (selected) {
-                                Icon(
-                                    Icons.Filled.Check,
-                                    contentDescription = stringResource(R.string.settings_segment_colour, label),
-                                    tint = if (preset.luminance() > LIGHT_SWATCH_LUMINANCE) Color.Black else Color.White,
-                                )
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(PresetSize)
+                                        .clip(CircleShape)
+                                        .background(preset)
+                                        .border(PresetBorder, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        Icons.Filled.Check,
+                                        contentDescription = stringResource(R.string.settings_segment_colour, label),
+                                        tint = if (preset.luminance() > LIGHT_SWATCH_LUMINANCE) Color.Black else Color.White,
+                                    )
+                                }
                             }
                         }
                     }

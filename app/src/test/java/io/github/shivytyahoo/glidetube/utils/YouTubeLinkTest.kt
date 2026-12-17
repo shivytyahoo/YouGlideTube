@@ -138,6 +138,9 @@ class YouTubeLinkTest {
     fun `reads a search`() {
         assertParses(Search("cute cats"), "https://www.youtube.com/results?search_query=cute+cats&sp=EgIQAQ%3D%3D")
         assertParses(null, "https://www.youtube.com/results?search_query=")
+        assertParses(Search("#lofi"), "https://www.youtube.com/hashtag/lofi")
+        assertParses(Search("#lofi beats"), "https://www.youtube.com/hashtag/lofi%20beats")
+        assertParses(null, "https://www.youtube.com/hashtag/")
     }
 
     @Test

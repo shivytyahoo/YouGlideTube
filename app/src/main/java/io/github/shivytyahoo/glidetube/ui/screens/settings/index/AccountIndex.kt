@@ -14,6 +14,8 @@ internal object AccountIndex {
             summary = R.string.account_sign_in_subtitle,
             keywords = R.string.settings_keywords_account,
             destination = page,
+            // Signed in, this row is replaced by Add account / Sign out.
+            revealVia = "account.add_account",
         )
 
     val addAccount =
@@ -23,6 +25,8 @@ internal object AccountIndex {
             summary = R.string.account_add_account_subtitle,
             keywords = R.string.settings_keywords_account,
             destination = page,
+            // Signed out, Sign in stands where this row would be.
+            revealVia = "account.sign_in",
         )
 
     val signOut =
@@ -32,6 +36,7 @@ internal object AccountIndex {
             summary = R.string.account_sign_out_subtitle,
             keywords = R.string.settings_keywords_account,
             destination = page,
+            revealVia = "account.sign_in",
         )
 
     val all = listOf(signIn, addAccount, signOut)

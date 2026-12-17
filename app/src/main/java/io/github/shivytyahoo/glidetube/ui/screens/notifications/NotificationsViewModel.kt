@@ -51,6 +51,14 @@ internal class NotificationsViewModel
             }
         }
 
+        fun markAllRead() {
+            viewModelScope.launch {
+                entries.value.filter { !it.read }.forEach { preferences.markInboxRead(it.stableId) }
+                NotificationHelper.syncSubscriptionSummary(context)
+                NotificationHelper.syncCommentInteractionSummary(context)
+            }
+        }
+
         fun dismiss(entry: InboxNotification) {
             viewModelScope.launch {
                 if (entry.isCommentInteraction) {

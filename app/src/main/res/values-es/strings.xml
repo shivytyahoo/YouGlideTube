@@ -38,7 +38,6 @@
     <string name="liked_videos">Favoritos</string>
     <string name="share_song">Compartir canción</string>
     <string name="empty_liked">Sin favoritos</string>
-    <string name="empty_liked_body">Tu contenido favorito aparecerá aquí</string>
     <string name="song">Canción</string>
     <string name="share">Compartir</string>
     <string name="downloaded">Descargado</string>
@@ -245,10 +244,7 @@
     <string name="history_no_results_body">Prueba una nueva búsqueda o filtro</string>
     <string name="history_tab_videos">Vídeos</string>
     <string name="history_tab_shorts">Shorts</string>
-    <string name="empty_liked_music_body">Las canciones que te gusten aparecerán aquí</string>
     <string name="history_no_results">Sin coincidencias en el historial</string>
-    <string name="empty_liked_videos">No tienes vídeos favoritos</string>
-    <string name="empty_liked_music">No tienes música favorita</string>
     <string name="add_to_library">Añadir a la biblioteca</string>
     <string name="saved_to_library">Guardado en la biblioteca</string>
     <string name="failed_to_save_to_library">No se pudo guardar en la biblioteca</string>

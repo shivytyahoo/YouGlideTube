@@ -27,7 +27,6 @@ import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.data.update.AppRelease
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.net.URL
 
@@ -193,8 +192,8 @@ object NotificationHelper {
     /**
      * Check if notification permission is granted (Android 13+)
      */
-    fun hasNotificationPermission(context: Context): Boolean {
-        if (!runBlocking { PlayerPreferences(context).notificationsEnabled.first() }) {
+    suspend fun hasNotificationPermission(context: Context): Boolean {
+        if (!PlayerPreferences(context).notificationsEnabled.first()) {
             return false
         }
 
@@ -214,7 +213,7 @@ object NotificationHelper {
      * Show (or update) the import-in-progress notification.
      * When total == 0 the progress bar is indeterminate.
      */
-    fun showImportProgress(
+    suspend fun showImportProgress(
         context: Context,
         label: String,
         current: Int,
@@ -242,7 +241,7 @@ object NotificationHelper {
     }
 
     /** Replace the progress notification with a one-shot completion notification. */
-    fun showImportComplete(
+    suspend fun showImportComplete(
         context: Context,
         label: String,
         count: Int,
@@ -272,7 +271,7 @@ object NotificationHelper {
     /**
      * Show download progress notification
      */
-    fun showDownloadProgress(
+    suspend fun showDownloadProgress(
         context: Context,
         videoTitle: String,
         progress: Int,
@@ -631,12 +630,12 @@ object NotificationHelper {
     /**
      * Show grouped notification summary for multiple new videos
      */
-    fun showNewVideosSummary(
+    suspend fun showNewVideosSummary(
         context: Context,
         videoCount: Int,
     ) {
         if (!hasNotificationPermission(context)) return
-        if (!runBlocking { PlayerPreferences(context).notifNewVideosEnabled.first() }) return
+        if (!PlayerPreferences(context).notifNewVideosEnabled.first()) return
 
         val summaryNotification =
             NotificationCompat
@@ -843,12 +842,12 @@ object NotificationHelper {
     /**
      * Show notification for new app update
      */
-    fun showUpdateNotification(
+    suspend fun showUpdateNotification(
         context: Context,
         release: AppRelease,
     ) {
         if (!hasNotificationPermission(context)) return
-        if (!runBlocking { PlayerPreferences(context).notifUpdatesEnabled.first() }) return
+        if (!PlayerPreferences(context).notifUpdatesEnabled.first()) return
 
         val intent =
             Intent(context, MainActivity::class.java).apply {
@@ -884,14 +883,14 @@ object NotificationHelper {
     /**
      * Show a simple notification
      */
-    fun showSimpleNotification(
+    suspend fun showSimpleNotification(
         context: Context,
         title: String,
         message: String,
         notificationId: Int = NOTIFICATION_GENERAL,
     ) {
         if (!hasNotificationPermission(context)) return
-        if (!runBlocking { PlayerPreferences(context).notifGeneralEnabled.first() }) return
+        if (!PlayerPreferences(context).notifGeneralEnabled.first()) return
 
         val intent =
             Intent(context, MainActivity::class.java).apply {
@@ -922,14 +921,14 @@ object NotificationHelper {
     /**
      * Show watch later reminder notification
      */
-    fun showWatchLaterReminder(
+    suspend fun showWatchLaterReminder(
         context: Context,
         videoTitle: String,
         videoId: String,
         thumbnailUrl: String? = null,
     ) {
         if (!hasNotificationPermission(context)) return
-        if (!runBlocking { PlayerPreferences(context).notifGeneralEnabled.first() }) return
+        if (!PlayerPreferences(context).notifGeneralEnabled.first()) return
 
         val notificationId = NOTIFICATION_GENERAL + videoId.hashCode().and(0xFFF)
 
@@ -975,13 +974,13 @@ object NotificationHelper {
     /**
      * Show reminder notification (Bedtime, Take a break)
      */
-    fun showReminderNotification(
+    suspend fun showReminderNotification(
         context: Context,
         title: String,
         message: String,
     ) {
         if (!hasNotificationPermission(context)) return
-        if (!runBlocking { PlayerPreferences(context).notifRemindersEnabled.first() }) return
+        if (!PlayerPreferences(context).notifRemindersEnabled.first()) return
 
         val intent =
             Intent(context, MainActivity::class.java).apply {
@@ -1016,7 +1015,7 @@ object NotificationHelper {
         }
     }
 
-    fun showUpcomingVideoLiveNotification(
+    suspend fun showUpcomingVideoLiveNotification(
         context: Context,
         videoId: String,
         title: String,
@@ -1024,7 +1023,7 @@ object NotificationHelper {
         thumbnailUrl: String?,
     ) {
         if (!hasNotificationPermission(context)) return
-        if (!runBlocking { PlayerPreferences(context).notifRemindersEnabled.first() }) return
+        if (!PlayerPreferences(context).notifRemindersEnabled.first()) return
 
         val intent =
             Intent(context, MainActivity::class.java).apply {
@@ -1052,11 +1051,9 @@ object NotificationHelper {
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
 
-        runBlocking {
-            val bitmap = thumbnailUrl?.let { getBitmapFromUrl(context, it, followThumbnailSetting = true) }
-            if (bitmap != null) {
-                builder.setLargeIcon(bitmap)
-            }
+        val bitmap = thumbnailUrl?.let { getBitmapFromUrl(context, it, followThumbnailSetting = true) }
+        if (bitmap != null) {
+            builder.setLargeIcon(bitmap)
         }
 
         try {

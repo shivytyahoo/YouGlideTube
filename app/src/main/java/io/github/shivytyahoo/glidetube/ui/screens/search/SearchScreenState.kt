@@ -50,7 +50,6 @@ class SearchScreenState(
     private val deepGlideState: State<DeepGlideState>,
     private val setDeepGlide: suspend (Boolean) -> Unit,
     private val fetchSuggestions: suspend (String) -> List<SearchSuggestion>,
-    private val onHistoryCleared: () -> Unit = {},
 ) {
     var suggestions by mutableStateOf<List<SearchSuggestion>>(emptyList())
         private set
@@ -96,7 +95,6 @@ class SearchScreenState(
 
     fun clearHistory() {
         scope.launch { history.clearSearchHistory(SearchHistoryScope.VIDEO) }
-        onHistoryCleared()
     }
 
     /** The same switch as Home's long-press: the snackbar, the timer and the video pause come with it. */
@@ -171,7 +169,6 @@ fun rememberSearchState(viewModel: SearchViewModel): SearchScreenState {
                 deepGlideState = deepGlide,
                 setDeepGlide = { DeepGlideManager.setEnabled(context, it) },
                 fetchSuggestions = viewModel::getSearchSuggestions,
-                onHistoryCleared = viewModel::onSearchHistoryCleared,
             )
         }
 

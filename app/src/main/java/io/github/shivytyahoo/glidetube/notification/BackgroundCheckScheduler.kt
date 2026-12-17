@@ -32,11 +32,12 @@ internal object BackgroundCheckScheduler {
     ): Boolean = notificationsEnabled && commentInteractionsEnabled
 
     /**
-     * Whether any background check is scheduled at all. Never on TV: a check
-     * can fire while the user is watching, and each run starts the full
-     * process plus a subscriptions-feed fetch on a box that is already short
-     * on RAM. A TV never misses them — there is no notification shade to
-     * deliver to — so any schedule a previous version left is cancelled too.
+     * Whether any periodic background check is scheduled at all. Never on TV: a check
+     * can fire while the user is watching, and each run starts the full process plus a
+     * subscriptions-feed fetch on a box that is already short on RAM. TV instead catches
+     * up when the app opens, throttled by the viewer's check interval, feeding the same
+     * in-app inbox and rail badge; any periodic schedule a previous version left is
+     * cancelled too.
      */
     fun backgroundChecksWanted(isTv: Boolean): Boolean = TvMemoryPolicy.scheduleBackgroundChecks(isTv)
 

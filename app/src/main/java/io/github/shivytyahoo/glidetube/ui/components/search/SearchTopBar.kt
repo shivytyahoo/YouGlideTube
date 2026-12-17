@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 /**
  * The Search tab's bar, laid out the way YouTube lays its own out: the back affordance and the mic
@@ -51,7 +52,7 @@ fun SearchTopBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ItemSpacing),
     ) {
-        IconButton(onClick = onBack) {
+        IconButton(onClick = onBack, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = stringResource(R.string.btn_back),
@@ -67,7 +68,7 @@ fun SearchTopBar(
             onFieldFocused = onFieldFocused,
         )
 
-        IconButton(onClick = onVoiceSearch) {
+        IconButton(onClick = onVoiceSearch, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.Rounded.Mic,
                 contentDescription = stringResource(R.string.voice_search_cd),
@@ -89,14 +90,14 @@ fun SearchTopBarActions(
     BadgedBox(
         badge = { if (activeFilterCount > 0) Badge { Text(activeFilterCount.toString()) } },
     ) {
-        IconButton(onClick = onOpenFilters) {
+        IconButton(onClick = onOpenFilters, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.Rounded.Tune,
                 contentDescription = stringResource(R.string.search_filters_title),
             )
         }
     }
-    IconButton(onClick = onToggleGridMode) {
+    IconButton(onClick = onToggleGridMode, modifier = Modifier.dpadFocusHighlight()) {
         Icon(
             imageVector = if (isGridMode) Icons.Rounded.ViewList else Icons.Rounded.GridView,
             contentDescription = stringResource(R.string.search_toggle_view_mode),
