@@ -466,47 +466,47 @@ class ChannelViewModel
                         }
                     }
                 }
+        }
 
-            /** The next page of channel search results, appended distinct by video id. */
-            fun loadMoreSearch() {
-                val state = _uiState.value
-                val channelId = state.channelId ?: return
-                val header = state.header ?: return
-                val continuation = state.searchContinuation ?: return
-                if (state.isLoadingMoreSearch || state.isSearching) return
-                val query = state.searchQuery
-                _uiState.update { it.copy(isLoadingMoreSearch = true) }
-                searchMoreJob =
-                    viewModelScope.launch(PerformanceDispatcher.networkIO) {
-                        val result =
-                            YouTube.channelSearchContinuation(
-                                channelId = channelId,
-                                channelName = header.title,
-                                channelThumbnailUrl = header.avatarUrl,
-                                continuation = continuation,
-                            )
-                        result.fold(
-                            onSuccess = { page ->
-                                _uiState.update { current ->
-                                    if (current.channelId != channelId || current.searchQuery != query) {
-                                        current
-                                    } else {
-                                        current.copy(
-                                            searchResults =
-                                                (current.searchResults + page.videos)
-                                                    .distinctByNonBlankKey(Video::id),
-                                            searchContinuation = page.continuation,
-                                            isLoadingMoreSearch = false,
-                                        )
-                                    }
-                                }
-                            },
-                            onFailure = { e ->
-                                Log.e(TAG, "Channel search continuation failed", e)
-                                _uiState.update { it.copy(isLoadingMoreSearch = false) }
-                            },
+        /** The next page of channel search results, appended distinct by video id. */
+        fun loadMoreSearch() {
+            val state = _uiState.value
+            val channelId = state.channelId ?: return
+            val header = state.header ?: return
+            val continuation = state.searchContinuation ?: return
+            if (state.isLoadingMoreSearch || state.isSearching) return
+            val query = state.searchQuery
+            _uiState.update { it.copy(isLoadingMoreSearch = true) }
+            searchMoreJob =
+                viewModelScope.launch(PerformanceDispatcher.networkIO) {
+                    val result =
+                        YouTube.channelSearchContinuation(
+                            channelId = channelId,
+                            channelName = header.title,
+                            channelThumbnailUrl = header.avatarUrl,
+                            continuation = continuation,
                         )
-                    }
-            }
+                    result.fold(
+                        onSuccess = { page ->
+                            _uiState.update { current ->
+                                if (current.channelId != channelId || current.searchQuery != query) {
+                                    current
+                                } else {
+                                    current.copy(
+                                        searchResults =
+                                            (current.searchResults + page.videos)
+                                                .distinctByNonBlankKey(Video::id),
+                                        searchContinuation = page.continuation,
+                                        isLoadingMoreSearch = false,
+                                    )
+                                }
+                            }
+                        },
+                        onFailure = { e ->
+                            Log.e(TAG, "Channel search continuation failed", e)
+                            _uiState.update { it.copy(isLoadingMoreSearch = false) }
+                        },
+                    )
+                }
         }
     }

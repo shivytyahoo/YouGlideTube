@@ -119,6 +119,53 @@ object LoadControlFactory {
     }
 
     /**
+     * The durations [forVideo] will really use on this device: stored values after the
+     * heap caps, low-RAM TV floors and long-buffer raise. Settings shows these so the
+     * page never promises a buffer playback will not bank.
+     */
+    fun effectiveVideoDurations(
+        context: Context,
+        minMs: Int,
+        maxMs: Int,
+        playbackMs: Int,
+        rebufferMs: Int,
+        longBuffer: Boolean = false,
+    ): BufferDurations {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val memoryClassMb = activityManager?.memoryClass ?: 256
+        val isLowMemoryDevice = activityManager?.isLowRamDevice == true || memoryClassMb <= 256
+        val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
+        val isLowRamTv = isTv && memoryClassMb <= 512
+        val longBufferActive = longBuffer && !isLowMemoryDevice && !isLowRamTv
+        val maxSafeMinBufferMs =
+            when {
+                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS
+                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_MIN_BUFFER_MS
+                else -> PlayerConfig.MAX_SAFE_MAIN_MIN_BUFFER_MS
+            }
+        val maxSafeBufferMs =
+            when {
+                longBufferActive -> PlayerConfig.LONG_BUFFER_MAX_MS
+                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS
+                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_BUFFER_MS
+                else -> PlayerConfig.MAX_SAFE_MAIN_BUFFER_MS
+            }
+        return BufferDurations.sanitize(
+            minMs = if (isLowRamTv) maxOf(minMs, PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS) else minMs,
+            maxMs =
+                when {
+                    longBufferActive -> maxOf(maxMs, PlayerConfig.LONG_BUFFER_MAX_MS)
+                    isLowRamTv -> maxOf(maxMs, PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS)
+                    else -> maxMs
+                },
+            playbackMs = playbackMs,
+            rebufferMs = if (isLowRamTv) minOf(rebufferMs, PlayerConfig.LOW_RAM_TV_REBUFFER_MS) else rebufferMs,
+            maxSafeMinMs = maxSafeMinBufferMs,
+            maxSafeMaxMs = maxSafeBufferMs,
+        )
+    }
+
+    /**
      * Shorts pool: a deliberately small window so a swipe starts the next clip without a visible
      * wait. These are not user-tunable and stay below [BufferDurations]' product floors on purpose.
      */

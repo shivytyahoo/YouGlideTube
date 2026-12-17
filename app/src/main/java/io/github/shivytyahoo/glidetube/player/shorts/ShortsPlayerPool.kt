@@ -981,6 +981,10 @@ class ShortsPlayerPool private constructor() {
         player.playWhenReady = !player.playWhenReady
     }
 
+    fun playbackPosition(): Long = findActivePlayer()?.currentPosition ?: 0L
+
+    fun playbackDuration(): Long = findActivePlayer()?.duration?.coerceAtLeast(0L) ?: 0L
+
     fun seekTo(positionMs: Long) {
         findActivePlayer()?.seekTo(positionMs)
     }

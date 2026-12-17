@@ -35,6 +35,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadEditOnOk
+import io.github.shivytyahoo.glidetube.ui.components.shared.rememberDpadTextFieldEditing
 
 private val EditorPadding = 16.dp
 private val EditorSpacing = 12.dp
