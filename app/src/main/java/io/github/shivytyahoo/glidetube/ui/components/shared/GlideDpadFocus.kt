@@ -253,7 +253,7 @@ fun DpadInitialFocusBox(
  * Wrap each row in the returned lambda with its selected flag; a no-op off a D-pad.
  */
 @Composable
-fun rememberDpadSelectedFocus(): (Boolean, @Composable () -> Unit) -> Unit {
+fun rememberDpadSelectedFocus(): @Composable (Boolean, @Composable () -> Unit) -> Unit {
     val dpad = LocalDpadNavigation.current
     val selectedFocusRequester = remember { FocusRequester() }
     LaunchedEffect(Unit) {

@@ -69,6 +69,7 @@ fun GlideReplyItem(
     var showReplyComposer by remember { mutableStateOf(false) }
     var showEditComposer by remember { mutableStateOf(false) }
     var showDeleteDialog by remember { mutableStateOf(false) }
+    val dpadNavigation = LocalDpadNavigation.current
 
     if (showFullSizeImage) {
         FullSizeImageDialog(
@@ -94,7 +95,7 @@ fun GlideReplyItem(
                     .dpadFocusHighlight(CircleShape)
                     .clickable {
                         onAvatarClick(commentAuthorChannelRef(reply))
-                        if (!LocalDpadNavigation.current) showFullSizeImage = true
+                        if (!dpadNavigation) showFullSizeImage = true
                     },
         )
 

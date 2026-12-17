@@ -675,7 +675,7 @@ fun TvPlayerScreen(
                     uiState.error?.let { error -> uiState.errorHint?.let { hint -> "$error\n$hint" } ?: error }
                 },
             onRetry = viewModel::retryLoadVideo,
-            onResetSession = if (uiState.errorOffersSessionReset) viewModel::resetSessionAndRetry else null,
+            onResetSession = if (uiState.errorOffersSessionReset) ({ viewModel.resetSessionAndRetry() }) else null,
             modifier = Modifier.align(Alignment.Center),
         )
     }
