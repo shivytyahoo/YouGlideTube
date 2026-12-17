@@ -116,7 +116,7 @@ class PoTokenWebView private constructor(
         try {
             withPoTokenDeadline(ATTEST_TIMEOUT_MS, "$TAG attestation") {
                 withContext(Dispatchers.Main) {
-                    suspendCancellableCoroutine { cont ->
+                    suspendCancellableCoroutine<Unit> { cont ->
                         attestationGeneration.incrementAndGet()
                         broken = false
                         attestationContinuation.set(cont)
@@ -266,7 +266,7 @@ class PoTokenWebView private constructor(
             try {
                 withPoTokenDeadline(MINT_TIMEOUT_MS, "$TAG mint") {
                     withContext(Dispatchers.Main) {
-                        suspendCancellableCoroutine { cont ->
+                        suspendCancellableCoroutine<String> { cont ->
                             Log.d(TAG, "generatePoToken() called with identifier $identifier")
                             addPoTokenEmitter(identifier, cont)
                             cont.invokeOnCancellation { popPoTokenContinuation(identifier) }

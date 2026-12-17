@@ -8,7 +8,7 @@ import androidx.media3.common.Player
  * when it has held long enough to be a wedge rather than a slow load, a pause, or a genuine
  * end of the video.
  */
-internal object WedgedPlaybackPolicy {
+object WedgedPlaybackPolicy {
     enum class Wedge {
         NONE,
 
