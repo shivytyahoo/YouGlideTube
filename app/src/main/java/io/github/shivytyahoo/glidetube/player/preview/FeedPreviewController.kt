@@ -17,6 +17,7 @@ import io.github.shivytyahoo.glidetube.player.cache.SharedPlayerCacheProvider
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
 import io.github.shivytyahoo.glidetube.player.factory.LoadControlFactory
 import io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor
+import io.github.shivytyahoo.glidetube.player.stream.PlaybackMethod
 import io.github.shivytyahoo.glidetube.utils.NetworkState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * One player for feed previews, shared by every card: only the most-visible card gets a
@@ -56,11 +58,21 @@ object FeedPreviewController {
      */
     private const val TV_PREVIEW_HEIGHT = 360
 
+    // A TV preview extraction gets this long, then the card keeps its thumbnail. The
+    // full ladder (with its shared PoToken mint) per settled card queued expensive
+    // work ahead of the video the viewer actually clicked.
+    private const val TV_PREVIEW_EXTRACT_TIMEOUT_MS = 6_000L
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var player: ExoPlayer? = null
     private var mediaSourceFactory: ProgressiveMediaSource.Factory? = null
     private var playJob: Job? = null
     private var playGeneration = 0
+
+    // Whether the live (or last) preview is the TV one: stop() clears its media so a
+    // prepared 360p stream, its buffer and its codec are not held on a low-RAM TV
+    // while the main player or Shorts needs them. The phone preview keeps its media.
+    private var lastPreviewWasTv = false
 
     private val _previewVideoId = MutableStateFlow<String?>(null)
     val previewVideoId: StateFlow<String?> = _previewVideoId.asStateFlow()
@@ -150,6 +162,7 @@ object FeedPreviewController {
         tvLight: Boolean,
     ) {
         if (_previewVideoId.value == videoId) return
+        lastPreviewWasTv = tvLight
         playJob?.cancel()
         _previewReady.value = false
         val generation = ++playGeneration
@@ -157,7 +170,22 @@ object FeedPreviewController {
             scope.launch {
                 val targetHeight = if (tvLight) TV_PREVIEW_HEIGHT else previewTargetHeight(context, isShort)
                 val extracted =
-                    runCatching { InnerTubeVideoStreamExtractor.extract(videoId) }.getOrNull()
+                    if (tvLight) {
+                        // Fast token-free client only, time-bounded: no full ladder, no
+                        // SABR upgrade and no queueing on the shared PoToken mutex for a
+                        // muted thumbnail. If it cannot answer quickly, no preview.
+                        withTimeoutOrNull(TV_PREVIEW_EXTRACT_TIMEOUT_MS) {
+                            runCatching {
+                                InnerTubeVideoStreamExtractor.extract(
+                                    videoId,
+                                    skipSabrUpgrade = true,
+                                    forcedMethod = PlaybackMethod.VISIONOS,
+                                )
+                            }.getOrNull()
+                        }
+                    } else {
+                        runCatching { InnerTubeVideoStreamExtractor.extract(videoId) }.getOrNull()
+                    }
                 if (generation != playGeneration) return@launch
                 if (extracted == null || extracted.isLive || extracted.liveHlsUrl != null) return@launch
                 val candidates = extracted.videoFormats.filter { it.url != null }
@@ -238,6 +266,13 @@ object FeedPreviewController {
         // starts playing under the player that was just opened.
         playGeneration++
         player?.playWhenReady = false
+        if (lastPreviewWasTv) {
+            // Release the prepared stream, buffer and codec, not just pause them:
+            // on a 2 GB TV the retained preview decoder competes with the main
+            // player and Shorts for the same hardware blocks.
+            player?.stop()
+            player?.clearMediaItems()
+        }
         _previewVideoId.value = null
         _previewReady.value = false
     }

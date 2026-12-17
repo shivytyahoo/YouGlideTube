@@ -63,6 +63,10 @@ import io.github.shivytyahoo.glidetube.player.quality.LiveQualityPick
 import io.github.shivytyahoo.glidetube.player.quality.LiveQualitySelection
 import io.github.shivytyahoo.glidetube.player.quality.QualityManager
 import io.github.shivytyahoo.glidetube.player.recovery.ClearedMediaRecoveryState
+import io.github.shivytyahoo.glidetube.player.recovery.PlaybackRecoveryBudget
+import io.github.shivytyahoo.glidetube.player.recovery.RecoveryStep
+import io.github.shivytyahoo.glidetube.player.recovery.ReloadGeneration
+import io.github.shivytyahoo.glidetube.player.recovery.ReloadTargetPolicy
 import io.github.shivytyahoo.glidetube.player.recovery.StreamDenialReloader
 import io.github.shivytyahoo.glidetube.player.resolver.AdaptiveDashManifest
 import io.github.shivytyahoo.glidetube.player.sabr.SabrPrewarm
@@ -91,6 +95,7 @@ import io.github.shivytyahoo.glidetube.player.subtitle.SubtitleTracks
 import io.github.shivytyahoo.glidetube.player.surface.SurfaceManager
 import io.github.shivytyahoo.glidetube.player.surface.VideoSurfacePolicy
 import io.github.shivytyahoo.glidetube.player.tracker.PlaybackTracker
+import io.github.shivytyahoo.glidetube.player.tracker.WedgedPlaybackPolicy
 import io.github.shivytyahoo.glidetube.utils.MusicPlayerUtils
 import io.github.shivytyahoo.glidetube.utils.NetworkState
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
@@ -210,7 +215,18 @@ class EnhancedPlayerManager private constructor() {
      */
     private var preferredVideoCodecKey: String = "auto"
     private var lastLiveEdgeRecoveryMs = 0L
-    private var tvProlongedStallReloads = 0
+
+    /**
+     * The self-heal ladder budget for the current video: prolonged stalls, wedged states, and
+     * loads that produced no media all climb it, and only a new video, an explicit play or
+     * retry, or sustained smooth playback starts it over.
+     */
+    private val recoveryBudget = PlaybackRecoveryBudget()
+    private var smoothPlaybackTicks = 0
+    private var decoderShedRetryUsed = false
+    private var lastPlayWhenReadyChangeReason = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+    private var isRebuildingPlayer = false
+    private var loadFailureRecoveryPending = false
     private var preLivePlaybackSpeed: Float? = null
     private var pendingLiveDisplaySeekPositionMs: Long? = null
     private var pendingLiveDisplaySeekAtMs: Long = 0L
@@ -340,7 +356,7 @@ class EnhancedPlayerManager private constructor() {
             prepare = { videoId, extraction, startPositionMs ->
                 val resume = player?.playWhenReady ?: true
                 prepareExtractedStreams(videoId, extraction, startPositionMs, keepAudioOnly = audioOnlyMode.isActive)
-                    .also { prepared -> if (prepared && resume) play() }
+                    .also { prepared -> if (prepared && resume) resumePlaybackInternal() }
             },
             evictCache = { clearCacheForCurrentVideo() },
             abandon = ::abandonDeniedVideo,
@@ -351,6 +367,8 @@ class EnhancedPlayerManager private constructor() {
         )
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingReloadJob: Job? = null
+    private val reloadGeneration = ReloadGeneration()
+    private val autoplayGeneration = ReloadGeneration()
     private var advanceWakeLock: PowerManager.WakeLock? = null
 
     /**
@@ -745,12 +763,11 @@ class EnhancedPlayerManager private constructor() {
                 loader.onSabrFallbackNeeded = {
                     scope.launch {
                         Log.w(TAG, "SABR fallback triggered — requesting full re-extraction")
-                        // Before the stop, so the reload resumes where the session got to.
+                        // The reload captures the position first; the media stays in place
+                        // until fresh streams replace it, never IDLE with zero items.
                         onStreamsDenied()
                         currentSabrInfo = null
                         loader.releaseSabr()
-                        player?.stop()
-                        player?.clearMediaItems()
                     }
                 }
                 loader.onSubtitleLoadFailed = { index, label ->
@@ -819,6 +836,7 @@ class EnhancedPlayerManager private constructor() {
                 setCurrentAudioStream = { audio -> currentAudioStream = audio },
                 setRecoveryState = { errorHandler?.setRecovery() },
                 reloadPlaybackManager = { reloadPlaybackManager() },
+                onDecoderRebuild = { shedAndRebuildAfterDecoderFailure() },
             )
 
         // Initialize playback tracker
@@ -848,21 +866,29 @@ class EnhancedPlayerManager private constructor() {
                     }
                 },
                 onProlongedStall = {
-                    // A mid-playback stop with no error must heal itself: reload at the
-                    // same position (a manual pin reloads its own rung and keeps trying),
-                    // bounded per video so a dead link cannot loop reloads forever.
-                    if (currentVideoId != null &&
-                        currentLocalFilePath == null &&
-                        !currentIsLiveStream &&
-                        tvProlongedStallReloads < PlayerConfig.TV_PROLONGED_STALL_MAX_RELOADS
-                    ) {
-                        tvProlongedStallReloads++
-                        Log.w(TAG, "Prolonged TV stall: self-heal reload $tvProlongedStallReloads at ${player?.currentPosition}ms")
-                        PlayerDiagnostics.logWarning(TAG, "Prolonged TV stall; self-heal reload $tvProlongedStallReloads")
-                        reloadPlaybackManager()
+                    // A mid-playback stop with no error must heal itself, and repeating the
+                    // reload that already failed is not healing: each stall climbs the ladder
+                    // from same-URL reload to re-extraction to an in-place player rebuild.
+                    if (currentVideoId != null && currentLocalFilePath == null && !currentIsLiveStream) {
+                        Log.w(TAG, "Prolonged TV stall at ${player?.currentPosition}ms; escalating recovery")
+                        PlayerDiagnostics.logWarning(TAG, "Prolonged TV stall; escalating recovery")
+                        escalateRecovery("prolonged-stall")
                     }
                 },
-                onSmoothPlayback = { qualityManager?.resetBufferingCount() },
+                onSmoothPlayback = {
+                    qualityManager?.resetBufferingCount()
+                    // Sustained smooth playback earns the ladder back: a video that played
+                    // well for a while and stalls again is a new incident, not the old one.
+                    if (player?.isPlaying == true) {
+                        smoothPlaybackTicks++
+                        if (smoothPlaybackTicks >= SMOOTH_PLAYBACK_RESET_TICKS) {
+                            smoothPlaybackTicks = 0
+                            recoveryBudget.reset()
+                            decoderShedRetryUsed = false
+                        }
+                    }
+                },
+                onWedgedPlayback = { wedge -> onWedgedPlayback(wedge) },
                 onBandwidthCheckNeeded = {
                     qualityManager?.let { qm ->
                         if (qm.shouldCheckBandwidth()) {
@@ -1228,6 +1254,7 @@ class EnhancedPlayerManager private constructor() {
                     playWhenReady: Boolean,
                     reason: Int,
                 ) {
+                    lastPlayWhenReadyChangeReason = reason
                     _playerState.value = _playerState.value.copy(playWhenReady = playWhenReady)
                     autoNextLog("onPlayWhenReadyChanged playWhenReady=$playWhenReady reason=$reason")
                 }
@@ -1529,7 +1556,34 @@ class EnhancedPlayerManager private constructor() {
 
     fun isStartPausedArmed(videoId: String?): Boolean = videoId != null && videoId == startPausedVideoId
 
+    /**
+     * The one recovery-budget reset every new-video path goes through, gapless promotion
+     * included. A different video starts with a full ladder, no abandonment latch, a fresh
+     * decoder policy, and no cleared-media snapshot from its predecessor; the same video
+     * prepared again (a quality switch, a denied-stream reload) keeps its denial budget, so
+     * a reload loop stays bounded.
+     */
+    private fun resetRecoveryBudgets(
+        videoId: String,
+        previousVideoId: String?,
+    ) {
+        recoveryBudget.reset()
+        smoothPlaybackTicks = 0
+        decoderShedRetryUsed = false
+        lastLiveEdgeRecoveryMs = 0L
+        errorHandler?.resetForNewVideo()
+        clearedMediaRecoveryState.clear()
+        // A reload queued for the previous selection must never clear this one.
+        reloadGeneration.invalidate()
+        pendingReloadJob?.cancel()
+        pendingReloadJob = null
+        if (previousVideoId != videoId) {
+            denialReloads.onNewVideo(videoId)
+        }
+    }
+
     private fun resetPlaybackStateForNewVideo(videoId: String) {
+        val previousVideoId = currentVideoId
         if (startPausedVideoId != videoId) startPausedVideoId = null
         clearAutoplayCountdownInternal()
         // Every video that starts counts as played, so the next advance never brings it back.
@@ -1544,16 +1598,13 @@ class EnhancedPlayerManager private constructor() {
         liveQualityHeights = emptyList()
         liveIsPortrait = false
         pendingLiveQualityHeight = 0
-        lastLiveEdgeRecoveryMs = 0L
-        tvProlongedStallReloads = 0
+        resetRecoveryBudgets(videoId, previousVideoId)
         qualityManager?.resetForNewVideo()
         playbackTracker?.reset()
-        errorHandler?.resetForNewVideo()
         mediaLoader?.releaseSabr()
         currentSabrInfo = null
         sabrPreferred = false
         currentLocalFilePath = null
-        clearedMediaRecoveryState.clear()
         innerTubeVideoFormats = emptyList()
         innerTubeAudioFormats = emptyList()
         currentVideoStream = null
@@ -1653,9 +1704,14 @@ class EnhancedPlayerManager private constructor() {
                 playWhenReady = playWhenReady,
             )
         if (!loaded) {
-            // The previous item is still queued (see resetPlaybackStateForNewVideo). Drop it so a
-            // failed load doesn't leave the notification advertising the video we just left.
-            player?.clearMediaItems()
+            // Drop a previous video's item so a failed load doesn't leave the notification
+            // advertising the video we just left, but keep this video's own item: it is the
+            // only thing a prepare() retry or the wedge watchdog can still act on.
+            val queuedVideoId = player?.currentMediaItem?.mediaId
+            if (queuedVideoId != null && queuedVideoId != currentVideoId) {
+                player?.clearMediaItems()
+            }
+            onLoadProducedNoMedia(preservePosition)
         }
         return loaded
     }
@@ -1919,7 +1975,7 @@ class EnhancedPlayerManager private constructor() {
             audioOnlyMode.applyStreams(true)
             setVideoTracksDisabled(true)
         }
-        if (resume) play()
+        if (resume) resumePlaybackInternal()
         return true
     }
 
@@ -1931,8 +1987,14 @@ class EnhancedPlayerManager private constructor() {
         scope.launch { _playbackAbandonedEvent.emit(Unit) }
     }
 
-    /** A user asked for playback (play, retry): the denied-stream budget starts over. */
-    fun resetStreamRecovery() = denialReloads.onPlaybackRequested()
+    /** A user asked for playback (play, retry): every recovery budget starts over. */
+    fun resetStreamRecovery() {
+        denialReloads.onPlaybackRequested()
+        recoveryBudget.reset()
+        smoothPlaybackTicks = 0
+        decoderShedRetryUsed = false
+        errorHandler?.resetForNewVideo()
+    }
 
     fun onStreamLoadStarted(videoId: String) = denialReloads.onLoadStarted(videoId)
 
@@ -2293,8 +2355,9 @@ class EnhancedPlayerManager private constructor() {
         preload.clear()
         autoNextLog("playVideoFromServiceLayer start video=${video.id} reason=$reason resumeAudioOnly=$resumeInAudioOnly")
         denialReloads.onLoadStarted(video.id)
+        val loadGeneration = autoplayGeneration.next()
         autoplayJob?.cancel()
-        autoplayJob =
+        val loadJob =
             scope.launch {
                 Log.d(TAG, "Service-layer playback start: ${video.id} ($reason)")
                 try {
@@ -2319,12 +2382,12 @@ class EnhancedPlayerManager private constructor() {
 
                     val localCopyPath = localCopySource?.localCopyPath(video.id)
                     if (localCopyPath != null) {
-                        if (shouldAbortServicePlaybackLoad(video.id, reason, checkpoint = "local-copy")) {
+                        if (shouldAbortServicePlaybackLoad(video.id, reason, loadGeneration, checkpoint = "local-copy")) {
                             return@launch
                         }
                         setAutoplayCandidates(sourceVideoId = video.id, videos = emptyList(), enabled = autoplayEnabled)
                         val local = localCaptionSource?.captionsFor(video.id, localCopyPath)
-                        if (shouldAbortServicePlaybackLoad(video.id, reason, checkpoint = "local-captions")) {
+                        if (shouldAbortServicePlaybackLoad(video.id, reason, loadGeneration, checkpoint = "local-captions")) {
                             return@launch
                         }
                         playLocalFile(
@@ -2339,7 +2402,7 @@ class EnhancedPlayerManager private constructor() {
                             audioOnlyMode.applyStreams(true)
                             setVideoTracksDisabled(true)
                         }
-                        play()
+                        resumePlaybackInternal()
                         autoNextLog("playVideoFromServiceLayer played download video=${video.id} reason=$reason")
                         return@launch
                     }
@@ -2380,7 +2443,7 @@ class EnhancedPlayerManager private constructor() {
                             releaseAdvanceWakeLock()
                             return@launch
                         }
-                    if (shouldAbortServicePlaybackLoad(video.id, reason, checkpoint = "streams-resolved")) {
+                    if (shouldAbortServicePlaybackLoad(video.id, reason, loadGeneration, checkpoint = "streams-resolved")) {
                         return@launch
                     }
                     val enrichedVideo = InnerTubeVideoMapper.videoFromResult(video.id, extraction, fallback = video)
@@ -2403,10 +2466,17 @@ class EnhancedPlayerManager private constructor() {
                             extraction = extraction,
                             startPositionMs = 0L,
                             keepAudioOnly = resumeInAudioOnly,
-                            beforeCommit = { !shouldAbortServicePlaybackLoad(video.id, reason, checkpoint = "before-commit") },
+                            beforeCommit = {
+                                !shouldAbortServicePlaybackLoad(
+                                    video.id,
+                                    reason,
+                                    loadGeneration,
+                                    checkpoint = "before-commit",
+                                )
+                            },
                         )
                     if (!committed) return@launch
-                    play()
+                    resumePlaybackInternal()
                     autoNextLog("playVideoFromServiceLayer loaded video=${video.id} reason=$reason")
                 } catch (e: CancellationException) {
                     Log.d(TAG, "Service-layer playback cancelled for ${video.id} ($reason)")
@@ -2431,9 +2501,14 @@ class EnhancedPlayerManager private constructor() {
                         )
                     releaseAdvanceWakeLock()
                 } finally {
-                    autoplayJob = null
+                    // Only the load that still owns the slot may clear it; a superseded load
+                    // finishing late must not mark its replacement as done.
+                    if (autoplayGeneration.isCurrent(loadGeneration)) {
+                        autoplayJob = null
+                    }
                 }
             }
+        autoplayJob = loadJob
     }
 
     /**
@@ -2526,8 +2601,16 @@ class EnhancedPlayerManager private constructor() {
     private fun shouldAbortServicePlaybackLoad(
         videoId: String,
         reason: String,
+        loadGeneration: Int,
         checkpoint: String,
     ): Boolean {
+        if (!autoplayGeneration.isCurrent(loadGeneration)) {
+            autoNextLog(
+                "playVideoFromServiceLayer skipped video=$videoId reason=$reason " +
+                    "checkpoint=$checkpoint decision=SUPERSEDED",
+            )
+            return true
+        }
         val decision =
             ServicePlaybackLoadPolicy.decide(
                 requestedVideoId = videoId,
@@ -2667,6 +2750,14 @@ class EnhancedPlayerManager private constructor() {
         autoNextLog("promotePreloadedItem ${pre.data.enrichedVideo.id} fromQueue=${pre.fromQueue}")
         val data = pre.data
         Log.d(TAG, "Gapless: promoting auto-advanced item ${data.enrichedVideo.id} (fromQueue=${pre.fromQueue})")
+
+        // A promoted video is a new video: it gets the same recovery reset as every other
+        // new-video path, or one video's spent stall budget, abandonment latch, and decoder
+        // policy would leave every gapless successor with no self-heal at all.
+        val previousVideoId = currentVideoId
+        resetRecoveryBudgets(data.enrichedVideo.id, previousVideoId)
+        currentLocalFilePath = null
+        if (startPausedVideoId != data.enrichedVideo.id) startPausedVideoId = null
 
         mediaLoader?.releaseSabr()
         currentSabrInfo = null
@@ -2810,6 +2901,20 @@ class EnhancedPlayerManager private constructor() {
     // ===== Playback Controls =====
 
     fun play() {
+        // An explicit play is a fresh attempt: a video that spent its self-heal ladder is
+        // never left with Play as a dead button until the app restarts.
+        recoveryBudget.reset()
+        smoothPlaybackTicks = 0
+        decoderShedRetryUsed = false
+        resumePlaybackInternal()
+    }
+
+    /**
+     * Resuming as part of a load or a recovery, not a viewer request: the ladder keeps its
+     * place, or a re-extraction that resumes playback would reset the budget it just spent
+     * and the stronger rungs would never be reached.
+     */
+    private fun resumePlaybackInternal() {
         startPausedVideoId = null
         if (audioOnlyMode.needsVideoRestore) {
             restoreVideoOutput()
@@ -2820,10 +2925,79 @@ class EnhancedPlayerManager private constructor() {
             if (p.mediaItemCount > 0) {
                 Log.d(TAG, "play(): player IDLE with media — calling prepare()")
                 p.prepare()
+            } else if (currentVideoId != null) {
+                // IDLE with zero media items: Play reconstructs the media from what is held
+                // for this video, or re-extracts when nothing loadable is held.
+                Log.w(TAG, "play(): player IDLE with no media for $currentVideoId — reconstructing")
+                PlayerDiagnostics.logWarning(TAG, "Play pressed on IDLE player with no media; reconstructing $currentVideoId")
+                denialReloads.onPlaybackRequested()
+                errorHandler?.resetForNewVideo()
+                if (reconstructCurrentMedia(playWhenReady = true)) return
+                onStreamsDenied()
+                return
             }
+        }
+        if (p.playbackState == Player.STATE_ENDED && hasAbandonedPlayback()) {
+            denialReloads.onPlaybackRequested()
+            errorHandler?.resetForNewVideo()
         }
         p.play()
     }
+
+    /**
+     * Loads the current video's media again from the streams, session, manifest, or file
+     * already held for it. False when nothing loadable is held and fresh extraction is the
+     * only way back.
+     */
+    private fun reconstructCurrentMedia(
+        playWhenReady: Boolean,
+        preservePosition: Long? = player?.currentPosition?.takeIf { it > 0L },
+    ): Boolean {
+        val target =
+            ReloadTargetPolicy.decide(
+                isManualMode = qualityManager?.isAdaptiveQualityEnabled == false,
+                hasLocalFile = currentLocalFilePath != null,
+                hasCurrentStream = currentVideoStream != null,
+                currentStreamFailed = currentVideoStream?.let { qualityManager?.hasStreamFailed(it.getContent()) } == true,
+                hasWorkingStream = qualityManager?.getWorkingStreams()?.isNotEmpty() == true,
+                hasManifestOrSession = hasManifestOrSession(),
+            )
+        return when (target) {
+            ReloadTargetPolicy.Target.REEXTRACT -> {
+                false
+            }
+
+            ReloadTargetPolicy.Target.WORKING_STREAM -> {
+                val working =
+                    qualityManager
+                        ?.getWorkingStreams()
+                        ?.maxByOrNull { VideoCodecUtils.qualityHeightFromStream(it) }
+                if (working == null) {
+                    false
+                } else {
+                    currentVideoStream = working
+                    qualityManager?.resetStreamErrors()
+                    loadMediaInternal(working, currentAudioStream, preservePosition, playWhenReady = playWhenReady)
+                }
+            }
+
+            else -> {
+                loadMediaInternal(
+                    videoStream = currentVideoStream,
+                    audioStream = currentAudioStream,
+                    preservePosition = preservePosition,
+                    localFilePath = currentLocalFilePath,
+                    playWhenReady = playWhenReady,
+                )
+            }
+        }
+    }
+
+    private fun hasManifestOrSession(): Boolean =
+        currentSabrInfo != null ||
+            !currentDashManifestUrl.isNullOrEmpty() ||
+            !currentHlsUrl.isNullOrEmpty() ||
+            currentIsLiveStream
 
     fun recoverClearedMediaAfterForeground(): Boolean = reloadClearedMediaIfNeeded()
 
@@ -3025,8 +3199,12 @@ class EnhancedPlayerManager private constructor() {
     }
 
     fun stop() {
+        autoplayGeneration.invalidate()
         autoplayJob?.cancel()
         autoplayJob = null
+        reloadGeneration.invalidate()
+        pendingReloadJob?.cancel()
+        pendingReloadJob = null
         releaseAdvanceWakeLock()
         preload.clear()
         currentLocalFilePath = null
@@ -3174,8 +3352,8 @@ class EnhancedPlayerManager private constructor() {
         Log.d(TAG, "Switching SABR quality to ${option.label} (itag=$itag)")
         scope.launch {
             mediaLoader?.releaseSabr()
-            player?.stop()
-            player?.clearMediaItems()
+            // No stop or clear before the new source exists: setMediaSource replaces the
+            // item, and a failed load escalates instead of leaving zero media items.
             val loaded = loadMediaInternal(currentVideoStream, currentAudioStream, position)
             if (loaded) {
                 player?.playWhenReady = shouldPlay
@@ -3409,33 +3587,37 @@ class EnhancedPlayerManager private constructor() {
         forceAttach: Boolean = false,
     ): Boolean? {
         val wasSurfaceValid = surfaceManager?.isSurfaceValid() == true
+        val previousHolder = surfaceManager?.getSurfaceHolder()
+        val surfaceChanged = holder != null && previousHolder != null && holder !== previousHolder
         val attached = surfaceManager?.attachVideoSurface(holder, player, forceAttach)
         if (attached == true) {
-            if (!wasSurfaceValid) {
+            if (!wasSurfaceValid || surfaceChanged) {
                 pendingSurfaceFirstFrameStartedAtMs = SystemClock.elapsedRealtime()
                 Log.w(
                     "GlideVideoLifecycle",
                     "surfaceAttached video=$currentVideoId pos=${player?.currentPosition} " +
-                        "pwr=${player?.playWhenReady} force=$forceAttach",
+                        "pwr=${player?.playWhenReady} force=$forceAttach changed=$surfaceChanged",
                 )
             }
             val p = player
             val reenablesVideo = audioOnlyMode.isActive
             val resyncPausedVideo =
-                p != null && !wasSurfaceValid && !audioOnlyMode.isActive &&
+                p != null && (!wasSurfaceValid || surfaceChanged) && !audioOnlyMode.isActive &&
                     p.currentMediaItem != null &&
                     VideoSurfacePolicy.shouldResyncOnSurfaceReattach(
                         playWhenReady = p.playWhenReady,
                         isLive = currentIsLiveStream,
                         playbackState = p.playbackState,
                     )
-            if (p != null && currentVideoStream != null) {
+            if (p != null && currentVideoId != null) {
                 if (audioOnlyMode.isActive) {
                     Log.d(TAG, "attachVideoSurface: was in audio-only mode — restoring video stream")
                     restoreVideoOutput()
                 } else if (p.currentMediaItem == null) {
-                    Log.d(TAG, "attachVideoSurface: no media item — loading media now")
-                    loadMediaInternal(currentVideoStream, currentAudioStream)
+                    Log.d(TAG, "attachVideoSurface: no media item — reconstructing media now")
+                    if (!reconstructCurrentMedia(playWhenReady = p.playWhenReady)) {
+                        onStreamsDenied()
+                    }
                 } else if (p.playbackState == Player.STATE_IDLE) {
                     Log.d(TAG, "attachVideoSurface: surface back and player IDLE — calling prepare()")
                     p.prepare()
@@ -3451,6 +3633,7 @@ class EnhancedPlayerManager private constructor() {
                     reenabledVideo = reenablesVideo,
                     isAudioOnly = audioOnlyMode.isActive,
                     isLive = currentIsLiveStream,
+                    surfaceChanged = surfaceChanged,
                 )
             ) {
                 armSurfaceFirstFrameWatchdog(p)
@@ -3471,17 +3654,60 @@ class EnhancedPlayerManager private constructor() {
      */
     private fun armSurfaceFirstFrameWatchdog(p: ExoPlayer) {
         surfaceFirstFrameWatchdog?.cancel()
+        val attachStartedAtMs = pendingSurfaceFirstFrameStartedAtMs
         surfaceFirstFrameWatchdog =
             scope.launch {
-                delay(SURFACE_FIRST_FRAME_TIMEOUT_MS)
-                if (pendingSurfaceFirstFrameStartedAtMs == 0L) return@launch
-                if (surfaceManager?.isSurfaceValid() != true) return@launch
-                if (p.playbackState != Player.STATE_READY || !p.playWhenReady) return@launch
-                Log.w(
-                    "GlideVideoLifecycle",
-                    "surfaceFirstFrameTimeout video=$currentVideoId pos=${p.currentPosition} — forcing a flush",
-                )
-                resyncAfterSurfaceReattach(p)
+                var attemptsSpent = 0
+                while (true) {
+                    delay(SURFACE_FIRST_FRAME_TIMEOUT_MS)
+                    // A first frame, a detach, or a newer attach all end this watch; only
+                    // the attach that armed it may be escalated by it.
+                    if (pendingSurfaceFirstFrameStartedAtMs == 0L ||
+                        pendingSurfaceFirstFrameStartedAtMs != attachStartedAtMs
+                    ) {
+                        return@launch
+                    }
+                    if (player !== p) return@launch
+                    if (surfaceManager?.isSurfaceValid() != true) return@launch
+                    if (p.playbackState != Player.STATE_READY || !p.playWhenReady) return@launch
+                    when (val escalation = VideoSurfacePolicy.firstFrameEscalation(attemptsSpent)) {
+                        VideoSurfacePolicy.FirstFrameEscalation.FLUSH -> {
+                            Log.w(
+                                "GlideVideoLifecycle",
+                                "surfaceFirstFrameTimeout video=$currentVideoId pos=${p.currentPosition} — forcing a flush",
+                            )
+                            resyncAfterSurfaceReattach(p)
+                        }
+
+                        VideoSurfacePolicy.FirstFrameEscalation.FORCE_REATTACH -> {
+                            Log.w(
+                                "GlideVideoLifecycle",
+                                "surfaceFirstFrameTimeout video=$currentVideoId pos=${p.currentPosition} — reattaching surface",
+                            )
+                            surfaceManager?.reattachSurfaceIfValid(p)
+                            resyncAfterSurfaceReattach(p)
+                        }
+
+                        VideoSurfacePolicy.FirstFrameEscalation.RELOAD -> {
+                            Log.w(
+                                "GlideVideoLifecycle",
+                                "surfaceFirstFrameTimeout video=$currentVideoId pos=${p.currentPosition} — reloading media",
+                            )
+                            PlayerDiagnostics.logWarning(
+                                TAG,
+                                "Surface never drew for $currentVideoId; reloading media",
+                            )
+                            pendingSurfaceFirstFrameStartedAtMs = 0L
+                            escalateRecovery("surface-first-frame")
+                            return@launch
+                        }
+
+                        VideoSurfacePolicy.FirstFrameEscalation.GIVE_UP -> {
+                            return@launch
+                        }
+                    }
+                    attemptsSpent++
+                }
             }
     }
 
@@ -3512,10 +3738,14 @@ class EnhancedPlayerManager private constructor() {
         p.setSeekParameters(SeekParameters.CLOSEST_SYNC)
     }
 
+    /** True when [holder] is the surface holder currently bound to the player. */
+    fun ownsSurfaceHolder(holder: SurfaceHolder?): Boolean = surfaceManager?.ownsHolder(holder) == true
+
     fun detachVideoSurface(holder: SurfaceHolder? = null) {
-        val hadManagedSurface = surfaceManager?.getSurfaceHolder() != null
-        surfaceManager?.detachVideoSurface(holder, player, appContext)
-        if (hadManagedSurface) {
+        // Only the owning holder's detach clears first-frame and watchdog state; a stale
+        // holder disposing after a newer surface attached must not disturb the new picture.
+        val detached = surfaceManager?.detachVideoSurface(holder, player, appContext) == true
+        if (detached) {
             _firstFrameVideoId.value = null
             surfaceFirstFrameWatchdog?.cancel()
             surfaceFirstFrameWatchdog = null
@@ -3653,11 +3883,13 @@ class EnhancedPlayerManager private constructor() {
         surfaceManager?.setSurfaceReady(ready)
         if (ready) {
             val p = player
-            if (p != null && currentVideoStream != null) {
+            if (p != null && currentVideoId != null) {
                 when {
                     p.currentMediaItem == null -> {
-                        Log.d(TAG, "setSurfaceReady: no media item yet, loading media")
-                        loadMediaInternal(currentVideoStream, currentAudioStream)
+                        Log.d(TAG, "setSurfaceReady: no media item yet, reconstructing media")
+                        if (!reconstructCurrentMedia(playWhenReady = p.playWhenReady)) {
+                            onStreamsDenied()
+                        }
                     }
 
                     p.playbackState == Player.STATE_IDLE -> {
@@ -3811,8 +4043,12 @@ class EnhancedPlayerManager private constructor() {
         advanceWakeLock = null
         preload.clear()
         releaseVideoMediaSession()
+        reloadGeneration.invalidate()
+        autoplayGeneration.invalidate()
         pendingReloadJob?.cancel()
         pendingReloadJob = null
+        surfaceFirstFrameWatchdog?.cancel()
+        surfaceFirstFrameWatchdog = null
         mediaLoader?.releaseSabr()
         clearedMediaRecoveryState.clear()
         playbackTracker?.stop()
@@ -3852,55 +4088,318 @@ class EnhancedPlayerManager private constructor() {
         preservePosition: Long?,
         reason: String,
     ) {
-        val video = currentVideoStream ?: return
+        val video = currentVideoStream
+        if (video == null) {
+            // No stream to reload is an escalation, not a silent no-op: a SABR-only,
+            // manifest-only, or live load still has a session to rebuild from, and a video
+            // with nothing held re-extracts.
+            Log.w(TAG, "reloadCurrentStream ($reason) with no current stream for $currentVideoId; reconstructing")
+            if (!reconstructCurrentMedia(playWhenReady = player?.playWhenReady ?: true, preservePosition = preservePosition)) {
+                onStreamsDenied()
+            }
+            return
+        }
         val audio = currentAudioStream ?: availableAudioStreams.firstOrNull()
         val pos = preservePosition ?: player?.currentPosition ?: 0L
         Log.d(TAG, "Reloading ${VideoCodecUtils.qualityHeightFromStream(video)}p at ${pos}ms ($reason)")
-        player?.stop()
-        player?.clearMediaItems()
         loadMediaInternal(video, audio, pos)
     }
 
+    /**
+     * Reloads the current video at its position. The loadable target is proved before the
+     * player is touched: stopping and clearing first, then discovering there is no stream to
+     * load, is what left SABR-only, manifest-only, and live loads IDLE with zero media items
+     * and no watchdog covering them. A video with no target escalates to re-extraction with
+     * its media still in place.
+     */
     private fun reloadPlaybackManager() {
+        val videoId = currentVideoId
+        val generation = reloadGeneration.next()
         pendingReloadJob?.cancel()
-        pendingReloadJob =
+        val reloadJob =
             scope.launch {
                 try {
                     delay(PlayerConfig.ERROR_RETRY_DELAY_MS)
-
-                    val pos = player?.currentPosition ?: 0L
-                    player?.stop()
-                    player?.clearMediaItems()
-
-                    if (qualityManager?.isAdaptiveQualityEnabled == false) {
-                        reloadCurrentStream(pos, "manual-quality-reload")
+                    if (!reloadGeneration.isCurrent(generation) || currentVideoId != videoId) {
+                        Log.w(TAG, "Pending reload for $videoId superseded by $currentVideoId; dropping it")
                         return@launch
                     }
 
-                    currentVideoStream?.let { stream ->
-                        if (qualityManager?.hasStreamFailed(stream.getContent()) == true) {
-                            val working =
-                                qualityManager?.getWorkingStreams()?.maxByOrNull {
-                                    VideoCodecUtils.qualityHeightFromStream(it)
-                                }
-                            if (working != null) {
-                                currentVideoStream = working
-                                qualityManager?.resetStreamErrors()
-                            } else {
-                                onPlaybackShutdown()
-                                return@launch
+                    val pos = player?.currentPosition ?: 0L
+                    val playWhenReady = player?.playWhenReady ?: true
+                    val target =
+                        ReloadTargetPolicy.decide(
+                            isManualMode = qualityManager?.isAdaptiveQualityEnabled == false,
+                            hasLocalFile = currentLocalFilePath != null,
+                            hasCurrentStream = currentVideoStream != null,
+                            currentStreamFailed =
+                                currentVideoStream?.let { qualityManager?.hasStreamFailed(it.getContent()) } == true,
+                            hasWorkingStream = qualityManager?.getWorkingStreams()?.isNotEmpty() == true,
+                            hasManifestOrSession = hasManifestOrSession(),
+                        )
+                    Log.w(TAG, "Reloading $videoId at ${pos}ms via $target")
+                    PlayerDiagnostics.logWarning(TAG, "Reloading $videoId at ${pos}ms via $target")
+                    when (target) {
+                        ReloadTargetPolicy.Target.REEXTRACT -> {
+                            onStreamsDenied()
+                        }
+
+                        ReloadTargetPolicy.Target.MANUAL_STREAM -> {
+                            reloadCurrentStream(pos, "manual-quality-reload")
+                        }
+
+                        else -> {
+                            if (!reconstructCurrentMedia(playWhenReady = playWhenReady, preservePosition = pos)) {
+                                onStreamsDenied()
                             }
                         }
                     }
-
-                    currentVideoStream?.let { loadMediaInternal(it, currentAudioStream, pos) }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e(TAG, "Error reloading", e)
-                    onPlaybackShutdown()
+                    escalateRecovery("reload-failed")
                 } finally {
-                    pendingReloadJob = null
+                    if (reloadGeneration.isCurrent(generation)) {
+                        pendingReloadJob = null
+                    }
                 }
             }
+        pendingReloadJob = reloadJob
+    }
+
+    /**
+     * Climbs one rung of the recovery ladder for a video that stopped without an error worth
+     * acting on. A manual pin reloads and rebuilds at its pinned height and never steps
+     * down; only Auto re-extracts into a fresh stream choice.
+     */
+    private fun escalateRecovery(reason: String) {
+        val videoId = currentVideoId ?: return
+        if (isRebuildingPlayer) return
+        when (val step = recoveryBudget.nextStep()) {
+            RecoveryStep.SAME_URL_RELOAD -> {
+                Log.w(TAG, "Recovery ($reason) for $videoId: same-URL reload")
+                PlayerDiagnostics.logWarning(TAG, "Recovery ($reason) for $videoId: same-URL reload")
+                reloadPlaybackManager()
+            }
+
+            RecoveryStep.REEXTRACT -> {
+                if (qualityManager?.isAdaptiveQualityEnabled == false || currentLocalFilePath != null) {
+                    // Re-extraction would re-pick the quality and break a manual pin, and a
+                    // local file has nothing to extract; rebuild around the same source.
+                    Log.w(TAG, "Recovery ($reason) for $videoId: rebuild instead of re-extract (manual or local)")
+                    PlayerDiagnostics.logWarning(TAG, "Recovery ($reason) for $videoId: rebuild instead of re-extract")
+                    rebuildPlayerInPlace(reason)
+                } else {
+                    Log.w(TAG, "Recovery ($reason) for $videoId: re-extracting streams")
+                    PlayerDiagnostics.logWarning(TAG, "Recovery ($reason) for $videoId: re-extracting streams")
+                    denialReloads.onPlaybackRequested()
+                    onStreamsDenied()
+                }
+            }
+
+            RecoveryStep.REBUILD_PLAYER -> {
+                Log.w(TAG, "Recovery ($reason) for $videoId: rebuilding player in place")
+                PlayerDiagnostics.logWarning(TAG, "Recovery ($reason) for $videoId: rebuilding player in place")
+                rebuildPlayerInPlace(reason)
+            }
+
+            RecoveryStep.EXHAUSTED -> {
+                // A retryable error, never silence: Play starts the ladder over.
+                Log.e(TAG, "Recovery ($reason) for $videoId exhausted; surfacing retryable error")
+                PlayerDiagnostics.logError(TAG, "Recovery ($reason) for $videoId exhausted; surfacing retryable error")
+                _playerState.value =
+                    _playerState.value.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        error =
+                            appContext
+                                ?.getString(
+                                    io.github.shivytyahoo.glidetube.R.string.error_all_stream_sources_failed,
+                                ).orEmpty(),
+                        recoveryAttempted = true,
+                    )
+            }
+        }
+    }
+
+    /**
+     * A load produced no media. Escalates up the ladder instead of leaving the player IDLE
+     * in silence; posted so the failing load has unwound, and dropped if another video was
+     * chosen meanwhile.
+     */
+    private fun onLoadProducedNoMedia(preservePosition: Long?) {
+        val videoId = currentVideoId ?: return
+        if (loadFailureRecoveryPending || isRebuildingPlayer) return
+        if (denialReloads.isReloading(videoId)) return
+        loadFailureRecoveryPending = true
+        mainHandler.post {
+            loadFailureRecoveryPending = false
+            if (currentVideoId != videoId) return@post
+            Log.w(TAG, "Load for $videoId produced no media at ${preservePosition}ms; escalating recovery")
+            PlayerDiagnostics.logWarning(TAG, "Load for $videoId produced no media; escalating recovery")
+            escalateRecovery("load-produced-no-media")
+        }
+    }
+
+    /**
+     * The wedge watchdog's report: a state with no error and no progress has held past its
+     * threshold. Loads already in flight own their outcome and are left alone.
+     */
+    private fun onWedgedPlayback(wedge: WedgedPlaybackPolicy.Wedge) {
+        val videoId = currentVideoId ?: return
+        if (_playerState.value.currentVideoId != videoId) return
+        if (autoplayJob?.isActive == true || denialReloads.isReloading(videoId) || pendingReloadJob?.isActive == true) {
+            Log.w(TAG, "Wedged playback $wedge for $videoId while a load is in flight; leaving it to the load")
+            return
+        }
+        Log.w(TAG, "Wedged playback $wedge for $videoId; escalating recovery")
+        PlayerDiagnostics.logWarning(TAG, "Wedged playback $wedge for $videoId; escalating recovery")
+        when (wedge) {
+            WedgedPlaybackPolicy.Wedge.BUFFERING_WITHOUT_INTENT -> {
+                // Only an audio-focus loss is restored: a viewer's own pause while buffering
+                // must stay paused however long the buffer sits stuck.
+                if (lastPlayWhenReadyChangeReason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) {
+                    player?.play()
+                }
+            }
+
+            WedgedPlaybackPolicy.Wedge.FALSE_ENDED -> {
+                if (autoplayCountdown.value.isActive) return
+                escalateRecovery("false-ended")
+            }
+
+            WedgedPlaybackPolicy.Wedge.IDLE_WITH_VIDEO -> {
+                if (reloadClearedMediaIfNeeded()) return
+                escalateRecovery("idle-with-video")
+            }
+
+            WedgedPlaybackPolicy.Wedge.READY_FROZEN -> {
+                escalateRecovery("ready-frozen")
+            }
+
+            WedgedPlaybackPolicy.Wedge.NONE -> {
+                Unit
+            }
+        }
+    }
+
+    /**
+     * Decoder failure after the in-place re-prepares are spent: shed the non-visible state
+     * that holds decoder and buffer resources (the gapless preload, rung warming), then
+     * rebuild the player once and retry the same video at the same position. False when the
+     * retry was already spent, so the caller surfaces the decoder error as before.
+     */
+    private fun shedAndRebuildAfterDecoderFailure(): Boolean {
+        if (decoderShedRetryUsed || currentVideoId == null || isRebuildingPlayer) return false
+        decoderShedRetryUsed = true
+        Log.w(TAG, "Decoder gave up for $currentVideoId; shedding preload and rebuilding player once")
+        PlayerDiagnostics.logWarning(TAG, "Decoder gave up for $currentVideoId; shedding preload and rebuilding player")
+        preload.clear()
+        qualityRungWarmer?.cancel()
+        // Posted: releasing the player inside its own error callback is not a safe stack.
+        mainHandler.post { rebuildPlayerInPlace("decoder-failure") }
+        return true
+    }
+
+    /**
+     * Last-resort recovery: release the wedged player instance and build a new one around the
+     * same video, position, surface, queue, and quality state, instead of the singleton
+     * staying wedged until the app restarts. The track selector and bandwidth meter are
+     * reused, so a manual pin, subtitle choice, and audio-only state carry over.
+     */
+    private fun rebuildPlayerInPlace(reason: String): Boolean {
+        val context = appContext ?: return false
+        val oldPlayer = player ?: return false
+        if (isRebuildingPlayer) return false
+        isRebuildingPlayer = true
+        try {
+            val videoId = currentVideoId
+            val positionMs = oldPlayer.currentPosition.coerceAtLeast(0L)
+            val playWhenReady = oldPlayer.playWhenReady
+            val repeatMode = oldPlayer.repeatMode
+            Log.w(TAG, "Rebuilding player in place ($reason) for $videoId at ${positionMs}ms")
+            PlayerDiagnostics.logWarning(TAG, "Rebuilding player in place ($reason) for $videoId at ${positionMs}ms")
+
+            reloadGeneration.invalidate()
+            surfaceFirstFrameWatchdog?.cancel()
+            surfaceFirstFrameWatchdog = null
+            pendingSurfaceFirstFrameStartedAtMs = 0L
+            // The preloaded next item was appended to the old player's timeline; it does not
+            // exist on the new one and must be resolved again.
+            preload.clear()
+            playbackTracker?.stop()
+            releaseVideoMediaSession()
+            mediaLoader?.releaseSabr()
+            surfaceManager?.onPlayerReplaced(oldPlayer)
+            audioSessionAnnouncer?.detach()
+            audioSessionAnnouncer = null
+            diskReadAhead?.release()
+            diskReadAhead = null
+            qualityRungWarmer?.cancel()
+            qualityRungWarmer = null
+            audioFeaturesManager?.clearPlayer()
+            oldPlayer.release()
+            player = null
+
+            initializePlayer(context)
+            val rebuilt = player ?: return false
+            setupPlayerListener()
+            startPlaybackTracker()
+            initializeVideoMediaSession(context)
+            rebuilt.repeatMode = repeatMode
+            if (audioOnlyMode.isActive) {
+                setVideoTracksDisabled(true)
+            }
+            _playerState.value =
+                _playerState.value.copy(isBuffering = true, error = null, hasEnded = false)
+            val loaded =
+                videoId != null &&
+                    reconstructCurrentMedia(
+                        playWhenReady = playWhenReady,
+                        preservePosition = positionMs.takeIf { it > 0L },
+                    )
+            if (!loaded && videoId != null) {
+                if (qualityManager?.isAdaptiveQualityEnabled == false) {
+                    // Re-extraction would re-pick the quality and break the manual pin; a
+                    // retryable error keeps the pin and Play starts the ladder over.
+                    Log.w(TAG, "Rebuilt player could not reload the pinned stream for $videoId")
+                    _playerState.value =
+                        _playerState.value.copy(
+                            isPlaying = false,
+                            isBuffering = false,
+                            error =
+                                appContext
+                                    ?.getString(
+                                        io.github.shivytyahoo.glidetube.R.string.error_all_stream_sources_failed,
+                                    ).orEmpty(),
+                            recoveryAttempted = true,
+                        )
+                } else {
+                    Log.w(TAG, "Rebuilt player has nothing loadable for $videoId; re-extracting")
+                    denialReloads.onPlaybackRequested()
+                    onStreamsDenied()
+                }
+            }
+            return true
+        } catch (e: Exception) {
+            Log.e(TAG, "Player rebuild failed ($reason)", e)
+            PlayerDiagnostics.logError(TAG, "Player rebuild failed ($reason): ${e.message}")
+            _playerState.value =
+                _playerState.value.copy(
+                    isPlaying = false,
+                    isBuffering = false,
+                    error =
+                        appContext
+                            ?.getString(
+                                io.github.shivytyahoo.glidetube.R.string.error_all_stream_sources_failed,
+                            ).orEmpty(),
+                    recoveryAttempted = true,
+                )
+            return false
+        } finally {
+            isRebuildingPlayer = false
+        }
     }
 
     private fun attemptQualityDowngrade() {
@@ -3939,6 +4438,13 @@ class EnhancedPlayerManager private constructor() {
         if (reloadClearedMediaIfNeeded()) {
             return
         }
+        if (p.playbackState == Player.STATE_IDLE && p.mediaItemCount == 0 && currentVideoId != null) {
+            Log.w(TAG, "Refocus: IDLE with no media for $currentVideoId — reconstructing")
+            if (reconstructCurrentMedia(playWhenReady = true)) return
+            denialReloads.onPlaybackRequested()
+            onStreamsDenied()
+            return
+        }
         errorHandler?.handleRefocusStuck(p, videoId)
     }
 }
@@ -3954,3 +4460,10 @@ typealias SubtitleOption = io.github.shivytyahoo.glidetube.player.state.Subtitle
  * first frame measured on a real device lands around 120 ms.
  */
 private const val SURFACE_FIRST_FRAME_TIMEOUT_MS = 1_200L
+
+/**
+ * One-second tracker ticks of sustained smooth playback that earn the recovery ladder back.
+ * Long enough that a video limping between stalls does not reset its own budget, short
+ * enough that a later, unrelated stall starts from the gentle rung again.
+ */
+private const val SMOOTH_PLAYBACK_RESET_TICKS = 30

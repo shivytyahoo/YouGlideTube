@@ -39,6 +39,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.VideoCommentSort
 import io.github.shivytyahoo.glidetube.innertube.pages.reel.ReelOverlay
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.stream.StreamSizeEstimator
+import io.github.shivytyahoo.glidetube.utils.MemoryPressureShed
 import io.github.shivytyahoo.glidetube.utils.OriginalTextPolicy
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.hasAiDisclosure
@@ -74,11 +75,18 @@ class ShortsViewModel
         val uiState: StateFlow<ShortsUiState> = _uiState.asStateFlow()
 
         private var queue: ShortsQueueController? = null
+
+        /** Window head drops already handed to the prefetch queue's target. */
+        private var headDroppedAccounted = 0
         private var loadedSource: ShortsQueueSource? = null
         private var loadJob: Job? = null
 
-        /** Watch pages already asked for: a reel with no description page must not refetch on every settle. */
-        private val descriptionLoadAttempted = mutableSetOf<String>()
+        /**
+         * Watch pages already asked for: a reel with no description page must not refetch
+         * on every settle. Bounded oldest-first — a marathon session forgets its earliest
+         * reels instead of retaining an id per reel ever settled on.
+         */
+        private val descriptionLoadAttempted = LinkedHashSet<String>()
 
         /**
          * AI-disclosed shorts the filter dropped from this queue, kept so turning the filter off
@@ -110,6 +118,8 @@ class ShortsViewModel
         fun setTvMode(enabled: Boolean) {
             if (enabled == tvMode) return
             tvMode = enabled
+            queue?.setRetentionBounds(TvMemoryPolicy.shortsQueueMax(tvMode), TvMemoryPolicy.shortsSeenMax(tvMode))
+            publishQueue()
             prefetch =
                 FeedPrefetchQueue(
                     prefetchAheadItemCount = TvMemoryPolicy.shortsPrefetchAhead(tvMode),
@@ -125,6 +135,8 @@ class ShortsViewModel
                 repository = repository,
                 scope = viewModelScope,
                 fetchTimeoutMs = COMMENTS_FETCH_TIMEOUT_MS,
+                prefetchPages = TvMemoryPolicy.commentsPrefetchPages(context),
+                maxRetainedComments = TvMemoryPolicy.commentsMaxRetained(context),
             )
 
         val commentsState: StateFlow<List<Comment>> = comments.comments
@@ -203,6 +215,12 @@ class ShortsViewModel
         }
 
         init {
+            // Foreground memory pressure sheds the attempt ids and the AI-filter stash;
+            // the queue and the reel on screen are never touched.
+            MemoryPressureShed.register(SHORTS_SHED_ID) {
+                synchronized(descriptionLoadAttempted) { descriptionLoadAttempted.clear() }
+                synchronized(aiDroppedShorts) { aiDroppedShorts.clear() }
+            }
             viewModelScope.launch {
                 if (io.github.shivytyahoo.glidetube.innertube.YouTube
                         .isSignedIn()
@@ -237,9 +255,19 @@ class ShortsViewModel
             }
         }
 
+        override fun onCleared() {
+            MemoryPressureShed.unregister(SHORTS_SHED_ID)
+            super.onCleared()
+        }
+
         /** Mirrors the controller's state into [uiState], the single thing the screen observes. */
         private fun publishQueue() {
             val controller = queue ?: return
+            val dropped = controller.headDroppedTotal - headDroppedAccounted
+            if (dropped > 0) {
+                headDroppedAccounted = controller.headDroppedTotal
+                prefetch.onHeadDropped(dropped)
+            }
             _uiState.value =
                 _uiState.value.copy(
                     shorts = controller.items.value,
@@ -287,7 +315,9 @@ class ShortsViewModel
 
             val resolved = queueFactory.resolve(source)
             val controller = queueFactory.create(resolved)
+            controller.setRetentionBounds(TvMemoryPolicy.shortsQueueMax(tvMode), TvMemoryPolicy.shortsSeenMax(tvMode))
             queue = controller
+            headDroppedAccounted = 0
             _uiState.value = ShortsUiState(isLoading = true)
 
             // Resolving the tapped short's streams starts now rather than after the queue loads, so
@@ -428,7 +458,16 @@ class ShortsViewModel
 
         /** The description sheet needs the watch page: description, absolute date, exact counts. */
         fun loadShortDescription(videoId: String) {
-            if (!descriptionLoadAttempted.add(videoId)) return
+            val firstAttempt =
+                synchronized(descriptionLoadAttempted) {
+                    val added = descriptionLoadAttempted.add(videoId)
+                    val max = if (tvMode) TV_MAX_DESCRIPTION_ATTEMPTS else MOBILE_MAX_DESCRIPTION_ATTEMPTS
+                    while (descriptionLoadAttempted.size > max) {
+                        descriptionLoadAttempted.remove(descriptionLoadAttempted.first())
+                    }
+                    added
+                }
+            if (!firstAttempt) return
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
                 val existing = _uiState.value.shorts.firstOrNull { it.id == videoId } ?: return@launch
                 if (existing.description.isNotBlank() && existing.descriptionPage != null) return@launch
@@ -451,7 +490,7 @@ class ShortsViewModel
                 if (playerPreferences.aiFilterEnabled.first()) {
                     val disclosed = _uiState.value.shorts.firstOrNull { it.id == videoId }
                     if (disclosed?.hasAiDisclosure() == true) {
-                        aiDroppedShorts[videoId] = disclosed
+                        stashAiDropped(disclosed)
                         if (queue?.remove(videoId) != ShortsQueueChange.None) publishQueue()
                     }
                 }
@@ -668,10 +707,22 @@ class ShortsViewModel
             val controller = queue ?: return false
             val disclosed = controller.items.value.filter { it.hasAiDisclosure() }
             if (disclosed.isEmpty()) return false
-            disclosed.forEach { aiDroppedShorts[it.id] = it }
+            disclosed.forEach { stashAiDropped(it) }
             var changed = false
             disclosed.forEach { if (controller.remove(it.id) != ShortsQueueChange.None) changed = true }
             return changed
+        }
+
+        /** Stashes a dropped AI-disclosed short for filter-off, oldest out past the cap. */
+        private fun stashAiDropped(short: ShortVideo) {
+            synchronized(aiDroppedShorts) {
+                aiDroppedShorts.remove(short.id)
+                aiDroppedShorts[short.id] = short
+                val max = if (tvMode) TV_MAX_AI_DROPPED else MOBILE_MAX_AI_DROPPED
+                while (aiDroppedShorts.size > max) {
+                    aiDroppedShorts.remove(aiDroppedShorts.keys.first())
+                }
+            }
         }
 
         /** Puts the stashed AI-disclosed shorts back at the tail of the queue. */
@@ -706,6 +757,11 @@ class ShortsViewModel
             private const val COMMENTS_FETCH_TIMEOUT_MS = 10_000L
 
             private const val DEFAULT_REEL_DURATION_MS = 60_000L
+            private const val SHORTS_SHED_ID = "shorts-retained-state"
+            private const val TV_MAX_DESCRIPTION_ATTEMPTS = 200
+            private const val MOBILE_MAX_DESCRIPTION_ATTEMPTS = 1_000
+            private const val TV_MAX_AI_DROPPED = 60
+            private const val MOBILE_MAX_AI_DROPPED = 200
         }
     }
 

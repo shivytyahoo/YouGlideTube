@@ -155,4 +155,29 @@ class VideoSurfacePolicyTest {
         assertThat(VideoSurfacePolicy.shouldWatchFirstFrame(false, false, isAudioOnly = false, isLive = true)).isFalse()
         assertThat(VideoSurfacePolicy.shouldWatchFirstFrame(true, false, isAudioOnly = false, isLive = false)).isFalse()
     }
+
+    @Test
+    fun `a replacement surface is watched even when the previous one was valid`() {
+        assertThat(
+            VideoSurfacePolicy.shouldWatchFirstFrame(
+                wasSurfaceValid = true,
+                reenabledVideo = false,
+                isAudioOnly = false,
+                isLive = false,
+                surfaceChanged = true,
+            ),
+        ).isTrue()
+    }
+
+    @Test
+    fun `a surface that never draws escalates past one flush`() {
+        assertThat(VideoSurfacePolicy.firstFrameEscalation(0))
+            .isEqualTo(VideoSurfacePolicy.FirstFrameEscalation.FLUSH)
+        assertThat(VideoSurfacePolicy.firstFrameEscalation(1))
+            .isEqualTo(VideoSurfacePolicy.FirstFrameEscalation.FORCE_REATTACH)
+        assertThat(VideoSurfacePolicy.firstFrameEscalation(2))
+            .isEqualTo(VideoSurfacePolicy.FirstFrameEscalation.RELOAD)
+        assertThat(VideoSurfacePolicy.firstFrameEscalation(3))
+            .isEqualTo(VideoSurfacePolicy.FirstFrameEscalation.GIVE_UP)
+    }
 }

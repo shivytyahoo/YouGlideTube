@@ -88,6 +88,83 @@ class RefusedStreamSwapperTest {
         assertThat(swapper.onRefused(spec, walled)).isFalse()
     }
 
+    @Test
+    fun `a failed resolve is negative-cached instead of re-walking the ladder per chunk`() {
+        var nowMs = 1_000_000L
+        val caching =
+            RefusedStreamSwapper(
+                table = StreamSwapTable(),
+                reportDenied = { kind },
+                resolve = { videoId, kind -> replacement.also { resolved += videoId to kind } },
+                negativeCacheMs = 45_000L,
+                nowMs = { nowMs },
+            )
+        caching.register("wDQ0KNV3Tpc", listOf(walled))
+        replacement = null
+
+        assertThat(caching.onRefused(spec, walled)).isFalse()
+        assertThat(caching.onRefused(spec, walled)).isFalse()
+        assertThat(resolved).hasSize(1)
+
+        // Past the negative-cache window one more resolve is allowed.
+        nowMs += 46_000L
+        assertThat(caching.onRefused(spec, walled)).isFalse()
+        assertThat(resolved).hasSize(2)
+    }
+
+    @Test
+    fun `the failed-resolve budget stops further resolves for the video`() {
+        var nowMs = 1_000_000L
+        val budgeted =
+            RefusedStreamSwapper(
+                table = StreamSwapTable(),
+                reportDenied = { kind },
+                resolve = { videoId, kind -> replacement.also { resolved += videoId to kind } },
+                negativeCacheMs = 1_000L,
+                maxFailedResolves = 2,
+                nowMs = { nowMs },
+            )
+        budgeted.register("wDQ0KNV3Tpc", listOf(walled))
+        replacement = null
+
+        assertThat(budgeted.onRefused(spec, walled)).isFalse()
+        nowMs += 2_000L
+        assertThat(budgeted.onRefused(spec, walled)).isFalse()
+        nowMs += 2_000L
+        assertThat(budgeted.onRefused(spec, walled)).isFalse()
+        assertThat(resolved).hasSize(2)
+    }
+
+    @Test
+    fun `a swap in flight is visible to stall recovery`() {
+        val latch = java.util.concurrent.CountDownLatch(1)
+        val slow =
+            RefusedStreamSwapper(
+                table = StreamSwapTable(),
+                reportDenied = { kind },
+                resolve = { _, _ ->
+                    latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    replacement
+                },
+            )
+        slow.register("wDQ0KNV3Tpc", listOf(walled))
+
+        val thread = Thread { slow.onRefused(spec, walled) }
+        thread.start()
+        try {
+            val deadlineMs = System.currentTimeMillis() + 2_000
+            while (!slow.isSwapInFlight("wDQ0KNV3Tpc") && System.currentTimeMillis() < deadlineMs) {
+                Thread.sleep(10)
+            }
+            assertThat(slow.isSwapInFlight("wDQ0KNV3Tpc")).isTrue()
+            assertThat(slow.isAnySwapInFlight()).isTrue()
+        } finally {
+            latch.countDown()
+            thread.join(5_000)
+        }
+        assertThat(slow.isAnySwapInFlight()).isFalse()
+    }
+
     private fun audio(url: String) =
         PlayerResponse.StreamingData.Format(
             itag = 140,

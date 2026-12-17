@@ -115,8 +115,10 @@ internal class DiskReadAhead(
     }
 
     private fun cancel() {
+        // Keep the reference: a cancelled writer is still unwinding its CacheWriter,
+        // and the next pass joins it before writing so two writers never share the
+        // cache at once.
         job?.cancel()
-        job = null
     }
 
     private fun maybeStart() {
@@ -126,8 +128,10 @@ internal class DiskReadAhead(
         val bufferedMs = player.bufferedPosition
         val durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
         val targets = streams.values.toList()
+        val previous = job
         job =
             scope.launch(PerformanceDispatcher.networkIO) {
+                previous?.join()
                 if (!preferences.diskReadAheadEnabled.first()) return@launch
                 val isTv = TvMemoryPolicy.isTv(context)
                 if (TvMemoryPolicy.batterySaverApplies(isTv) && preferences.batterySaverEnabled.first()) return@launch

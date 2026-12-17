@@ -37,15 +37,19 @@ internal class QualityRungWarmer(
         positionMs: Long,
     ) {
         cancel()
+        val previous = job
         job =
             scope.launch(PerformanceDispatcher.networkIO) {
+                // Single writer: the cancelled warm is still unwinding its CacheWriter;
+                // join it before writing so two warms never share the cache at once.
+                previous?.join()
                 warmRung(stream, positionMs)
             }
     }
 
     fun cancel() {
+        // Keep the reference so the next warm can join the unwinding writer.
         job?.cancel()
-        job = null
     }
 
     private suspend fun warmRung(

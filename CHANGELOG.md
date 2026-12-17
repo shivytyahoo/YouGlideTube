@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.7 — 2026-12-15
+## 1.1.7 — 2026-12-17
 
 - Shorts no longer freeze for good: when a Short's stream is refused mid-playback, the app swaps to a fresh source and keeps playing — and if that fails it re-resolves and resumes near where it stopped, on phone and TV
 - Swiping away and back or tapping a frozen Short recovers it too, instead of leaving the last frame stuck on screen
@@ -12,6 +12,9 @@
 - Zoom to fill is smart on TV and phone: it scales from the real screen size and the video's own dimensions, fills the screen with the smallest centred crop, never stretches the picture, and recomputes when the quality changes — for 16:9, 4:3, vertical, ultrawide and square videos alike
 - TV video no longer stops mid-playback and sits there: a stall steps quality down once instead of cascading reloads, Auto only climbs to 1080p on proven sustained speed, and a long stop reloads itself at the same position and keeps playing
 - Notifications and Settings are always visible at the bottom of the TV side navigation now: the tabs scroll between the logo and the pinned foot, so nothing falls below the screen on shorter TVs
+- The TV app no longer gets stuck until a restart: playback recovery now resets for every new video, escalates from reload to fresh stream to rebuilding the player in place, and a wedged or black-screen video heals itself at the same position
+- Long TV sessions stay light: Home, Search, Channel, Explore, Shorts, Up Next and comments keep a sliding window instead of growing forever, so browsing for hours no longer slows the app down or stops videos from playing
+- On TV you can now save the diagnostics report straight to Downloads from Settings — no clipboard or text editor needed, and the saved file name is shown on screen
 
 ## 1.1.6 — 2026-12-01
 

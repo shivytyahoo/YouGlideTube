@@ -141,4 +141,17 @@ class FeedPrefetchQueueTest {
         assertThat(first).isNotNull()
         assertThat(second).isEqualTo(first)
     }
+
+    @Test
+    fun `a sliding window moves the target down so a full window stops re-arming`() {
+        val queue = queue()
+        queue.onVisible(currentItemCount = 120, feedReady = true)
+        queue.onViewportChanged(currentItemCount = 120, lastVisibleItemIndex = 115)
+        assertThat(queue.currentRequest(currentItemCount = 120)).isNotNull()
+
+        // The page landed and the window slid: still 120 rows, 20 left the head.
+        queue.onHeadDropped(20)
+
+        assertThat(queue.currentRequest(currentItemCount = 120)).isNull()
+    }
 }

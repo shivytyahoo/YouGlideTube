@@ -35,6 +35,9 @@ private const val STARTUP_GATE_TIMEOUT_MS = 20_000L
  */
 private const val DEFAULT_PREFETCH_PAGES = 3
 
+/** Mobile retention; low-RAM TV hands down its smaller window from the memory policy. */
+private const val DEFAULT_MAX_RETAINED_COMMENTS = 400
+
 /** What the pager needs to know about the surface's playback before it spends the network on comments. */
 internal data class CommentsPlaybackState(
     val isPlaybackLoading: Boolean,
@@ -67,6 +70,8 @@ internal class CommentsPager(
     private val isCurrentVideo: (String) -> Boolean = { true },
     private val fetchTimeoutMs: Long? = null,
     private val prefetchPages: Int = DEFAULT_PREFETCH_PAGES,
+    /** Retained top-level rows (and replies per thread); the window slides past it. */
+    private val maxRetainedComments: Int = DEFAULT_MAX_RETAINED_COMMENTS,
 ) {
     private val _comments = MutableStateFlow<List<Comment>>(emptyList())
     val comments: StateFlow<List<Comment>> = _comments.asStateFlow()
@@ -745,7 +750,7 @@ internal class CommentsPager(
                     if (!isCurrentVideo(videoId)) return@launch
                     val page = fetch { repository.getVideoComments(videoId, sortToken) } ?: return@launch
                     if (!isCurrentVideo(videoId)) return@launch
-                    _comments.value = page.comments.distinctByNonBlankKey(Comment::id)
+                    _comments.value = page.comments.distinctByNonBlankKey(Comment::id).retainedWindow()
                     // The restart question (an own comment present in-session, absent after a
                     // cold start) is decided by these two numbers on the post-restart load.
                     ShivLog.i(
@@ -830,7 +835,9 @@ internal class CommentsPager(
                 }
             }
         if (!isCurrentVideo(videoId)) return
-        _comments.value = _comments.value.mergeDistinctByNonBlankKey(page.comments, Comment::id)
+        // Endless load-more slides the window: the fresh tail lands, rows far above
+        // the viewport leave instead of accumulating for the whole session.
+        _comments.value = _comments.value.mergeDistinctByNonBlankKey(page.comments, Comment::id).retainedWindow()
         next = page
         _hasMore.value = page.hasMore
     }
@@ -872,11 +879,13 @@ internal class CommentsPager(
                         } else {
                             current.copy(
                                 replies =
-                                    if (append) {
-                                        current.replies.mergeDistinctByNonBlankKey(replies, Comment::id)
-                                    } else {
-                                        replies.distinctByNonBlankKey(Comment::id)
-                                    },
+                                    (
+                                        if (append) {
+                                            current.replies.mergeDistinctByNonBlankKey(replies, Comment::id)
+                                        } else {
+                                            replies.distinctByNonBlankKey(Comment::id)
+                                        }
+                                    ).retainedWindow(),
                                 continuationToken = nextContinuation,
                                 repliesPage = nextLegacyPage,
                             )
@@ -891,6 +900,14 @@ internal class CommentsPager(
             }
         }
     }
+
+    /** The retained window: at most [maxRetainedComments] rows, freshest kept. */
+    private fun List<Comment>.retainedWindow(): List<Comment> =
+        if (size > maxRetainedComments) {
+            ArrayList(subList(size - maxRetainedComments, size))
+        } else {
+            this
+        }
 
     private suspend fun fetch(block: suspend () -> CommentsPageResult): CommentsPageResult? =
         if (fetchTimeoutMs == null) block() else withTimeoutOrNull(fetchTimeoutMs) { block() }

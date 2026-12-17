@@ -10,6 +10,7 @@ import io.github.shivytyahoo.glidetube.innertube.models.response.VideoHeatmap
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.PlayerChannelMetadataPolicy
 import io.github.shivytyahoo.glidetube.player.PlayerRelatedVideosPolicy
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
 import io.github.shivytyahoo.glidetube.utils.OriginalTextPolicy
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
@@ -162,6 +163,13 @@ internal class PlayerSecondaryMetadataLoader(
     private var moreRelatedContinuation: String? = null
     private var moreRelatedExhausted: Boolean = false
 
+    /**
+     * Ids the Up Next window has held, bounded oldest-first. The window slides inside
+     * [TvMemoryPolicy.TV_UP_NEXT_MAX]; without this a later page could re-add a card the
+     * window already dropped from its head.
+     */
+    private val moreRelatedSeenIds = LinkedHashSet<String>()
+
     fun loadMoreRelated(
         videoId: String,
         loadToken: Long,
@@ -171,6 +179,7 @@ internal class PlayerSecondaryMetadataLoader(
             moreRelatedLoadToken = loadToken
             moreRelatedContinuation = null
             moreRelatedExhausted = false
+            moreRelatedSeenIds.clear()
         }
         if (moreRelatedExhausted) return
         if (!moreRelatedLoad.claim(videoId, loadToken)) return
@@ -200,8 +209,17 @@ internal class PlayerSecondaryMetadataLoader(
                         shortsEnabled = shortsEnabled(),
                         exclusions = exclusions(),
                         aiFilterEnabled = aiFilterEnabled(),
+                        maxRetained = TvMemoryPolicy.TV_UP_NEXT_MAX,
+                        alreadySeen = moreRelatedSeenIds,
                     )
-                if (combined.size > current.size) {
+                moreRelatedSeenIds += current.map { it.id }
+                moreRelatedSeenIds += combined.map { it.id }
+                while (moreRelatedSeenIds.size > MORE_RELATED_SEEN_MAX) {
+                    moreRelatedSeenIds.remove(moreRelatedSeenIds.first())
+                }
+                // A sliding window keeps its size while its tail grows, so growth is
+                // "the list changed", not "the list got longer".
+                if (combined != current) {
                     publish(videoId, combined, loadToken)
                 }
             }
@@ -549,6 +567,7 @@ internal class PlayerSecondaryMetadataLoader(
         const val CHANNEL_INFO_TIMEOUT_MS = 8_000L
         const val RELATED_FALLBACK_TIMEOUT_MS = 10_000L
         const val MORE_RELATED_TIMEOUT_MS = 10_000L
+        const val MORE_RELATED_SEEN_MAX = 500
         const val LIVE_NEWPIPE_METADATA_TIMEOUT_MS = 12_000L
         const val LIVE_INNERTUBE_METADATA_TIMEOUT_MS = 8_000L
         const val LIVE_RELATED_SEARCH_TIMEOUT_MS = 8_000L

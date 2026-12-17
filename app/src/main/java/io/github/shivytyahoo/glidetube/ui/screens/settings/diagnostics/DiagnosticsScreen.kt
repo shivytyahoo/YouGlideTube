@@ -1,8 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.screens.settings.diagnostics
 
 import android.content.Intent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +18,7 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,16 +42,15 @@ import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsListScope
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsPage
 import io.github.shivytyahoo.glidetube.ui.components.settings.info
 import io.github.shivytyahoo.glidetube.ui.components.settings.nav
-import io.github.shivytyahoo.glidetube.ui.components.settings.switch
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideConnectedToggleGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.DiagnosticsIndex
+import io.github.shivytyahoo.glidetube.utils.DiagnosticsReportSaver
 import io.github.shivytyahoo.glidetube.utils.copyPlainText
 import kotlinx.coroutines.launch
-import java.time.LocalDate
 
 private enum class DiagnosticsTab { SESSION, CRASHES }
 
@@ -80,6 +78,7 @@ internal fun DiagnosticsScreen(
     val androidValue = stringResource(R.string.settings_diagnostics_android_value, device.androidRelease, device.sdk)
     val versionValue = device.versionName?.let { "$it (${device.versionCode})" } ?: stringResource(R.string.unknown)
     val copiedMessage = stringResource(R.string.diagnostics_copied)
+    val saveFailedMessage = stringResource(R.string.diagnostics_save_failed)
     val subject = stringResource(R.string.diagnostics_report_subject)
     val shareTitle = stringResource(R.string.diagnostics_share)
     val tabs =
@@ -104,6 +103,18 @@ internal fun DiagnosticsScreen(
                 scope.launch {
                     clipboard.copyPlainText(subject, viewModel.report())
                     snackbarHostState.showSnackbar(copiedMessage)
+                }
+            })
+            nav(DiagnosticsIndex.save, icon = Icons.Outlined.FileDownload, showChevron = false, onClick = {
+                scope.launch {
+                    val savedName = DiagnosticsReportSaver.save(context, viewModel.report())
+                    val message =
+                        if (savedName != null) {
+                            context.getString(R.string.diagnostics_saved, savedName)
+                        } else {
+                            saveFailedMessage
+                        }
+                    snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Long)
                 }
             })
             nav(DiagnosticsIndex.share, icon = Icons.Outlined.Share, showChevron = false, onClick = {

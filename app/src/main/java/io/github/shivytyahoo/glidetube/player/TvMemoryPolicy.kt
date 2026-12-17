@@ -203,4 +203,113 @@ object TvMemoryPolicy {
     /** Drops the tail past [TV_MAX_RETAINED_VIDEOS]; the rows below the viewport, which load-more refetches. */
     fun <T> capFeedForTv(videos: List<T>): List<T> =
         if (videos.size > TV_MAX_RETAINED_VIDEOS) videos.take(TV_MAX_RETAINED_VIDEOS) else videos
+
+    /**
+     * Appending a load-more page on TV slides the retained window forward: the new tail is
+     * kept whole and the same number of rows leave the head, so the list stays at
+     * [TV_MAX_RETAINED_VIDEOS] and the next page can always land. The old head-preserving
+     * cap discarded every new page once the feed reached the cap, and load-more then
+     * refetched, parsed and enriched pages that were thrown away on arrival.
+     */
+    fun <T> appendFeedForTv(
+        current: List<T>,
+        appended: List<T>,
+    ): List<T> {
+        if (appended.isEmpty()) return current
+        val combined = current + appended
+        if (combined.size <= TV_MAX_RETAINED_VIDEOS) return combined
+        return ArrayList(combined.subList(combined.size - TV_MAX_RETAINED_VIDEOS, combined.size))
+    }
+
+    /** Shorts kept on the Home shelf: a TV shelf row, not an archive. The freshest win. */
+    const val TV_MAX_RETAINED_SHORTS = 60
+    const val MOBILE_MAX_RETAINED_SHORTS = 120
+
+    fun maxRetainedShorts(isTv: Boolean): Int = if (isTv) TV_MAX_RETAINED_SHORTS else MOBILE_MAX_RETAINED_SHORTS
+
+    /** The shelf window: at most [maxRetainedShorts] reels, dropping from the head as pages append. */
+    fun <T> capShorts(
+        shorts: List<T>,
+        isTv: Boolean,
+    ): List<T> {
+        val max = maxRetainedShorts(isTv)
+        return if (shorts.size > max) ArrayList(shorts.subList(shorts.size - max, shorts.size)) else shorts
+    }
+
+    /**
+     * Paging 3 retained pages on TV (search, channel tabs, explore grids). Six 20-item
+     * pages around the viewport; pages further away are dropped instead of accumulating
+     * for the whole session in activity-scoped ViewModels. Mobile keeps Paging's
+     * unbounded default.
+     */
+    const val TV_PAGING_MAX_SIZE = 120
+
+    fun pagingMaxSize(isTv: Boolean): Int = if (isTv) TV_PAGING_MAX_SIZE else Int.MAX_VALUE
+
+    /** Home chip feeds: one chip's retained window, and how many chip results stay cached. */
+    const val TV_CHIP_MAX_VIDEOS_PER_FEED = 120
+    const val MOBILE_CHIP_MAX_VIDEOS_PER_FEED = 300
+    const val TV_CHIP_CACHE_ENTRIES = 6
+    const val MOBILE_CHIP_CACHE_ENTRIES = 12
+    const val TV_CHIP_CACHE_MAX_VIDEOS = 360
+    const val MOBILE_CHIP_CACHE_MAX_VIDEOS = 1_200
+
+    fun chipMaxVideosPerFeed(isTv: Boolean): Int = if (isTv) TV_CHIP_MAX_VIDEOS_PER_FEED else MOBILE_CHIP_MAX_VIDEOS_PER_FEED
+
+    fun chipCacheEntries(isTv: Boolean): Int = if (isTv) TV_CHIP_CACHE_ENTRIES else MOBILE_CHIP_CACHE_ENTRIES
+
+    fun chipCacheMaxVideos(isTv: Boolean): Int = if (isTv) TV_CHIP_CACHE_MAX_VIDEOS else MOBILE_CHIP_CACHE_MAX_VIDEOS
+
+    /**
+     * The Shorts queue window. TV keeps 60 reels (look-back plus runway); mobile only
+     * bounds a marathon session. Seen-id memory is ids only, sized well past the window
+     * so a dropped reel cannot re-enter while its neighbours are still on screen.
+     */
+    const val TV_SHORTS_QUEUE_MAX = 60
+    const val MOBILE_SHORTS_QUEUE_MAX = 300
+    const val TV_SHORTS_SEEN_MAX = 600
+    const val MOBILE_SHORTS_SEEN_MAX = 2_000
+
+    fun shortsQueueMax(isTv: Boolean): Int = if (isTv) TV_SHORTS_QUEUE_MAX else MOBILE_SHORTS_QUEUE_MAX
+
+    fun shortsSeenMax(isTv: Boolean): Int = if (isTv) TV_SHORTS_SEEN_MAX else MOBILE_SHORTS_SEEN_MAX
+
+    /** TV Up Next continuation pages slide inside this window; the rail stays endless. */
+    const val TV_UP_NEXT_MAX = 100
+
+    /**
+     * Comments: a low-RAM TV prefetches one page behind the first (not three) and keeps
+     * 120 top-level rows; other TVs keep two pages and 200 rows. Mobile is unchanged
+     * until a 400-row marathon, where the window slides instead of growing for ever.
+     */
+    const val LOW_RAM_TV_COMMENTS_PREFETCH_PAGES = 1
+    const val TV_COMMENTS_PREFETCH_PAGES = 2
+    const val MOBILE_COMMENTS_PREFETCH_PAGES = 3
+    const val LOW_RAM_TV_COMMENTS_MAX_RETAINED = 120
+    const val TV_COMMENTS_MAX_RETAINED = 200
+    const val MOBILE_COMMENTS_MAX_RETAINED = 400
+
+    fun commentsPrefetchPages(
+        isTv: Boolean,
+        memoryClassMb: Int,
+    ): Int =
+        when {
+            isLowRamTv(isTv, memoryClassMb) -> LOW_RAM_TV_COMMENTS_PREFETCH_PAGES
+            isTv -> TV_COMMENTS_PREFETCH_PAGES
+            else -> MOBILE_COMMENTS_PREFETCH_PAGES
+        }
+
+    fun commentsMaxRetained(
+        isTv: Boolean,
+        memoryClassMb: Int,
+    ): Int =
+        when {
+            isLowRamTv(isTv, memoryClassMb) -> LOW_RAM_TV_COMMENTS_MAX_RETAINED
+            isTv -> TV_COMMENTS_MAX_RETAINED
+            else -> MOBILE_COMMENTS_MAX_RETAINED
+        }
+
+    fun commentsPrefetchPages(context: Context): Int = commentsPrefetchPages(isTv(context), memoryClassMb(context))
+
+    fun commentsMaxRetained(context: Context): Int = commentsMaxRetained(isTv(context), memoryClassMb(context))
 }

@@ -11,6 +11,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelTabKind
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,7 @@ internal data class ChannelTabState(
  */
 internal class ChannelTabController(
     private val scope: CoroutineScope,
+    private val isTv: Boolean = false,
 ) {
     private val _states = MutableStateFlow<Map<ChannelTabKind, ChannelTabState>>(emptyMap())
     val states: StateFlow<Map<ChannelTabKind, ChannelTabState>> = _states.asStateFlow()
@@ -203,7 +205,14 @@ internal class ChannelTabController(
         lastBuilds[kind] = LastBuild(params, continuation, selected)
         val pager =
             Pager(
-                config = PagingConfig(pageSize = PAGE_SIZE, enablePlaceholders = false),
+                config =
+                    PagingConfig(
+                        pageSize = PAGE_SIZE,
+                        enablePlaceholders = false,
+                        // TV drops pages far from the viewport; a channel tab left
+                        // open all evening must not retain every page it paged.
+                        maxSize = TvMemoryPolicy.pagingMaxSize(isTv),
+                    ),
                 pagingSourceFactory = {
                     FeedTabPagingSource(
                         browseId = browseId,

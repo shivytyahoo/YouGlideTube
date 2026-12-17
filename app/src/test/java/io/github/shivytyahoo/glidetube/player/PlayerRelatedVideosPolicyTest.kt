@@ -105,4 +105,30 @@ class PlayerRelatedVideosPolicyTest {
                 .map { it.id },
         ).containsExactly("plain")
     }
+
+    @Test
+    fun `appendMore slides inside its retained window and keeps the fresh tail`() {
+        val current = (0 until 100).map { video("v$it") }
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = current,
+                fresh = (100 until 120).map { video("v$it") },
+                maxRetained = 100,
+            )
+        assertThat(combined.map { it.id }).containsExactlyElementsIn((20 until 120).map { "v$it" }).inOrder()
+    }
+
+    @Test
+    fun `appendMore never re-adds an id the window already dropped`() {
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = listOf(video("b"), video("c")),
+                fresh = listOf(video("a"), video("d")),
+                maxRetained = 3,
+                alreadySeen = setOf("a", "b", "c"),
+            )
+        assertThat(combined.map { it.id }).containsExactly("b", "c", "d").inOrder()
+    }
 }

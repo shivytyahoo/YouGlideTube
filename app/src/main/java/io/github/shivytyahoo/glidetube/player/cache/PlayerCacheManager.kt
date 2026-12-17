@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.player.cache
 
 import android.content.Context
+import android.os.Looper
 import android.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -15,10 +16,14 @@ import io.github.shivytyahoo.glidetube.player.datasource.FakeStreamWall
 import io.github.shivytyahoo.glidetube.player.datasource.FakeStreamWallDataSource
 import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamRecovery
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
 class PlayerCacheManager(
@@ -55,11 +60,36 @@ class PlayerCacheManager(
             }
 
         /**
-         * The configured cache sizes, from [preload] when it has run. Otherwise a blocking read: the
-         * media service, Hilt and Coil can build a cache without going through the cold-start path.
+         * The configured cache sizes, from [preload] when it has run. Off the main thread a
+         * blocking read is still exact; on the main thread the defaults answer instead and
+         * preload is kicked off, because the media service, Hilt and Coil can all build a
+         * cache without going through the cold-start path.
          */
-        fun configuredLimits(context: Context): MediaCacheLimits =
-            preloadedLimits ?: runBlocking { readLimits(context.applicationContext) }.also { preloadedLimits = it }
+        fun configuredLimits(context: Context): MediaCacheLimits {
+            preloadedLimits?.let { return it }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                // Never block the main thread on DataStore: answer with the defaults
+                // and let the async preload publish the configured sizes for the next
+                // caller. Blocking here froze the UI whenever a cache was built before
+                // preload ran (Hilt, Coil and the media service all can).
+                Log.w(TAG, "Cache limits not preloaded; using defaults for this caller")
+                if (preloadStarted.compareAndSet(false, true)) {
+                    val appContext = context.applicationContext
+                    preloadScope.launch {
+                        runCatching { preload(appContext) }
+                            .onFailure {
+                                preloadStarted.set(false)
+                                Log.w(TAG, "Cache limit preload failed", it)
+                            }
+                    }
+                }
+                return MediaCacheLimits.DEFAULT
+            }
+            return runBlocking { readLimits(context.applicationContext) }.also { preloadedLimits = it }
+        }
+
+        private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val preloadStarted = AtomicBoolean(false)
 
         private suspend fun readLimits(context: Context): MediaCacheLimits {
             val preferences = PlayerPreferences(context)

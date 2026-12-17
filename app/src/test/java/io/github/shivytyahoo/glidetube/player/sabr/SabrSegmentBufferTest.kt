@@ -4,6 +4,7 @@ import io.github.shivytyahoo.glidetube.player.sabr.integration.SabrSegmentBuffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -53,6 +54,44 @@ class SabrSegmentBufferTest {
         assertEquals(2, buffer.bytesBuffered())
         assertEquals(2, buffer.read(ByteArray(2), 0, 2))
         assertEquals(0, buffer.bytesBuffered())
+    }
+
+    @Test
+    fun partialReadReturnsShortInsteadOfSpinningForTheRest() {
+        val buffer = SabrSegmentBuffer()
+        buffer.appendSegment(byteArrayOf(1, 2, 3))
+        val target = ByteArray(16)
+
+        // The queue is empty after the first chunk: the read must hand over the bytes
+        // it has, not busy-spin waiting for the remaining thirteen.
+        val startedMs = System.currentTimeMillis()
+        assertEquals(3, buffer.read(target, 0, target.size))
+        assertArrayEquals(byteArrayOf(1, 2, 3), target.copyOf(3))
+        assertEquals(true, System.currentTimeMillis() - startedMs < 1_000)
+    }
+
+    @Test
+    fun zeroByteReadFailsAtItsDeadlineInsteadOfWaitingForever() {
+        val buffer = SabrSegmentBuffer(zeroByteTimeoutMs = 200)
+        val startedMs = System.currentTimeMillis()
+        try {
+            buffer.read(ByteArray(8), 0, 8)
+            throw AssertionError("expected the stalled read to fail")
+        } catch (expected: IOException) {
+            assertEquals(true, System.currentTimeMillis() - startedMs < 2_000)
+        }
+    }
+
+    @Test
+    fun repeatedEndOfStreamSignalsReadAsOne() {
+        val buffer = SabrSegmentBuffer()
+        buffer.signalEndOfStream()
+        buffer.signalEndOfStream()
+
+        assertEquals(-1, buffer.read(ByteArray(1), 0, 1))
+        buffer.reset()
+        buffer.appendSegment(byteArrayOf(9))
+        assertEquals(1, buffer.read(ByteArray(1), 0, 1))
     }
 
     @Test

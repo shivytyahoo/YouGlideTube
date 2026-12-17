@@ -165,6 +165,9 @@ private fun TvUpNextRelatedSection(
         title = stringResource(R.string.up_next),
         videos = relatedVideos,
         keyPrefix = "related",
+        // Related ids are distinct and the window slides: a stable key keeps focus and
+        // scroll anchored on the same card when rows leave the head.
+        stableKeys = true,
         onVideoClick = onVideoClick,
         firstItemFocusRequester = firstItemFocusRequester,
         onNearEnd = onLoadMoreRelated,
@@ -177,6 +180,7 @@ private fun TvUpNextSection(
     title: String,
     videos: List<Video>,
     keyPrefix: String,
+    stableKeys: Boolean = false,
     onVideoClick: (Video) -> Unit,
     firstItemFocusRequester: FocusRequester?,
     onNearEnd: (() -> Unit)?,
@@ -209,7 +213,12 @@ private fun TvUpNextSection(
             contentPadding = focusPadding,
             horizontalArrangement = Arrangement.spacedBy(UpNextCardSpacing),
         ) {
-            itemsIndexed(videos, key = { index, video -> "${keyPrefix}_${video.id}_$index" }) { index, video ->
+            itemsIndexed(videos, key = {
+                index,
+                video,
+                ->
+                if (stableKeys) "${keyPrefix}_${video.id}" else "${keyPrefix}_${video.id}_$index"
+            }) { index, video ->
                 MediaVideoCard(
                     video = video,
                     onClick = { onVideoClick(video) },

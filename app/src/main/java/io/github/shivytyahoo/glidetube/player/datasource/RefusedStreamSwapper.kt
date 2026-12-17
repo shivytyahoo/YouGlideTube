@@ -30,8 +30,32 @@ internal class RefusedStreamSwapper(
     private val reportDenied: (url: String) -> StreamDenialKind,
     private val resolve: suspend (videoId: String, kind: StreamDenialKind) -> List<PlayerResponse.StreamingData.Format>?,
     private val timeoutMs: Long = RESOLVE_TIMEOUT_MS,
+    private val negativeCacheMs: Long = NEGATIVE_CACHE_MS,
+    private val maxFailedResolves: Int = MAX_FAILED_RESOLVES,
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
     private val spentVideos: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // Failed resolves, remembered: every loader chunk retry used to re-run the full
+    // extraction ladder on its loader thread, so one unresolvable refusal blocked
+    // playback in 15 s slices until the recovery budgets ran out.
+    private val failedResolves = ConcurrentHashMap<String, FailedResolve>()
+
+    // Videos with a resolve running right now (counted: the audio and video loaders
+    // usually meet the wall together), so stall recovery can tell a swap in flight
+    // from a genuinely stalled player and not reload the refused URLs under it.
+    private val resolvingVideos = ConcurrentHashMap<String, Int>()
+
+    private class FailedResolve(
+        val count: Int,
+        val lastFailedAtMs: Long,
+    )
+
+    /** Whether a replacement resolve for [videoId] is running on a loader thread now. */
+    fun isSwapInFlight(videoId: String): Boolean = (resolvingVideos[videoId] ?: 0) > 0
+
+    /** Whether any replacement resolve is running now, for callers without a video id. */
+    fun isAnySwapInFlight(): Boolean = resolvingVideos.isNotEmpty()
 
     private val inFlight =
         InFlightRequestCoalescer<String, List<PlayerResponse.StreamingData.Format>?>(
@@ -60,11 +84,27 @@ internal class RefusedStreamSwapper(
             if (spentVideos.add(videoId)) log("$kind: $videoId has used its swaps, leaving it to the player")
             return false
         }
+        if (resolveSuppressed(videoId)) {
+            // A recent resolve already failed for this video: fail fast and let the
+            // player's recovery reload, instead of blocking this loader thread on
+            // another full ladder walk that the last one says will not help.
+            return false
+        }
+        resolvingVideos.merge(videoId, 1, Int::plus)
         val replacements =
-            runBlocking {
-                withTimeoutOrNull(timeoutMs) { inFlight.run(videoId) { resolve(videoId, kind) } }
+            try {
+                runBlocking {
+                    withTimeoutOrNull(timeoutMs) { inFlight.run(videoId) { resolve(videoId, kind) } }
+                }
+            } finally {
+                resolvingVideos.computeIfPresent(videoId) { _, count -> if (count <= 1) null else count - 1 }
             }
         val swapped = replacements != null && table.record(url, replacements)
+        if (swapped) {
+            failedResolves.remove(videoId)
+        } else {
+            noteFailedResolve(videoId)
+        }
         val from = StreamDenialClassifier.clientOf(url)
         val message =
             if (swapped) {
@@ -76,14 +116,55 @@ internal class RefusedStreamSwapper(
         return swapped
     }
 
+    /**
+     * Whether a fresh resolve for [videoId] is suppressed: inside the negative-cache
+     * window after a failure, or past the failed-resolve budget for this video.
+     */
+    private fun resolveSuppressed(videoId: String): Boolean {
+        val failed = failedResolves[videoId] ?: return false
+        val sinceFailureMs = nowMs() - failed.lastFailedAtMs
+        if (sinceFailureMs >= FAILED_BUDGET_WINDOW_MS) {
+            // The budget is per incident, not per process: a replay much later gets
+            // a fresh chance instead of inheriting this session's refusal.
+            failedResolves.remove(videoId, failed)
+            return false
+        }
+        if (failed.count >= maxFailedResolves) return true
+        return sinceFailureMs < negativeCacheMs
+    }
+
+    private fun noteFailedResolve(videoId: String) {
+        failedResolves.compute(videoId) { _, previous ->
+            FailedResolve(count = (previous?.count ?: 0) + 1, lastFailedAtMs = nowMs())
+        }
+        // Bounded like the swap table: a long session must not accumulate one entry
+        // per refused video forever. Eldest failures are the least useful to keep.
+        if (failedResolves.size > MAX_TRACKED_FAILURES) {
+            failedResolves.entries.minByOrNull { it.value.lastFailedAtMs }?.let { failedResolves.remove(it.key) }
+        }
+    }
+
     private fun log(message: String) {
         Log.w(TAG, message)
         PlayerDiagnostics.logWarning(TAG, message)
     }
 
     private companion object {
-        // Ends well inside the 10-25 s a wall usually leaves buffered.
-        const val RESOLVE_TIMEOUT_MS = 15_000L
+        // Inside both the 10-25 s a wall usually leaves buffered and the TV stall
+        // self-heal's 12 s threshold, so the swap finishes (or fails) before stall
+        // recovery reloads the same refused URLs underneath it.
+        const val RESOLVE_TIMEOUT_MS = 10_000L
+
+        // How long a failed resolve suppresses the next one for the same video.
+        const val NEGATIVE_CACHE_MS = 45_000L
+
+        // Failed resolves tolerated per video before the swapper stops trying and
+        // leaves every later refusal to the player's recovery.
+        const val MAX_FAILED_RESOLVES = 2
+        const val MAX_TRACKED_FAILURES = 64
+
+        // After this long a video's failed-resolve budget resets.
+        const val FAILED_BUDGET_WINDOW_MS = 10 * 60_000L
 
         // Deliberately the old tag: these lines are what a user's diagnostics dump is read for.
         const val TAG = "PlayerErrorHandler"

@@ -53,6 +53,7 @@ class CommentsPagerTest {
         isCurrentVideo: (String) -> Boolean = { true },
         fetchTimeoutMs: Long? = null,
         prefetchPages: Int = 0,
+        maxRetainedComments: Int = 400,
     ) = CommentsPager(
         repository = repository,
         scope = scope,
@@ -60,6 +61,7 @@ class CommentsPagerTest {
         isCurrentVideo = isCurrentVideo,
         fetchTimeoutMs = fetchTimeoutMs,
         prefetchPages = prefetchPages,
+        maxRetainedComments = maxRetainedComments,
     )
 
     @Test
@@ -523,6 +525,32 @@ class CommentsPagerTest {
 
             coVerify(exactly = 1) { repository.performCommentAction("like_endpoint") }
             assertThat(pager.voteUnavailable.value).isNull()
+            scope.cancel()
+        }
+
+    @Test
+    fun `loadMore slides the retained window instead of growing without bound`() =
+        runTest(testDispatcher) {
+            val scope = CoroutineScope(testDispatcher)
+            coEvery { repository.getVideoComments("vid_a", null) } returns
+                CommentsPageResult(
+                    comments = listOf(comment("c1"), comment("c2"), comment("c3")),
+                    continuation = "page_2",
+                )
+            coEvery { repository.getMoreVideoComments("vid_a", "page_2") } returns
+                CommentsPageResult(
+                    comments = listOf(comment("c4"), comment("c5")),
+                    continuation = "page_3",
+                )
+            val pager = pager(scope, maxRetainedComments = 3)
+
+            pager.load("vid_a")
+            advanceUntilIdle()
+            pager.loadMore("vid_a")
+            advanceUntilIdle()
+
+            assertThat(pager.comments.value.map { it.id }).containsExactly("c3", "c4", "c5").inOrder()
+            assertThat(pager.hasMore.value).isTrue()
             scope.cancel()
         }
 }

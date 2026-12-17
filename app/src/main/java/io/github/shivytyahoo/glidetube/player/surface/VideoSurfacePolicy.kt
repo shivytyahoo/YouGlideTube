@@ -10,7 +10,10 @@ object VideoSurfacePolicy {
      * skips the per-frame GPU copy TextureView pays — the cost that shows up as 4K lag on a
      * TV SoC. The phone gate stays at Android 14.
      */
-    fun usesSurfaceView(sdkInt: Int, isTelevision: Boolean = false): Boolean =
+    fun usesSurfaceView(
+        sdkInt: Int,
+        isTelevision: Boolean = false,
+    ): Boolean =
         sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
             (isTelevision && sdkInt >= Build.VERSION_CODES.S)
 
@@ -64,5 +67,34 @@ object VideoSurfacePolicy {
         reenabledVideo: Boolean,
         isAudioOnly: Boolean,
         isLive: Boolean,
-    ): Boolean = !wasSurfaceValid && !reenabledVideo && !isAudioOnly && !isLive
+        surfaceChanged: Boolean = false,
+    ): Boolean = (!wasSurfaceValid || surfaceChanged) && !reenabledVideo && !isAudioOnly && !isLive
+
+    /** What a watched surface that still has not drawn gets next, by attempts already spent. */
+    enum class FirstFrameEscalation {
+        /** Flush the codec with the resync seek. */
+        FLUSH,
+
+        /** Bind the surface to the player again, then flush. */
+        FORCE_REATTACH,
+
+        /** Reload the media at the same position; the codec and its surface start over. */
+        RELOAD,
+
+        /** Every step was tried; the wedge watchdog owns whatever happens next. */
+        GIVE_UP,
+    }
+
+    /**
+     * One flush used to be the whole recovery: when it did not bring the picture back, the
+     * surface stayed black until the viewer changed something. Each silent timeout now
+     * climbs to a stronger step instead of repeating the one that already failed.
+     */
+    fun firstFrameEscalation(attemptsSpent: Int): FirstFrameEscalation =
+        when (attemptsSpent) {
+            0 -> FirstFrameEscalation.FLUSH
+            1 -> FirstFrameEscalation.FORCE_REATTACH
+            2 -> FirstFrameEscalation.RELOAD
+            else -> FirstFrameEscalation.GIVE_UP
+        }
 }

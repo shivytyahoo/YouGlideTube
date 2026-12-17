@@ -162,7 +162,14 @@ fun VideoPlayerSurface(
     DisposableEffect(playerView) {
         onDispose {
             playerView.player?.removeListener(videoSizeListener)
-            playerView.player = null
+            // Clearing the PlayerView's player clears the codec's video surface. Only do it
+            // while this view still owns that surface: a newer surface may already be bound,
+            // and disposing this stale view must not black out the picture that replaced it.
+            val manager = EnhancedPlayerManager.getInstance()
+            val holder = (playerView.videoSurfaceView as? SurfaceView)?.holder
+            if (manager.ownsSurfaceHolder(holder) || holder == null) {
+                playerView.player = null
+            }
         }
     }
 

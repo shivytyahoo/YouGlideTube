@@ -85,9 +85,19 @@ class SettingsIndexTest {
             listOf(
                 HomeIndex.playbackMethod,
                 DestinationIndex.entry(SettingsDestination.REMOTE_GUIDE),
+                DiagnosticsIndex.save,
             ),
             unreachable,
         )
+    }
+
+    @Test
+    fun `saving the diagnostics report is a tv-only option after copy`() {
+        assertEquals(SettingAvailability.TvOnly, DiagnosticsIndex.save.availability)
+        assertTrue(DestinationIndex.isReachable(DiagnosticsIndex.save, tv = true))
+        assertFalse(DestinationIndex.isReachable(DiagnosticsIndex.save, tv = false))
+        val keys = DiagnosticsIndex.all.map { it.key }
+        assertEquals(listOf("diagnostics.copy", "diagnostics.save", "diagnostics.share"), keys.subList(3, 6))
     }
 
     @Test

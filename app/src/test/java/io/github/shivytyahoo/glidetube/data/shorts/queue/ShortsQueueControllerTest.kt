@@ -533,4 +533,56 @@ class ShortsQueueControllerTest {
             assertEquals(0, controller.currentIndex.value)
             assertEquals(listOf("zzz", "a", "b", "c", "d"), ids(controller))
         }
+
+    // ── Retained window ──
+
+    @Test
+    fun `the queue window slides on append, keeping the current reel and its look-back`() =
+        runTest {
+            val pages = (0 until 6).map { page -> (0 until 20).map { short("s${page * 20 + it}") } }
+            val controller =
+                ShortsQueueController(FakeLoader(pages), maxRetainedItems = 60, maxSeenIds = 600)
+            controller.loadInitial(startVideoId = null)
+            controller.setCurrentIndex(19)
+            controller.loadMore()
+            controller.setCurrentIndex(39)
+            controller.loadMore()
+            controller.setCurrentIndex(59)
+            controller.loadMore()
+            controller.setCurrentIndex(79)
+            controller.loadMore()
+
+            // 100 loaded past a 60 window: the head slid in one batch, the current
+            // reel kept its place relative to the look-back, and paging can continue.
+            assertEquals(60, controller.items.value.size)
+            assertEquals(
+                "s40",
+                controller.items.value
+                    .first()
+                    .id,
+            )
+            assertEquals("s79", controller.currentItem?.id)
+            assertEquals(40, controller.headDroppedTotal)
+            controller.loadMore()
+            assertEquals(
+                "s119",
+                controller.items.value
+                    .last()
+                    .id,
+            )
+        }
+
+    @Test
+    fun `seen ids are bounded so a marathon queue forgets its earliest reels`() =
+        runTest {
+            val pages = listOf(shorts("a", "b", "c"), shorts("d", "e"), shorts("a"))
+            val controller =
+                ShortsQueueController(FakeLoader(pages), maxRetainedItems = 60, maxSeenIds = 3)
+            controller.loadInitial(startVideoId = null)
+            controller.loadMore()
+            // "a" fell out of the 3-id seen window, so a later page may admit it again
+            // instead of the set growing for the whole session.
+            controller.loadMore()
+            assertEquals(listOf("a", "b", "c", "d", "e", "a"), ids(controller))
+        }
 }

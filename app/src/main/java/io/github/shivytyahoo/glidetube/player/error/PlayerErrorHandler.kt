@@ -60,6 +60,9 @@ class PlayerErrorHandler(
     private val setRecoveryState: () -> Unit,
     private val reloadPlaybackManager: () -> Unit,
     private val isPlayingDeviceFile: () -> Boolean = { false },
+    // Sheds non-visible state and rebuilds the player once after the decoder re-prepares are
+    // spent. True when the rebuild was accepted and this error needs no notification.
+    private val onDecoderRebuild: () -> Boolean = { false },
 ) {
     companion object {
         private const val TAG = "PlayerErrorHandler"
@@ -417,6 +420,13 @@ class PlayerErrorHandler(
             PlayerDiagnostics.logWarning(TAG, "Decoder failed (${error.errorCode}); re-preparing in place")
             setRecoveryState()
             player.prepare()
+            return true
+        }
+
+        if (onDecoderRebuild()) {
+            Log.w(TAG, "Decoder error — shedding state and rebuilding the player once")
+            PlayerDiagnostics.logWarning(TAG, "Decoder failed (${error.errorCode}); rebuilding player once")
+            setRecoveryState()
             return true
         }
 

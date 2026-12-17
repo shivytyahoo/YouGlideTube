@@ -51,6 +51,11 @@ object PlayerRelatedVideosPolicy {
      * exactly like the first page, then anything already showing (or the video itself) is dropped,
      * so a page that repeats the first page's tail never doubles a card. The current list keeps
      * its order; fresh videos append after it.
+     *
+     * With a finite [maxRetained] the window slides: the fresh tail stays whole and the
+     * same count leaves the head, so the rail keeps paging without retaining every page
+     * of a long session. [alreadySeen] carries ids the window has dropped, so a later
+     * page cannot re-add a card the viewer already scrolled past.
      */
     fun appendMore(
         videoId: String,
@@ -59,11 +64,15 @@ object PlayerRelatedVideosPolicy {
         shortsEnabled: Boolean = true,
         exclusions: FeedExclusions = FeedExclusions.NONE,
         aiFilterEnabled: Boolean = false,
+        maxRetained: Int = Int.MAX_VALUE,
+        alreadySeen: Set<String> = emptySet(),
     ): List<Video> {
-        val seen = current.map { it.id }.toSet()
+        val seen = current.mapTo(HashSet()) { it.id } + alreadySeen
         val appended =
             sanitize(videoId, fresh, shortsEnabled, exclusions, aiFilterEnabled)
                 .filterNot { it.id in seen }
-        return current + appended
+        val combined = current + appended
+        if (combined.size <= maxRetained) return combined
+        return ArrayList(combined.subList(combined.size - maxRetained, combined.size))
     }
 }

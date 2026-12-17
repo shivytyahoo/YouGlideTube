@@ -46,4 +46,22 @@ class HomeFeedCacheTest {
         HomeFeedCache.trimForTv()
         assertThat(HomeFeedCache.videos).hasSize(40)
     }
+
+    @Test
+    fun `the cached Shorts shelf keeps only the freshest window`() {
+        val shorts = (0 until 200).map { video("s$it") }
+        HomeFeedCache.update(emptyList(), shorts)
+        assertThat(HomeFeedCache.shorts).hasSize(120)
+        assertThat(HomeFeedCache.shorts.first().id).isEqualTo("s80")
+        assertThat(HomeFeedCache.shorts.last().id).isEqualTo("s199")
+    }
+
+    @Test
+    fun `trimForTv caps the cached Shorts shelf as well as the videos`() {
+        val shorts = (0 until 100).map { video("s$it") }
+        HomeFeedCache.update(emptyList(), shorts)
+        HomeFeedCache.trimForTv()
+        assertThat(HomeFeedCache.shorts).hasSize(60)
+        assertThat(HomeFeedCache.shorts.first().id).isEqualTo("s40")
+    }
 }

@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.player.surface
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import android.view.Surface
 import android.view.SurfaceHolder
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -11,6 +12,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
+/**
+ * Owns the one video surface bound to the player. Ownership is by identity: the holder and
+ * surface currently bound are remembered, an attach only skips setVideoSurface when that exact
+ * surface is already bound to that exact player, and only the owning holder may detach. A
+ * stale surface disposing after a newer one attached therefore cannot clear the codec's
+ * surface from under the picture that replaced it.
+ */
 @UnstableApi
 class SurfaceManager {
     companion object {
@@ -18,6 +26,8 @@ class SurfaceManager {
     }
 
     private var surfaceHolder: SurfaceHolder? = null
+    private var attachedSurface: Surface? = null
+    private var attachedPlayer: ExoPlayer? = null
     private var placeholderSurface: PlaceholderSurface? = null
 
     var isSurfaceReady: Boolean = false
@@ -25,14 +35,14 @@ class SurfaceManager {
 
     private val surfaceReadyFlow = MutableStateFlow(false)
 
-    /**
-     * Get the current surface holder.
-     */
+    /** The holder that currently owns the player's surface, if any. */
     fun getSurfaceHolder(): SurfaceHolder? = surfaceHolder
+
+    /** True when [holder] is the holder that currently owns the player's surface. */
+    fun ownsHolder(holder: SurfaceHolder?): Boolean = holder != null && holder === surfaceHolder
 
     /**
      * Attach a video surface to the player.
-     * Uses getSurface() approach like NewPipe for better compatibility.
      *
      * @param forceAttach When true, always calls setVideoSurface even if the surface appears
      *   unchanged. Must be true for [SurfaceHolder.Callback.surfaceCreated] calls, because
@@ -47,66 +57,86 @@ class SurfaceManager {
         player: ExoPlayer?,
         forceAttach: Boolean = false,
     ): Boolean {
-        if (holder == null) {
-            Log.w(TAG, "attachVideoSurface called with null holder")
-            surfaceHolder = null
-            return false
-        }
+        val surface = holder?.let { runCatching { it.surface }.getOrNull() }
+        val decision =
+            SurfaceAttachPolicy.decide(
+                hasNewHolder = holder != null,
+                newSurfaceValid = surface?.isValid == true,
+                sameHolder = holder != null && holder === surfaceHolder,
+                sameSurface = surface != null && surface === attachedSurface,
+                samePlayer = player != null && player === attachedPlayer,
+                wasSurfaceReady = isSurfaceReady,
+                forceAttach = forceAttach,
+            )
+        return when (decision) {
+            SurfaceAttachPolicy.Decision.IGNORE_NULL_HOLDER -> {
+                Log.w(TAG, "attachVideoSurface called with null holder; keeping the current holder")
+                false
+            }
 
-        surfaceHolder = holder
-        Log.d(TAG, "attachVideoSurface: stored holder. Player instance is ${if (player == null) "null" else "not null"}")
-
-        if (player == null) {
-            Log.d(TAG, "Player not initialized yet; surface will be attached later")
-            return false
-        }
-
-        return runCatching {
-            val surface = holder.surface
-            if (surface != null && surface.isValid) {
-                if (!forceAttach && isSurfaceReady && holder == surfaceHolder) {
-                    val existingSurface = runCatching { surfaceHolder?.surface }.getOrNull()
-                    if (existingSurface != null && existingSurface.isValid && existingSurface == surface) {
-                        Log.d(TAG, "Surface already attached and ready — skipping redundant setVideoSurface (update fallback)")
-                        releasePlaceholder()
-                        return@runCatching true
-                    }
-                }
-                Log.d(TAG, "Attempting to attach surface ${surface.hashCode()} to player (forceAttach=$forceAttach)")
-                player.setVideoSurface(surface)
-                // The codec may still be drawing into the placeholder until setVideoSurface
-                // returns; releasing it earlier abandons its buffer queue and kills the codec.
-                releasePlaceholder()
-                Log.d(TAG, "Surface attached to player via getSurface() (NewPipe approach)")
-                surfaceReadyFlow.value = true
-                setSurfaceReady(true)
-                true
-            } else {
+            SurfaceAttachPolicy.Decision.WAIT_FOR_VALID_SURFACE -> {
+                // Remember the holder so its callback and a later reattach can find it, but
+                // only when nothing valid is bound: an invalid newcomer must not take
+                // ownership away from the surface still showing the picture.
+                if (attachedSurface?.isValid != true) surfaceHolder = holder
                 Log.w(TAG, "Surface holder not yet valid; awaiting callback")
                 false
             }
-        }.getOrElse { error ->
-            Log.e(TAG, "Failed to bind surface to player", error)
-            false
+
+            SurfaceAttachPolicy.Decision.SKIP_ALREADY_ATTACHED -> {
+                Log.d(TAG, "Surface already attached and ready — skipping redundant setVideoSurface (update fallback)")
+                releasePlaceholder()
+                true
+            }
+
+            SurfaceAttachPolicy.Decision.ATTACH -> {
+                if (player == null || surface == null) {
+                    // Stored so the surface binds as soon as a player exists; nothing is
+                    // marked attached until setVideoSurface has actually run.
+                    surfaceHolder = holder
+                    Log.d(TAG, "Player not initialized yet; surface will be attached later")
+                    return false
+                }
+                runCatching {
+                    Log.d(TAG, "Attempting to attach surface ${surface.hashCode()} to player (forceAttach=$forceAttach)")
+                    player.setVideoSurface(surface)
+                    surfaceHolder = holder
+                    attachedSurface = surface
+                    attachedPlayer = player
+                    // The codec may still be drawing into the placeholder until
+                    // setVideoSurface returns; releasing it earlier abandons its buffer
+                    // queue and kills the codec.
+                    releasePlaceholder()
+                    Log.d(TAG, "Surface attached to player")
+                    setSurfaceReady(true)
+                    true
+                }.getOrElse { error ->
+                    Log.e(TAG, "Failed to bind surface to player", error)
+                    false
+                }
+            }
         }
     }
 
     /**
-     * Detach the video surface from the player.
+     * Detach the video surface from the player. Returns true only when this call actually
+     * detached: a stale holder disposing after a newer surface attached is ignored, and the
+     * caller must not clear first-frame or watchdog state for a surface it no longer owns.
      */
     fun detachVideoSurface(
         holder: SurfaceHolder?,
         player: ExoPlayer?,
         context: Context?,
-    ) {
-        // If specific holder provided, check if it matches current
-        if (holder != null && holder != surfaceHolder) {
+    ): Boolean {
+        if (!SurfaceAttachPolicy.mayDetach(hasHolder = holder != null, isCurrentHolder = ownsHolder(holder))) {
             Log.d(TAG, "detachVideoSurface ignored: holder mismatch (stale surface)")
-            return
+            return false
         }
 
         Log.d(TAG, "detachVideoSurface called")
         surfaceHolder = null
+        attachedSurface = null
+        attachedPlayer = null
 
         try {
             if (player != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -140,32 +170,31 @@ class SurfaceManager {
         }
 
         setSurfaceReady(false)
+        return true
     }
 
     /**
      * Reattach surface to player if holder is still valid.
-     * Used after player initialization or recreation.
+     * Used after player initialization or recreation. Always binds, even when the same
+     * surface was bound to the previous player instance: a rebuilt player starts with no
+     * surface at all, and skipping the bind leaves it decoding into nothing.
      */
     fun reattachSurfaceIfValid(player: ExoPlayer?): Boolean {
-        surfaceHolder?.let { holder ->
-            return runCatching {
-                val surface = holder.surface
-                if (surface != null && surface.isValid) {
-                    player?.setVideoSurface(surface)
-                    if (player != null) releasePlaceholder()
-                    Log.d(TAG, "Reattached preserved surface ${surface.hashCode()}")
-                    setSurfaceReady(true)
-                    true
-                } else {
-                    Log.w(TAG, "Surface holder present but surface invalid or null")
-                    false
-                }
-            }.getOrElse { e ->
-                Log.e(TAG, "Failed to reattach surface: ${e.message}", e)
-                false
-            }
+        val holder = surfaceHolder ?: return false
+        return attachVideoSurface(holder, player, forceAttach = true)
+    }
+
+    /**
+     * The player instance is being replaced. The holder is kept so the same surface can bind
+     * to the new player, but nothing is attached until that bind runs.
+     */
+    fun onPlayerReplaced(oldPlayer: ExoPlayer?) {
+        if (attachedPlayer === oldPlayer) {
+            attachedSurface = null
+            attachedPlayer = null
         }
-        return false
+        releasePlaceholder()
+        setSurfaceReady(false)
     }
 
     private fun releasePlaceholder() {
@@ -251,5 +280,7 @@ class SurfaceManager {
         isSurfaceReady = false
         surfaceReadyFlow.value = false
         surfaceHolder = null
+        attachedSurface = null
+        attachedPlayer = null
     }
 }

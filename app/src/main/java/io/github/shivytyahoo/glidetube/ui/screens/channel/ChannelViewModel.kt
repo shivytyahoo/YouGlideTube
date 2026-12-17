@@ -16,6 +16,7 @@ import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelTabKind
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.youtubeChannelBrowseId
 import io.github.shivytyahoo.glidetube.ui.youtubeChannelUrl
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
@@ -84,7 +85,7 @@ class ChannelViewModel
         private var requestedChannelUrl: String? = null
         internal val communityUiState: StateFlow<ChannelCommunityUiState> = communityController.state
 
-        private val tabController = ChannelTabController(viewModelScope)
+        private val tabController = ChannelTabController(viewModelScope, isTv = TvMemoryPolicy.isTv(appContext))
         internal val tabStates: StateFlow<Map<ChannelTabKind, ChannelTabState>> = tabController.states
 
         init {

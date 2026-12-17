@@ -53,6 +53,18 @@ class FeedPrefetchQueue(
     @Synchronized
     fun currentRequest(currentItemCount: Int): FeedPrefetchRequest? = currentRequestLocked(currentItemCount)
 
+    /**
+     * The retained window slid: [droppedCount] rows left the head while the tail grew, so
+     * the absolute target moves down with them. Without this the count never reaches the
+     * target once the window is full and the queue re-arms for ever, fetching pages the
+     * user never scrolled toward.
+     */
+    @Synchronized
+    fun onHeadDropped(droppedCount: Int) {
+        if (droppedCount <= 0) return
+        targetItemCount = (targetItemCount - droppedCount).coerceAtLeast(0)
+    }
+
     @Synchronized
     fun reset() {
         generation++

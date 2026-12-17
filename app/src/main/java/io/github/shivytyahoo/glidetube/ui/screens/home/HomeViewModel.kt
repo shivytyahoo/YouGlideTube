@@ -31,6 +31,7 @@ import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.ChipFeedContext
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipFeeds
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipsState
+import io.github.shivytyahoo.glidetube.utils.MemoryPressureShed
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
@@ -150,6 +151,7 @@ class HomeViewModel
             private const val ENRICH_PARALLELISM = 4
             private const val TV_ENRICH_BATCH_LIMIT = 4
             private const val TV_ENRICH_PARALLELISM = 2
+            private const val HOME_SHED_ID = "home-chip-feeds"
         }
 
         private val channelMetadataEnrichmentInFlight =
@@ -277,7 +279,11 @@ class HomeViewModel
                 scope = viewModelScope,
                 savedState = savedStateHandle,
                 context = ChipFeedContext(::cacheFilters, ::feedExclusions) { watchedVideoIds.value },
+                isTv = isTvDevice,
             )
+            // Foreground memory pressure sheds the chip cache and its attempt ids; the
+            // visible feed and the selected chip's published list stay untouched.
+            MemoryPressureShed.register(HOME_SHED_ID) { critical -> chipFeeds.shedRetainedState(critical) }
             // A content country or language change must reload the feed: the new
             // locale applies to the next request, but the visible feed is the old
             // locale's until it is re-fetched. The first emission is the stored
@@ -441,6 +447,11 @@ class HomeViewModel
             }
         }
 
+        override fun onCleared() {
+            MemoryPressureShed.unregister(HOME_SHED_ID)
+            super.onCleared()
+        }
+
         fun onHomeVisible() {
             val state = _uiState.value
             startHomePrefetch(
@@ -487,17 +498,28 @@ class HomeViewModel
             val current = _uiState.value
             val trimmed = TvMemoryPolicy.trimFeedForTv(current.videos, lastVisibleVideoIndex)
             if (trimmed === current.videos) return
+            // Rows left the head: the viewport index and the prefetch target are absolute
+            // counts, so both move down or the next viewport report trims the wrong rows
+            // and the queue re-arms against a target the window can never reach.
+            val droppedFromHead = current.videos.indexOfFirst { it.id == trimmed.firstOrNull()?.id }.coerceAtLeast(0)
             val keptIds = trimmed.mapTo(HashSet()) { it.id }
+            var applied = false
             _uiState.update { state ->
                 if (state.videos === current.videos) {
+                    applied = true
                     HomeFeedCache.update(trimmed, state.shorts)
                     state.copy(
                         videos = trimmed,
                         origins = state.origins.filterKeys { it in keptIds },
                     )
                 } else {
+                    applied = false
                     state
                 }
+            }
+            if (applied && droppedFromHead > 0) {
+                this.lastVisibleVideoIndex = (lastVisibleVideoIndex - droppedFromHead).coerceAtLeast(0)
+                homePrefetchQueue.onHeadDropped(droppedFromHead)
             }
         }
 
@@ -897,7 +919,7 @@ class HomeViewModel
                     serverContinuation = feedPage.continuation
                     chipFeeds.onServerChips(feedPage.chips)
                     val videos = feedPage.videos.filterWatched(watchedVideoIds.value)
-                    val shorts = feedPage.shorts.filterWatched(watchedShortIds.value)
+                    val shorts = TvMemoryPolicy.capShorts(feedPage.shorts.filterWatched(watchedShortIds.value), isTvDevice)
                     _uiState.update { state ->
                         state.copy(
                             videos = videos,
@@ -1047,7 +1069,13 @@ class HomeViewModel
                         page.shorts
                             .filterWatched(watchedShortIds.value)
                             .filterNot { it.id in existing }
-                    if (fresh.isEmpty()) state else state.copy(shorts = state.shorts + fresh)
+                    if (fresh.isEmpty()) {
+                        state
+                    } else {
+                        // Every feed page brings more reels; the shelf slides inside its
+                        // cap instead of retaining the whole session's Shorts.
+                        state.copy(shorts = TvMemoryPolicy.capShorts(state.shorts + fresh, isTvDevice))
+                    }
                 }
             }
             // A held page and its successor can carry the same video; the grid keys by id.
@@ -1091,20 +1119,35 @@ class HomeViewModel
             if (page.isEmpty() || !homePrefetchQueue.isCurrent(generation)) return null
             val exclusions = feedExclusions()
             var updatedSnapshot: List<Video>? = null
-            var appendedPage = emptyList<Video>()
+            var retainedPage = emptyList<Video>()
+            var droppedFromHead = 0
             _uiState.update { state ->
+                retainedPage = emptyList()
+                droppedFromHead = 0
                 if (!homePrefetchQueue.isCurrent(generation)) return@update state
                 val existingVideoIds = state.videos.mapTo(HashSet()) { it.id }
-                appendedPage =
+                val appendedPage =
                     page
                         .filterWatched(watchedVideoIds.value)
                         .filterNot { it.id in existingVideoIds || exclusions.hidesFromRecommendations(it) }
                 if (appendedPage.isEmpty()) return@update state
                 // The page joins exactly as YouTube sent it: no local re-ordering of any kind.
-                // On TV the joined list is capped: the tail past the retained cap is
-                // below the viewport, and load-more refetches it.
-                val updated = TvMemoryPolicy.capFeedForTv(state.videos + appendedPage)
+                // On TV the retained window slides forward over it — the new tail stays and
+                // the same count leaves the head — so a full window still grows the feed the
+                // viewer is scrolling into. Mobile keeps the whole list, as before.
+                val updated =
+                    if (isTvDevice) {
+                        TvMemoryPolicy.appendFeedForTv(state.videos, appendedPage)
+                    } else {
+                        state.videos + appendedPage
+                    }
+                // Accounted after the update lands: the update lambda may run more
+                // than once under contention, and the target must move only once.
+                droppedFromHead = state.videos.size + appendedPage.size - updated.size
                 val keptIds = updated.mapTo(HashSet()) { it.id }
+                // Progress is what actually stayed in the window, not what the page carried:
+                // a page the window could not keep must read as exhausted, not appended.
+                retainedPage = appendedPage.filter { it.id in keptIds }
                 updatedSnapshot = updated
                 HomeFeedCache.update(updated, state.shorts)
                 val appendedIds = appendedPage.mapTo(HashSet()) { it.id }
@@ -1114,9 +1157,15 @@ class HomeViewModel
                     origins = (state.origins + origins.filterKeys { it in appendedIds }).filterKeys { it in keptIds },
                 )
             }
-            if (appendedPage.isEmpty()) return null
-            Log.d(TAG, "Load-more appended ${appendedPage.size} cards")
-            return enrichVisibleChannelMetadata(appendedPage) ?: updatedSnapshot
+            if (retainedPage.isEmpty()) return null
+            if (droppedFromHead > 0) {
+                homePrefetchQueue.onHeadDropped(droppedFromHead)
+                if (lastVisibleVideoIndex >= 0) {
+                    lastVisibleVideoIndex = (lastVisibleVideoIndex - droppedFromHead).coerceAtLeast(0)
+                }
+            }
+            Log.d(TAG, "Load-more appended ${retainedPage.size} cards")
+            return enrichVisibleChannelMetadata(retainedPage) ?: updatedSnapshot
         }
 
         private suspend fun enrichVisibleChannelMetadata(videos: List<Video>): List<Video>? {

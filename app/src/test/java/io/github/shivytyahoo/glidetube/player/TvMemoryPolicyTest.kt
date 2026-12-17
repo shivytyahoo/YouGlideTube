@@ -143,4 +143,55 @@ class TvMemoryPolicyTest {
         assertThat(TvMemoryPolicy.thumbnailCrossfadeEnabled(isTv = false, isWeakDevice = true)).isFalse()
         assertThat(TvMemoryPolicy.thumbnailCrossfadeEnabled(isTv = false, isWeakDevice = false)).isTrue()
     }
+
+    @Test
+    fun `appending to a full TV feed slides the window and keeps the new tail`() {
+        val current = (0 until 120).toList()
+        val appended = (120 until 140).toList()
+        val updated = TvMemoryPolicy.appendFeedForTv(current, appended)
+        assertThat(updated).containsExactlyElementsIn((20 until 140).toList()).inOrder()
+        // The next page lands too: the window never stops accepting load-more.
+        val again = TvMemoryPolicy.appendFeedForTv(updated, (140 until 160).toList())
+        assertThat(again).containsExactlyElementsIn((40 until 160).toList()).inOrder()
+    }
+
+    @Test
+    fun `appending below the TV cap keeps the whole feed`() {
+        assertThat(TvMemoryPolicy.appendFeedForTv(listOf(1, 2), listOf(3))).containsExactly(1, 2, 3).inOrder()
+        assertThat(TvMemoryPolicy.appendFeedForTv(listOf(1, 2), emptyList())).containsExactly(1, 2).inOrder()
+    }
+
+    @Test
+    fun `the Home Shorts shelf slides inside its cap, tighter on TV`() {
+        val shorts = (0 until 200).toList()
+        assertThat(TvMemoryPolicy.capShorts(shorts, isTv = true)).containsExactlyElementsIn((140 until 200).toList()).inOrder()
+        assertThat(TvMemoryPolicy.capShorts(shorts, isTv = false)).containsExactlyElementsIn((80 until 200).toList()).inOrder()
+        assertThat(TvMemoryPolicy.capShorts(listOf(1, 2), isTv = true)).containsExactly(1, 2).inOrder()
+    }
+
+    @Test
+    fun `paging retention is finite on TV and unbounded on mobile`() {
+        assertThat(TvMemoryPolicy.pagingMaxSize(isTv = true)).isEqualTo(120)
+        assertThat(TvMemoryPolicy.pagingMaxSize(isTv = false)).isEqualTo(Int.MAX_VALUE)
+    }
+
+    @Test
+    fun `comments prefetch and retention shrink on a low-RAM TV only`() {
+        assertThat(TvMemoryPolicy.commentsPrefetchPages(isTv = true, memoryClassMb = 256)).isEqualTo(1)
+        assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = true, memoryClassMb = 256)).isEqualTo(120)
+        assertThat(TvMemoryPolicy.commentsPrefetchPages(isTv = true, memoryClassMb = 1024)).isEqualTo(2)
+        assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = true, memoryClassMb = 1024)).isEqualTo(200)
+        assertThat(TvMemoryPolicy.commentsPrefetchPages(isTv = false, memoryClassMb = 256)).isEqualTo(3)
+        assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = false, memoryClassMb = 256)).isEqualTo(400)
+    }
+
+    @Test
+    fun `chip and shorts bounds are tighter on TV`() {
+        assertThat(TvMemoryPolicy.chipMaxVideosPerFeed(isTv = true)).isEqualTo(120)
+        assertThat(TvMemoryPolicy.chipCacheEntries(isTv = true)).isEqualTo(6)
+        assertThat(TvMemoryPolicy.chipCacheMaxVideos(isTv = true)).isEqualTo(360)
+        assertThat(TvMemoryPolicy.shortsQueueMax(isTv = true)).isEqualTo(60)
+        assertThat(TvMemoryPolicy.shortsSeenMax(isTv = true)).isEqualTo(600)
+        assertThat(TvMemoryPolicy.shortsQueueMax(isTv = false)).isEqualTo(300)
+    }
 }

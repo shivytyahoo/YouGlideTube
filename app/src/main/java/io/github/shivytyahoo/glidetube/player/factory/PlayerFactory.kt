@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.player.factory
 
 import android.content.Context
+import android.os.Looper
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -28,14 +29,29 @@ import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
 import io.github.shivytyahoo.glidetube.player.renderer.CustomRenderersFactory
 import io.github.shivytyahoo.glidetube.player.subtitle.SubtitleDelay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
 class PlayerFactory {
     companion object {
         private const val TAG = "PlayerFactory"
         private const val EVENT_LOG_TAG = "GlideVideoEvents"
+
+        // Mirrors PlayerPreferences' defaults (STABLE profile; TV window on TV), used
+        // only when a player is built before the async preload has read DataStore.
+        private const val DEFAULT_MIN_BUFFER_MS = 60_000
+        private const val DEFAULT_MAX_BUFFER_MS = 300_000
+        private const val DEFAULT_PLAYBACK_BUFFER_MS = 1_000
+        private const val DEFAULT_REBUFFER_MS = 2_000
+        private const val TV_DEFAULT_MIN_BUFFER_MS = 45_000
+        private const val TV_DEFAULT_MAX_BUFFER_MS = 90_000
+        private const val TV_DEFAULT_REBUFFER_MS = 5_000
     }
 
     private class CachedPrefs(
@@ -49,10 +65,32 @@ class PlayerFactory {
         val longBufferEnabled: Boolean,
     )
 
+    @Volatile
     private var cachedPrefs: CachedPrefs? = null
+
+    private val preloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val preloadStarted = AtomicBoolean(false)
 
     private fun ensurePrefs(context: Context): CachedPrefs {
         cachedPrefs?.let { return it }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            // Never block the main thread on DataStore: if preload has not landed yet,
+            // build this player from the preference defaults and let the async preload
+            // fill the cache for the next one. Blocking here froze the UI (and on a
+            // 2 GB TV, the whole app) whenever a player was built before preload ran.
+            Log.w(TAG, "Player preferences not preloaded; using defaults for this player")
+            if (preloadStarted.compareAndSet(false, true)) {
+                val appContext = context.applicationContext
+                preloadScope.launch {
+                    runCatching { preloadPreferences(appContext) }
+                        .onFailure {
+                            preloadStarted.set(false)
+                            Log.w(TAG, "Player preference preload failed", it)
+                        }
+                }
+            }
+            return defaultPrefs(context)
+        }
         val prefs = PlayerPreferences(context)
         val result =
             runBlocking {
@@ -70,6 +108,21 @@ class PlayerFactory {
             }
         cachedPrefs = result
         return result
+    }
+
+    /** The DataStore defaults, for a player built on the main thread before preload. */
+    private fun defaultPrefs(context: Context): CachedPrefs {
+        val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
+        return CachedPrefs(
+            audioLanguage = "original",
+            minBufferMs = if (isTv) TV_DEFAULT_MIN_BUFFER_MS else DEFAULT_MIN_BUFFER_MS,
+            maxBufferMs = if (isTv) TV_DEFAULT_MAX_BUFFER_MS else DEFAULT_MAX_BUFFER_MS,
+            bufferForPlaybackMs = DEFAULT_PLAYBACK_BUFFER_MS,
+            bufferRebufferMs = if (isTv) TV_DEFAULT_REBUFFER_MS else DEFAULT_REBUFFER_MS,
+            playDuringCalls = false,
+            bandwidthEstimateBps = null,
+            longBufferEnabled = false,
+        )
     }
 
     suspend fun preloadPreferences(context: Context) {

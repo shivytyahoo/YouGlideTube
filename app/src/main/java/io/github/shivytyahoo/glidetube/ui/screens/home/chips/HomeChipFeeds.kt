@@ -11,6 +11,7 @@ import io.github.shivytyahoo.glidetube.data.repository.needsChannelMetadata
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.ServerChip
 import io.github.shivytyahoo.glidetube.innertube.pages.ServerFeedPage
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.screens.home.GuestHomeFeed
 import io.github.shivytyahoo.glidetube.ui.screens.home.HOME_PREFETCH_TRIGGER_REMAINING_VIDEOS
 import io.github.shivytyahoo.glidetube.ui.screens.home.filterValid
@@ -62,9 +63,21 @@ class HomeChipFeeds
         private var loadMoreJob: Job? = null
 
         /** The next server page per chip, by chip key. Absent while a chip never loaded. */
-        private val continuations = HashMap<String, String?>()
+        private val continuations = LinkedHashMap<String, String?>()
         private val enrichInFlight = ConcurrentHashMap.newKeySet<String>()
-        private val enrichAttempts = ConcurrentHashMap<String, Int>()
+
+        /**
+         * Enrichment attempts per video id, oldest out first. Unbounded, this map kept an
+         * entry for every card ever shown missing an avatar, for the whole session.
+         */
+        private val enrichAttempts = LinkedHashMap<String, Int>()
+
+        /** One chip feed's retained window; TV numbers arrive with [attach]. */
+        @Volatile
+        private var maxVideosPerFeed = TvMemoryPolicy.MOBILE_CHIP_MAX_VIDEOS_PER_FEED
+
+        @Volatile
+        private var maxEnrichAttempts = MOBILE_MAX_ENRICH_ATTEMPTS
 
         /** Discover/Live/More show: guests always, signed-in users only with the opt-in on. */
         @Volatile
@@ -115,11 +128,19 @@ class HomeChipFeeds
             context: ChipFeedContext,
             io: CoroutineDispatcher = PerformanceDispatcher.diskIO,
             network: CoroutineDispatcher = PerformanceDispatcher.networkIO,
+            isTv: Boolean = false,
         ) {
             this.scope = scope
             this.savedState = savedState
             this.context = context
             this.network = network
+            maxVideosPerFeed = TvMemoryPolicy.chipMaxVideosPerFeed(isTv)
+            maxEnrichAttempts = if (isTv) TV_MAX_ENRICH_ATTEMPTS else MOBILE_MAX_ENRICH_ATTEMPTS
+            cache.configure(
+                maxEntries = TvMemoryPolicy.chipCacheEntries(isTv),
+                maxTotalVideos = TvMemoryPolicy.chipCacheMaxVideos(isTv),
+                maxVideosPerFeed = maxVideosPerFeed,
+            )
             localFeaturesEnabled = !YouTube.isSignedIn()
             chipsState.update { it.copy(selected = savedState[SELECTED_KEY] ?: HomeChip.All.key) }
             publishChips()
@@ -261,7 +282,7 @@ class HomeChipFeeds
                                         ChipFeed.Failed
                                     } else {
                                         val (videos, continuation) = page
-                                        synchronized(continuations) { continuations[chip.key] = continuation }
+                                        putContinuation(chip.key, continuation)
                                         if (videos.isEmpty()) {
                                             ChipFeed.Empty
                                         } else {
@@ -280,7 +301,7 @@ class HomeChipFeeds
                                         ChipFeed.Failed
                                     } else {
                                         val (videos, continuation) = page
-                                        synchronized(continuations) { continuations[chip.key] = continuation }
+                                        putContinuation(chip.key, continuation)
                                         if (videos.isEmpty()) {
                                             ChipFeed.Empty
                                         } else {
@@ -425,7 +446,9 @@ class HomeChipFeeds
                                 val fresh = result.videos.filterNot { it.id in shown }
                                 val updated =
                                     feed.copy(
-                                        videos = rawBase + fresh,
+                                        // Sliding window: endless load-more keeps landing
+                                        // its tail; rows far above the viewport leave.
+                                        videos = boundedWindow(rawBase + fresh),
                                         hasMorePages = result.hasMore,
                                         isLoadingMore = false,
                                         loadMoreFailed = false,
@@ -499,15 +522,67 @@ class HomeChipFeeds
                     .filterValid()
                     .filterWatched(watched)
                     .filterNot(exclusions::hidesFromRecommendations)
-            synchronized(continuations) { continuations[chipKey] = page.continuation }
+            putContinuation(chipKey, page.continuation)
             return ChipPageResult.Done(videos, page.continuation != null)
+        }
+
+        /** Stores a chip's next-page token, oldest chip out past the cap: topics churn per refresh. */
+        private fun putContinuation(
+            chipKey: String,
+            continuation: String?,
+        ) {
+            synchronized(continuations) {
+                continuations.remove(chipKey)
+                continuations[chipKey] = continuation
+                while (continuations.size > MAX_CONTINUATIONS) {
+                    continuations.remove(continuations.keys.first())
+                }
+            }
+        }
+
+        /** One chip feed inside its retained window: the tail lands, the head slides off. */
+        private fun boundedWindow(videos: List<Video>): List<Video> =
+            if (videos.size > maxVideosPerFeed) {
+                ArrayList(videos.subList(videos.size - maxVideosPerFeed, videos.size))
+            } else {
+                videos
+            }
+
+        /**
+         * Foreground memory-pressure shed: cached chips other than the selected one, the
+         * enrichment attempt ids and stale continuations go. The published feed — what is
+         * on screen — is never touched; a critical shed also drops the selected chip's
+         * cache copy, which a re-open simply refetches.
+         */
+        fun shedRetainedState(critical: Boolean) {
+            cache.shed(keepKey = chipsState.value.selected, critical = critical)
+            synchronized(enrichAttempts) { enrichAttempts.clear() }
+            synchronized(continuations) {
+                val selected = chipsState.value.selected
+                continuations.keys.retainAll(setOf(selected))
+            }
         }
 
         /** Fills a card the grid has just shown with its channel's avatar, a few at a time. */
         fun enrichVisible(video: Video) {
             if (!video.needsChannelMetadata()) return
-            if ((enrichAttempts[video.id] ?: 0) >= ENRICH_ATTEMPTS || !enrichInFlight.add(video.id)) return
-            enrichAttempts.merge(video.id, 1, Int::plus)
+            if (!enrichInFlight.add(video.id)) return
+            val attempts =
+                synchronized(enrichAttempts) {
+                    val count = enrichAttempts[video.id] ?: 0
+                    if (count < ENRICH_ATTEMPTS) {
+                        enrichAttempts.remove(video.id)
+                        enrichAttempts[video.id] = count + 1
+                        while (enrichAttempts.size > maxEnrichAttempts) {
+                            enrichAttempts.remove(enrichAttempts.keys.first())
+                        }
+                    }
+                    count
+                }
+            if (attempts >= ENRICH_ATTEMPTS) {
+                enrichInFlight.remove(video.id)
+                return
+            }
             scope.launch(network) {
                 val enriched =
                     try {
@@ -543,6 +618,9 @@ class HomeChipFeeds
             // A failed fill is tried once more when the card is next shown, then left alone.
             const val ENRICH_ATTEMPTS = 2
             const val SELECTED_KEY = "home_selected_chip"
+            const val MAX_CONTINUATIONS = 32
+            const val TV_MAX_ENRICH_ATTEMPTS = 300
+            const val MOBILE_MAX_ENRICH_ATTEMPTS = 1_000
         }
     }
 

@@ -309,11 +309,8 @@ object PlayerConfig {
      */
     const val TV_STALL_SWITCH_COOLDOWN_MS = 8_000L
 
-    /** Seconds stuck buffering on TV before the player reloads itself at the same position. */
+    /** Seconds stuck buffering on TV before the player escalates its self-heal ladder. */
     const val TV_PROLONGED_STALL_SECONDS = 12
-
-    /** Self-heal reloads allowed per video on TV before the stall is left to the viewer. */
-    const val TV_PROLONGED_STALL_MAX_RELOADS = 3
 
     /** Sustained-throughput samples required before a TV climb to 1440p/2160p is trusted. */
     const val TV_TOP_RUNG_MIN_SAMPLES = 5

@@ -27,6 +27,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedCache
 import io.github.shivytyahoo.glidetube.ui.screens.home.HomeFeedLocaleReset
 import io.github.shivytyahoo.glidetube.utils.AppLanguageManager
 import io.github.shivytyahoo.glidetube.utils.GlideCrashHandler
+import io.github.shivytyahoo.glidetube.utils.MemoryPressureShed
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.StartupSentinel
 import io.github.shivytyahoo.glidetube.utils.cipher.PipePipeNsigDecoder
@@ -334,6 +335,11 @@ class GlideApplication :
                 HomeFeedCache.trimForTv()
             }
         }
+        // Retained UI state held by activity-scoped ViewModels (chip results, seen-id
+        // sets, stashes) sheds in the foreground too, not only when the process is
+        // backgrounded. Owners keep their visible list and playback untouched; the
+        // critical level asks for the deeper cut.
+        MemoryPressureShed.shedAll(critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
     }
 }
 

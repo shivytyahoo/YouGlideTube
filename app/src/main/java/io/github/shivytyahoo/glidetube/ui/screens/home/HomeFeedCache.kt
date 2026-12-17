@@ -30,7 +30,9 @@ internal object HomeFeedCache {
         newShorts: List<Video>,
     ) {
         videos = newVideos
-        shorts = newShorts
+        // The shelf appends a page of reels with every feed page; the process-lifetime
+        // copy keeps only the freshest window, never the whole session's shelf.
+        shorts = TvMemoryPolicy.capShorts(newShorts, isTv = false)
         timestamp = System.currentTimeMillis()
     }
 
@@ -48,6 +50,7 @@ internal object HomeFeedCache {
      */
     fun trimForTv() {
         videos = TvMemoryPolicy.capFeedForTv(videos)
+        shorts = TvMemoryPolicy.capShorts(shorts, isTv = true)
     }
 
     /**

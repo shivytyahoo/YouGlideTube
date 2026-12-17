@@ -18,6 +18,7 @@ import io.github.shivytyahoo.glidetube.data.transcript.TranscriptRepository
 import io.github.shivytyahoo.glidetube.data.video.OfflineSubtitleStore
 import io.github.shivytyahoo.glidetube.data.video.VideoDownloadManager
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.stream.UpcomingPremiereProbe
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.richVideoFor
@@ -73,6 +74,9 @@ internal class PlayerCollaborators(
                     )
                 },
             isCurrentVideo = { videoId -> uiState.value.cachedVideo?.id == videoId },
+            // Low-RAM TV prefetches and retains fewer comment pages; mobile unchanged.
+            prefetchPages = TvMemoryPolicy.commentsPrefetchPages(context),
+            maxRetainedComments = TvMemoryPolicy.commentsMaxRetained(context),
         )
 
     val transcripts =

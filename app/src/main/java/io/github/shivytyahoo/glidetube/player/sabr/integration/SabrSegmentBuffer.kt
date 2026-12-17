@@ -6,7 +6,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
-class SabrSegmentBuffer {
+class SabrSegmentBuffer(
+    private val zeroByteTimeoutMs: Long = ZERO_BYTE_TIMEOUT_MS,
+) {
     private val queue = LinkedBlockingQueue<ByteArray>()
     private var currentChunk: ByteArray? = null
     private var currentOffset = 0
@@ -30,8 +32,11 @@ class SabrSegmentBuffer {
     fun bytesBuffered(): Long = bytesAppended.get() - bytesRead.get()
 
     fun signalEndOfStream() {
-        endOfStream.set(true)
-        queue.put(ByteArray(0))
+        // Idempotent: several orchestrator exit paths can signal, and each extra empty
+        // chunk would otherwise be read as EOS by a later session sharing this buffer.
+        if (endOfStream.compareAndSet(false, true)) {
+            queue.put(ByteArray(0))
+        }
     }
 
     fun read(
@@ -47,27 +52,17 @@ class SabrSegmentBuffer {
             if (currentChunk == null || currentOffset >= currentChunk!!.size) {
                 val next =
                     if (totalRead > 0) {
-                        queue.poll()
+                        // Short read: bytes are already in hand, so hand them over instead of
+                        // waiting for the rest. Polling in a loop here busy-spun the loader
+                        // and relay threads at 100% whenever the queue was momentarily empty,
+                        // starving the main thread and decoder on a 2 GB TV.
+                        queue.poll() ?: return totalRead
                     } else {
-                        var polled: ByteArray? = null
-                        while (polled == null && !closed.get()) {
-                            if (endOfStream.get() && queue.isEmpty()) break
-                            polled =
-                                try {
-                                    queue.poll(250, TimeUnit.MILLISECONDS)
-                                } catch (error: InterruptedException) {
-                                    Thread.currentThread().interrupt()
-                                    throw IOException("Interrupted while waiting for SABR media", error)
-                                }
-                        }
-                        polled
+                        awaitFirstChunk()
                     }
 
                 if (next == null) {
-                    if (closed.get() || (endOfStream.get() && queue.isEmpty())) {
-                        return if (totalRead > 0) totalRead else -1
-                    }
-                    continue
+                    return -1
                 }
 
                 if (next.isEmpty()) {
@@ -89,6 +84,32 @@ class SabrSegmentBuffer {
         return totalRead
     }
 
+    /**
+     * Waits for the first chunk of a read, bounded: a session that produces nothing for
+     * [zeroByteTimeoutMs] is stalled, and failing the read lets the player's recovery take
+     * over instead of pinning this loader thread until the app is restarted. Null means
+     * end of stream (or closed).
+     */
+    private fun awaitFirstChunk(): ByteArray? {
+        val deadlineMs = System.currentTimeMillis() + zeroByteTimeoutMs
+        while (!closed.get()) {
+            if (endOfStream.get() && queue.isEmpty()) return null
+            val remainingMs = deadlineMs - System.currentTimeMillis()
+            if (remainingMs <= 0) {
+                throw IOException("SABR media stalled: no bytes for ${zeroByteTimeoutMs}ms")
+            }
+            val polled =
+                try {
+                    queue.poll(minOf(POLL_SLICE_MS, remainingMs), TimeUnit.MILLISECONDS)
+                } catch (error: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw IOException("Interrupted while waiting for SABR media", error)
+                }
+            if (polled != null) return polled
+        }
+        return null
+    }
+
     fun close() {
         closed.set(true)
         queue.clear()
@@ -104,5 +125,12 @@ class SabrSegmentBuffer {
         endOfStream.set(false)
         bytesAppended.set(0)
         bytesRead.set(0)
+    }
+
+    private companion object {
+        // Inside the orchestrator's 90 s stall window, so a dead session fails the read
+        // (and reaches recovery) before the follow-up loop gives up on it.
+        const val ZERO_BYTE_TIMEOUT_MS = 60_000L
+        const val POLL_SLICE_MS = 250L
     }
 }

@@ -9,10 +9,13 @@ import io.github.shivytyahoo.glidetube.utils.cipher.CipherDeobfuscator
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Process-wide owner of the single BotGuard WebView.
@@ -38,13 +41,22 @@ object PoTokenGenerator {
     private var webPoTokenGenerator: BotGuardGenerator? = null
     private var webPoTokenStreamingPotLowTrust = false
 
+    // Set when a mint or attestation timed out on the current generator: the next
+    // attestation rebuilds the WebView instead of re-attesting the one that went silent.
+    @Volatile
+    private var generatorPoisoned = false
+
     fun getWebClientPoToken(
         videoId: String,
         sessionId: String,
         forceRefresh: Boolean = false,
     ): PoTokenResult? =
         runBlocking {
-            getWebClientPoTokenSuspend(videoId, sessionId, forceRefresh)
+            // The blocking entry (NewPipe path) is bounded too: a stuck mint must fail
+            // this call, not park the extractor thread until the app is restarted.
+            withTimeoutOrNull(BLOCKING_MINT_TIMEOUT_MS) {
+                getWebClientPoTokenSuspend(videoId, sessionId, forceRefresh)
+            }
         }
 
     suspend fun getWebClientPoTokenSuspend(
@@ -102,6 +114,7 @@ object PoTokenGenerator {
                 }.onFailure { Log.w(TAG, "Could not clear WebView state: ${it.message}") }
             }
             webPoTokenGenerator = null
+            generatorPoisoned = false
             webPoTokenSessionId = null
             webPoTokenStreamingPot = null
             webPoTokenStreamingPotLowTrust = false
@@ -125,7 +138,16 @@ object PoTokenGenerator {
 
         val ensureStarted = System.currentTimeMillis()
         val (poTokenGenerator, streamingPot, hasBeenRecreated) =
-            ensureWebPoTokenGenerator(sessionId, forceRecreate, allowLowTrust)
+            try {
+                ensureWebPoTokenGenerator(sessionId, forceRecreate, allowLowTrust)
+            } catch (e: PoTokenTimeoutException) {
+                // The generator went silent mid-attestation: poison it so the retry
+                // rebuilds the WebView, once. A second timeout fails the mint.
+                generatorPoisoned = true
+                if (forceRecreate) throw e
+                Log.e(TAG, "PoToken ensure timed out; rebuilding generator and retrying once", e)
+                return generateWebClientPoToken(videoId, sessionId, forceRecreate = true, allowLowTrust = allowLowTrust)
+            }
         val ensureMs = System.currentTimeMillis() - ensureStarted
         if (hasBeenRecreated || ensureMs > 2_000L) {
             val message = "PoToken ensure ${ensureMs}ms recreated=$hasBeenRecreated lowTrust=$webPoTokenStreamingPotLowTrust"
@@ -137,6 +159,12 @@ object PoTokenGenerator {
             try {
                 poTokenGenerator.generatePoToken(videoId)
             } catch (throwable: Throwable) {
+                if (throwable is CancellationException && !currentCoroutineContext().isActive) {
+                    // Our caller went away: retrying would re-attest for nobody and hold
+                    // the shared lock against the mints that are still wanted.
+                    throw throwable
+                }
+                if (throwable is PoTokenTimeoutException) generatorPoisoned = true
                 if (hasBeenRecreated) {
                     throw throwable
                 } else {
@@ -159,8 +187,29 @@ object PoTokenGenerator {
         sessionId: String,
         forceRecreate: Boolean,
         allowLowTrust: Boolean = false,
+    ): Triple<BotGuardGenerator, String, Boolean> {
+        var acquired = false
+        val ensured =
+            withTimeoutOrNull(ENSURE_TIMEOUT_MS) {
+                ensureWebPoTokenGeneratorLocked(sessionId, forceRecreate, allowLowTrust) { acquired = true }
+            }
+        return ensured ?: throw if (acquired) {
+            PoTokenTimeoutException("PoToken ensure: no answer within ${ENSURE_TIMEOUT_MS}ms")
+        } else {
+            // Only the wait timed out; the holder is still working, so its generator
+            // is not poisoned — this caller simply fails instead of queueing forever.
+            PoTokenException("PoToken mint lock busy for ${ENSURE_TIMEOUT_MS}ms")
+        }
+    }
+
+    private suspend fun ensureWebPoTokenGeneratorLocked(
+        sessionId: String,
+        forceRecreate: Boolean,
+        allowLowTrust: Boolean = false,
+        onAcquired: () -> Unit,
     ): Triple<BotGuardGenerator, String, Boolean> =
         webPoTokenGenLock.withLock {
+            onAcquired()
             val shouldRecreate =
                 PoTokenAttestationPolicy.shouldReattest(
                     forceRecreate = forceRecreate,
@@ -230,7 +279,12 @@ object PoTokenGenerator {
      */
     private suspend fun attestedGenerator(): BotGuardGenerator {
         val existing = webPoTokenGenerator?.takeIf { !it.isDestroyed }
-        if (existing != null) {
+        if (existing != null && generatorPoisoned) {
+            Log.w(TAG, "Rebuilding PoToken generator after a timeout")
+            generatorPoisoned = false
+            withContext(NonCancellable + Dispatchers.Main) { existing.close() }
+            webPoTokenGenerator = null
+        } else if (existing != null) {
             try {
                 existing.attest()
                 return existing
@@ -238,10 +292,12 @@ object PoTokenGenerator {
                 throw e
             } catch (e: Throwable) {
                 Log.w(TAG, "Re-attestation failed on the existing WebView; rebuilding it", e)
+                generatorPoisoned = false
                 withContext(NonCancellable + Dispatchers.Main) { existing.close() }
                 webPoTokenGenerator = null
             }
         }
+        generatorPoisoned = false
         return createGenerator().also { webPoTokenGenerator = it }
     }
 
@@ -266,4 +322,9 @@ object PoTokenGenerator {
     }
 
     private const val STREAMING_POT_ATTEMPTS = 3
+
+    // Attest (20 s) + streaming mint (10 s) with headroom for the low-trust retry loop;
+    // past this the ensure fails instead of holding the shared lock indefinitely.
+    private const val ENSURE_TIMEOUT_MS = 60_000L
+    private const val BLOCKING_MINT_TIMEOUT_MS = 45_000L
 }

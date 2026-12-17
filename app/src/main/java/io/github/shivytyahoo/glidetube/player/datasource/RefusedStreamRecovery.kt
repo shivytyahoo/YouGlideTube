@@ -32,6 +32,16 @@ internal object RefusedStreamRecovery {
         urls: Collection<String?>,
     ) = swapper.register(videoId, urls)
 
+    /**
+     * Whether a refused-stream replacement resolve is running for [videoId] right now.
+     * Stall recovery should not reload while this is true: the reload would reopen the
+     * same refused URLs the swap is about to replace.
+     */
+    fun isSwapInFlight(videoId: String): Boolean = swapper.isSwapInFlight(videoId)
+
+    /** Whether any refused-stream replacement resolve is running right now. */
+    fun isAnySwapInFlight(): Boolean = swapper.isAnySwapInFlight()
+
     /** Wraps [factory] so a refused URL is reopened at the same byte range on its replacement. */
     fun wrap(factory: DataSource.Factory): DataSource.Factory =
         RefusedStreamRetryDataSource.Factory(

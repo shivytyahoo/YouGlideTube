@@ -29,6 +29,7 @@ internal class StreamDenialReloader(
 ) {
     private val budget = StreamExpiryRecoveryController()
     private var job: Job? = null
+    private val generation = ReloadGeneration()
 
     /** The video being reloaded right now, if any. */
     var reloadingVideoId: String? = null
@@ -64,6 +65,21 @@ internal class StreamDenialReloader(
 
     fun onLoadStarted(videoId: String) = budget.onLoadStarted(videoId)
 
+    /**
+     * A different video started, by any path including gapless promotion. The previous
+     * video's abandonment latch, spent budget, and in-flight reload must not follow into it:
+     * a promoted video whose predecessor was given up on still gets its own self-heal.
+     */
+    fun onNewVideo(videoId: String) {
+        if (reloadingVideoId != null && reloadingVideoId != videoId) {
+            generation.invalidate()
+            job?.cancel()
+            job = null
+            reloadingVideoId = null
+        }
+        budget.onNewVideo()
+    }
+
     fun isReloading(videoId: String?): Boolean = videoId != null && job?.isActive == true && reloadingVideoId == videoId
 
     fun hasGivenUpOn(videoId: String?): Boolean = videoId != null && budget.abandonedVideoId == videoId
@@ -75,7 +91,8 @@ internal class StreamDenialReloader(
         val startPositionMs = positionMs().coerceAtLeast(0L)
         log("stream denied for $videoId; reloading at ${startPositionMs}ms (attempt ${decision.attempt}/${decision.limit})")
         reloadingVideoId = videoId
-        job =
+        val reloadGeneration = generation.next()
+        val reloadJob =
             scope.launch {
                 var failed = false
                 try {
@@ -84,9 +101,10 @@ internal class StreamDenialReloader(
                         log("reload of $videoId plays its download instead")
                         return@launch
                     }
+                    if (!generation.isCurrent(reloadGeneration) || currentVideoId() != videoId) return@launch
                     if (decision.evictCache) evictCache()
                     val extraction = extract(videoId)
-                    if (currentVideoId() != videoId) return@launch
+                    if (!generation.isCurrent(reloadGeneration) || currentVideoId() != videoId) return@launch
                     failed = extraction == null || !prepare(videoId, extraction, startPositionMs)
                     if (failed) log("reload of $videoId found no playable streams")
                 } catch (e: CancellationException) {
@@ -95,10 +113,16 @@ internal class StreamDenialReloader(
                     failed = true
                     log("reload of $videoId failed: ${e.javaClass.simpleName}: ${e.message}")
                 } finally {
-                    reloadingVideoId = null
+                    // Only the reload that still owns the slot may clear it; a superseded
+                    // reload finishing late must not mark its replacement as done.
+                    if (generation.isCurrent(reloadGeneration)) {
+                        reloadingVideoId = null
+                        job = null
+                    }
                 }
                 // A reload that found nothing spends its attempt like any other refusal.
-                if (failed && currentVideoId() == videoId) onStreamsDenied()
+                if (failed && generation.isCurrent(reloadGeneration) && currentVideoId() == videoId) onStreamsDenied()
             }
+        job = reloadJob
     }
 }

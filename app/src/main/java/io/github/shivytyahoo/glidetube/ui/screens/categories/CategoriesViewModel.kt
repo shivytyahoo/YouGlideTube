@@ -21,6 +21,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.explore.ExploreDestinatio
 import io.github.shivytyahoo.glidetube.innertube.pages.explore.ExploreSectionKind
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.components.categories.categoryErrorRes
 import io.github.shivytyahoo.glidetube.utils.withoutAiDisclosed
 import kotlinx.coroutines.CancellationException
@@ -129,6 +130,7 @@ class CategoriesViewModel
                                 prefetchDistance = PREFETCH_DISTANCE,
                                 enablePlaceholders = false,
                                 initialLoadSize = PAGE_SIZE,
+                                maxSize = TvMemoryPolicy.pagingMaxSize(TvMemoryPolicy.isTv(context)),
                             ),
                         pagingSourceFactory = {
                             FeedTabPagingSource(

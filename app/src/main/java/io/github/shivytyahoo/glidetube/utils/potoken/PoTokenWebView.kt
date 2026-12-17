@@ -111,14 +111,23 @@ class PoTokenWebView private constructor(
      */
     override suspend fun attest() {
         check(!isDestroyed) { "attest() called on a destroyed PoTokenWebView" }
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                attestationGeneration.incrementAndGet()
-                broken = false
-                attestationContinuation.set(cont)
-                cont.invokeOnCancellation { attestationContinuation.compareAndSet(cont, null) }
-                loadHtmlAndObtainBotguard()
+        // Bounded like the WV4 generator: one lost JS callback used to suspend here
+        // forever, holding the process-wide mint lock until the app was restarted.
+        try {
+            withPoTokenDeadline(ATTEST_TIMEOUT_MS, "$TAG attestation") {
+                withContext(Dispatchers.Main) {
+                    suspendCancellableCoroutine { cont ->
+                        attestationGeneration.incrementAndGet()
+                        broken = false
+                        attestationContinuation.set(cont)
+                        cont.invokeOnCancellation { attestationContinuation.compareAndSet(cont, null) }
+                        loadHtmlAndObtainBotguard()
+                    }
+                }
             }
+        } catch (e: PoTokenTimeoutException) {
+            broken = true
+            throw e
         }
     }
 
@@ -250,29 +259,41 @@ class PoTokenWebView private constructor(
     }
 
     //region Obtaining poTokens
-    override suspend fun generatePoToken(identifier: String): String =
-        withContext(Dispatchers.Main) {
-            suspendCancellableCoroutine { cont ->
-                Log.d(TAG, "generatePoToken() called with identifier $identifier")
-                addPoTokenEmitter(identifier, cont)
-                cont.invokeOnCancellation { popPoTokenContinuation(identifier) }
-                webView.evaluateJavascript(
-                    """try {
-                        identifier = "$identifier"
-                        u8Identifier = ${stringToU8(identifier)}
-                        obtainPoToken(u8Identifier).then(function(poTokenU8) {
-                            poTokenU8String = poTokenU8.join(",")
-                            $JS_INTERFACE.onObtainPoTokenResult(identifier, poTokenU8String)
-                        }).catch(function(error) {
-                            $JS_INTERFACE.onObtainPoTokenError(identifier, error + "\n" + (error.stack || ''))
-                        })
-                    } catch (error) {
-                        $JS_INTERFACE.onObtainPoTokenError(identifier, error + "\n" + error.stack)
-                    }""",
-                    null,
-                )
+    override suspend fun generatePoToken(identifier: String): String {
+        // Bounded like the WV4 generator: a lost JS callback must fail this mint, not
+        // suspend it (and every mint queued behind the shared lock) forever.
+        val minted =
+            try {
+                withPoTokenDeadline(MINT_TIMEOUT_MS, "$TAG mint") {
+                    withContext(Dispatchers.Main) {
+                        suspendCancellableCoroutine { cont ->
+                            Log.d(TAG, "generatePoToken() called with identifier $identifier")
+                            addPoTokenEmitter(identifier, cont)
+                            cont.invokeOnCancellation { popPoTokenContinuation(identifier) }
+                            webView.evaluateJavascript(
+                                """try {
+                                identifier = "$identifier"
+                                u8Identifier = ${stringToU8(identifier)}
+                                obtainPoToken(u8Identifier).then(function(poTokenU8) {
+                                    poTokenU8String = poTokenU8.join(",")
+                                    $JS_INTERFACE.onObtainPoTokenResult(identifier, poTokenU8String)
+                                }).catch(function(error) {
+                                    $JS_INTERFACE.onObtainPoTokenError(identifier, error + "\n" + (error.stack || ''))
+                                })
+                            } catch (error) {
+                                $JS_INTERFACE.onObtainPoTokenError(identifier, error + "\n" + error.stack)
+                            }""",
+                                null,
+                            )
+                        }
+                    }
+                }
+            } catch (e: PoTokenTimeoutException) {
+                broken = true
+                throw e
             }
-        }
+        return minted
+    }
 
     /**
      * Called by the JavaScript snippet from [generatePoToken] when an error occurs in calling the
@@ -391,6 +412,11 @@ class PoTokenWebView private constructor(
         if (isDestroyed) return
         isDestroyed = true
         scope.cancel()
+        // Release anyone still waiting on this WebView instead of leaving them to
+        // their timeouts: a rebuild closes the old generator while a mint may be queued.
+        val closedError = PoTokenException("$TAG generator closed")
+        failAttestation(closedError)
+        popAllPoTokenContinuations().forEach { (_, cont) -> cont.resumeWithException(closedError) }
 
         webView.clearHistory()
         webView.clearCache(true)
@@ -410,6 +436,10 @@ class PoTokenWebView private constructor(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
         private const val JS_INTERFACE = "PoTokenWebView"
+
+        // Same bounds as the WV4 generator's INIT/MINT timeouts.
+        private const val ATTEST_TIMEOUT_MS = 20_000L
+        private const val MINT_TIMEOUT_MS = 10_000L
 
         private val httpClient: OkHttpClient
             get() = AppProxyManager.applyTo(OkHttpClient.Builder()).build()

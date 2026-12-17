@@ -145,6 +145,87 @@ class StreamDenialReloaderTest {
         }
 
     @Test
+    fun `a new video after an abandonment gets a fresh budget and no latch`() =
+        runTest {
+            extraction = null
+            val reloader = reloader()
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+            assertThat(reloader.hasGivenUpOn("vid_a")).isTrue()
+
+            // Gapless promotion and every other new-video path reset through here.
+            videoId = "vid_b"
+            reloader.onNewVideo("vid_b")
+            extraction = mockk(relaxed = true)
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+
+            assertThat(reloader.hasGivenUpOn("vid_a")).isFalse()
+            assertThat(reloader.hasGivenUpOn("vid_b")).isFalse()
+            assertThat(prepared).containsExactly("vid_b" to 59_814L)
+        }
+
+    @Test
+    fun `a new video cancels the previous video's in-flight reload`() =
+        runTest {
+            extractGate = CompletableDeferred()
+            val reloader = reloader()
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+            assertThat(reloader.isReloading("vid_a")).isTrue()
+
+            videoId = "vid_b"
+            reloader.onNewVideo("vid_b")
+            extractGate!!.complete(Unit)
+            advanceUntilIdle()
+
+            assertThat(reloader.isReloading("vid_a")).isFalse()
+            assertThat(prepared).isEmpty()
+        }
+
+    @Test
+    fun `a superseded reload finishing late does not clear its replacement`() =
+        runTest {
+            val gates = mutableMapOf<String, CompletableDeferred<Unit>>()
+            val reloader =
+                StreamDenialReloader(
+                    scope = this,
+                    currentVideoId = { videoId },
+                    positionMs = { position },
+                    playDownload = { _, _ -> false },
+                    extract = { id ->
+                        extracted += id
+                        gates.getOrPut(id) { CompletableDeferred() }.await()
+                        extraction
+                    },
+                    prepare = { id, _, startPositionMs ->
+                        prepared += id to startPositionMs
+                        true
+                    },
+                    evictCache = { evictions++ },
+                    abandon = { abandoned += it },
+                    log = { logged += it },
+                )
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+
+            videoId = "vid_b"
+            reloader.onNewVideo("vid_b")
+            reloader.onStreamsDenied()
+            advanceUntilIdle()
+            assertThat(reloader.isReloading("vid_b")).isTrue()
+
+            // The cancelled reload for vid_a unwinds now; vid_b's reload is still running.
+            gates.getValue("vid_a").complete(Unit)
+            advanceUntilIdle()
+            assertThat(reloader.isReloading("vid_b")).isTrue()
+
+            gates.getValue("vid_b").complete(Unit)
+            advanceUntilIdle()
+            assertThat(prepared).containsExactly("vid_b" to 59_814L)
+        }
+
+    @Test
     fun `a reload whose video was left behind prepares nothing`() =
         runTest {
             extractGate = CompletableDeferred()

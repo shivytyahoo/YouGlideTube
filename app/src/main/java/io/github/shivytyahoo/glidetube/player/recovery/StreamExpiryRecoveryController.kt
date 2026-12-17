@@ -81,6 +81,16 @@ internal class StreamExpiryRecoveryController(
         limiter = newLimiter()
     }
 
+    /**
+     * A different video started playing. Its budget and latch start over even when the
+     * previous video was abandoned, so a queue or autoplay advance never inherits a give-up.
+     */
+    fun onNewVideo() {
+        abandonedVideoId = null
+        budgetVideoId = null
+        limiter = newLimiter()
+    }
+
     /** Loading a different video releases the latch the abandoned one holds. */
     fun onLoadStarted(videoId: String) {
         if (abandonedVideoId != null && abandonedVideoId != videoId) {

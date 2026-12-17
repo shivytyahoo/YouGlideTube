@@ -86,6 +86,11 @@ class SabrOrchestrator(
     var isRunning = false
         private set
 
+    // Stamped per start() so a superseded session's exit cannot signal EOS into the
+    // buffers a newer session just reset.
+    @Volatile
+    private var sessionGeneration = 0
+
     @Volatile
     var audioInitReceived = false
         private set
@@ -117,6 +122,7 @@ class SabrOrchestrator(
     fun start() {
         if (isRunning) return
         isRunning = true
+        val generation = ++sessionGeneration
         consecutiveErrors = 0
         sessionRestarts = 0
         pendingRestartFromMs = null
@@ -138,8 +144,22 @@ class SabrOrchestrator(
             }
 
         newScope.launch(Dispatchers.IO) {
-            controller.startSession()
-            startFollowUpLoop()
+            try {
+                controller.startSession()
+                startFollowUpLoop(generation)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A session that dies here must still end the readers' wait: without EOS
+                // the loader threads sit in the segment buffers until their deadline.
+                Log.e(TAG, "SABR session failed", e)
+                if (generation == sessionGeneration) {
+                    isRunning = false
+                    audioBuffer.signalEndOfStream()
+                    videoBuffer.signalEndOfStream()
+                }
+                onError?.invoke(-7, "SABR session failed: ${e.message}", false)
+            }
         }
     }
 
@@ -219,6 +239,10 @@ class SabrOrchestrator(
                 Log.e(TAG, "SABR error: code=${event.code}, msg=${event.message}, recoverable=${event.recoverable}")
                 noteConsecutiveError()
                 if (!event.recoverable || consecutiveErrors >= MAX_FOLLOW_UP_ERRORS) {
+                    // Terminal: end the readers' wait now instead of leaving loader
+                    // threads parked in the buffers until a deadline fires.
+                    audioBuffer.signalEndOfStream()
+                    videoBuffer.signalEndOfStream()
                     onError?.invoke(event.code, event.message, false)
                 } else {
                     onError?.invoke(event.code, event.message, true)
@@ -429,7 +453,23 @@ class SabrOrchestrator(
             }
     }
 
-    private suspend fun startFollowUpLoop() {
+    private suspend fun startFollowUpLoop(generation: Int) {
+        try {
+            followUpLoop()
+        } finally {
+            // Every terminal exit (stall, URL expiry, error budget, failed refresh) ends
+            // the readers' wait here; several breaks used to leave loader threads parked
+            // in the buffers with no EOS until the app was restarted. Idempotent, and a
+            // mis-start restart never leaves the loop, so live sessions are unaffected.
+            if (generation == sessionGeneration) {
+                isRunning = false
+                audioBuffer.signalEndOfStream()
+                videoBuffer.signalEndOfStream()
+            }
+        }
+    }
+
+    private suspend fun followUpLoop() {
         var lastRequestAtMs = System.currentTimeMillis()
         while (isRunning && consecutiveErrors < MAX_FOLLOW_UP_ERRORS) {
             delay(POLL_INTERVAL_MS)

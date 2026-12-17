@@ -27,6 +27,7 @@ import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueHandoff
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchHeader
 import io.github.shivytyahoo.glidetube.innertube.pages.search.SearchSuggestion
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +86,9 @@ class SearchViewModel
                                 prefetchDistance = 6,
                                 enablePlaceholders = false,
                                 initialLoadSize = 20,
+                                // TV drops pages far from the viewport instead of
+                                // retaining every result for the whole session.
+                                maxSize = TvMemoryPolicy.pagingMaxSize(TvMemoryPolicy.isTv(context)),
                             ),
                         pagingSourceFactory = {
                             SearchPagingSource(

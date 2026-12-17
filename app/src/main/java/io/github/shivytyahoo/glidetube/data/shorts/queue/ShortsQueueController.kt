@@ -48,6 +48,9 @@ class ShortsQueueController(
      * discovery pass started on the Shorts tab lands in whatever queue happens to be open.
      */
     private val acceptsDiscovery: Boolean = false,
+    /** Retained queue window; the owner hands down the form factor's number. */
+    private var maxRetainedItems: Int = Int.MAX_VALUE,
+    private var maxSeenIds: Int = DEFAULT_MAX_SEEN_IDS,
 ) {
     private val _items = MutableStateFlow<List<ShortVideo>>(emptyList())
     val items: StateFlow<List<ShortVideo>> = _items.asStateFlow()
@@ -58,8 +61,13 @@ class ShortsQueueController(
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
 
-    /** Every id ever admitted, so an append can never re-add one — including a rejected short. */
-    private val seenIds = mutableSetOf<String>()
+    /**
+     * Ids admitted recently, so an append cannot re-add one — including a rejected short.
+     * Bounded oldest-first: past [maxSeenIds] a long session forgets its earliest reels
+     * instead of retaining every id it ever paged. The cap sits well past the retained
+     * window, so nothing still queued can be forgotten and duplicated.
+     */
+    private val seenIds = LinkedHashSet<String>()
 
     /** [primary] first, then each continuation; the queue walks this in order and never back. */
     private val legs: List<ShortsQueueLoader> = listOf(primary) + continuations
@@ -78,6 +86,10 @@ class ShortsQueueController(
     val currentItem: ShortVideo?
         get() = _items.value.getOrNull(_currentIndex.value)
 
+    /** Rows the sliding window has dropped from the head, cumulative for this queue. */
+    var headDroppedTotal: Int = 0
+        private set
+
     /**
      * Loads the first page and opens on [startVideoId] when the source names one.
      *
@@ -90,13 +102,14 @@ class ShortsQueueController(
         consume(page)
 
         val items = page.items.distinctById()
-        seenIds += items.map { it.id }
+        rememberSeen(items.map { it.id })
         _items.value = items
 
         val anchor = startVideoId?.takeIf { it.isNotBlank() }
         anchorId = anchor
         _currentIndex.value = anchor?.let(::indexOf) ?: 0
         if (anchor != null && indexOf(anchor) == null && !pageToAnchor(anchor)) openOnPlaceholder(anchor)
+        trimWindow(force = true)
     }
 
     /**
@@ -127,7 +140,7 @@ class ShortsQueueController(
      * all playback needs, and `/player` names the reel as it resolves.
      */
     private fun openOnPlaceholder(anchor: String) {
-        seenIds += anchor
+        rememberSeen(listOf(anchor))
         _items.value = listOf(ShortVideo(id = anchor, thumbnailUrl = reelPosterUrl(anchor))) + _items.value
         _currentIndex.value = 0
     }
@@ -149,8 +162,9 @@ class ShortsQueueController(
                 val page = fetchNext() ?: return
                 val fresh = page.items.filter { it.id !in seenIds }.distinctById()
                 if (fresh.isNotEmpty()) {
-                    seenIds += fresh.map { it.id }
+                    rememberSeen(fresh.map { it.id })
                     _items.value = _items.value + fresh
+                    trimWindow()
                     return
                 }
                 if (!hasMore) return
@@ -165,6 +179,46 @@ class ShortsQueueController(
         _currentIndex.value = index
     }
 
+    /** The form factor's retention bounds, handed down by the owner; trims what is held. */
+    fun setRetentionBounds(
+        maxItems: Int,
+        maxSeen: Int,
+    ) {
+        maxRetainedItems = maxItems
+        maxSeenIds = maxSeen
+        trimSeenIds()
+        trimWindow(force = true)
+    }
+
+    private fun rememberSeen(ids: Iterable<String>) {
+        seenIds += ids
+        trimSeenIds()
+    }
+
+    private fun trimSeenIds() {
+        while (seenIds.size > maxSeenIds) {
+            seenIds.remove(seenIds.first())
+        }
+    }
+
+    /**
+     * Slides the retained window forward once it outgrows its bound by a batch, so the
+     * head drops in page-sized steps instead of one reel per swipe. Rows behind the
+     * current reel are kept for swipe-back; the current reel itself never leaves, so a
+     * queue opened deep in a shelf trims only as the viewer advances past the look-back.
+     */
+    private fun trimWindow(force: Boolean = false) {
+        val items = _items.value
+        val limit = if (force) maxRetainedItems else maxRetainedItems + TRIM_BATCH
+        if (items.size <= limit) return
+        val firstKept =
+            minOf(items.size - maxRetainedItems, (_currentIndex.value - LOOKBACK_ITEMS).coerceAtLeast(0))
+        if (firstKept <= 0) return
+        _items.value = ArrayList(items.subList(firstKept, items.size))
+        _currentIndex.value = (_currentIndex.value - firstKept).coerceAtLeast(0)
+        headDroppedTotal += firstKept
+    }
+
     /**
      * Puts back shorts an earlier filter dropped, at the end of the queue: they were never
      * watched, so they return as unwatched tail items rather than interrupting the reel on
@@ -176,6 +230,7 @@ class ShortsQueueController(
         val fresh = items.filter { item -> current.none { it.id == item.id } }
         if (fresh.isEmpty()) return ShortsQueueChange.None
         _items.value = current + fresh
+        trimWindow()
         return ShortsQueueChange.ListOnly
     }
 
@@ -262,8 +317,9 @@ class ShortsQueueController(
                 id = { it.id },
             )
         if (merged === current) return ShortsQueueChange.None
-        seenIds += merged.map { it.id }
+        rememberSeen(merged.map { it.id })
         _items.value = merged
+        trimWindow()
         return ShortsQueueChange.ListOnly
     }
 
@@ -291,6 +347,9 @@ class ShortsQueueController(
     private companion object {
         const val MAX_DEDUPE_ATTEMPTS = 3
         const val MAX_ANCHOR_PAGES = 3
+        const val DEFAULT_MAX_SEEN_IDS = 2_000
+        const val LOOKBACK_ITEMS = 10
+        const val TRIM_BATCH = 20
     }
 }
 
