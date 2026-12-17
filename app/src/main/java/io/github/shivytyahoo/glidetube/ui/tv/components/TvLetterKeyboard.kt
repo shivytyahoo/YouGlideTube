@@ -65,12 +65,16 @@ internal fun tvLetterKeyHeight(
 internal fun tvLetterKeySpacing(
     availableHeight: Dp,
     rowCount: Int,
-): Dp =
-    if (availableHeight != Dp.Infinity && availableHeight < TvLetterKeyHeight * rowCount + TvLetterKeySpacing * (rowCount - 1)) {
-        TvLetterKeyMinSpacing
-    } else {
-        TvLetterKeySpacing
+): Dp {
+    if (rowCount <= 1 || availableHeight == Dp.Infinity) return TvLetterKeySpacing
+    if (availableHeight >= TvLetterKeyHeight * rowCount + TvLetterKeySpacing * (rowCount - 1)) {
+        return TvLetterKeySpacing
     }
+    // On the shortest panels the gaps give way before the keys do: nine minimum-height
+    // rows fit a 360dp comment panel only once the spacing shrinks below its usual floor.
+    val roomForGaps = availableHeight - TvLetterKeyMinHeight * rowCount
+    return (roomForGaps / (rowCount - 1)).coerceIn(0.dp, TvLetterKeyMinSpacing)
+}
 
 /**
  * The TV letter keyboard: letters and digits in a remote-driven grid, with space, delete,

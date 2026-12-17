@@ -66,14 +66,10 @@ class SettingsIndexTest {
     }
 
     @Test
-    fun `a tv reaches no option on a page it leaves out`() {
+    fun `a tv reaches the pages it used to leave out`() {
         val onTv = all.filter { DestinationIndex.isReachable(it, tv = true) }
-        val hidden =
-            setOf(
-                SettingsDestination.WIDGETS,
-                SettingsDestination.LOCAL_MEDIA,
-            )
-        assertTrue(onTv.none { option -> option.destination.path.any { it in hidden } })
+        assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.WIDGETS })
+        assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.LOCAL_MEDIA })
         assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.REMOTE_GUIDE })
         assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.DOWNLOADS })
     }
@@ -85,17 +81,15 @@ class SettingsIndexTest {
             listOf(
                 HomeIndex.playbackMethod,
                 DestinationIndex.entry(SettingsDestination.REMOTE_GUIDE),
-                DiagnosticsIndex.save,
             ),
             unreachable,
         )
     }
 
     @Test
-    fun `saving the diagnostics report is a tv-only option after copy`() {
-        assertEquals(SettingAvailability.TvOnly, DiagnosticsIndex.save.availability)
+    fun `saving the diagnostics report is an option after copy on phone and tv`() {
         assertTrue(DestinationIndex.isReachable(DiagnosticsIndex.save, tv = true))
-        assertFalse(DestinationIndex.isReachable(DiagnosticsIndex.save, tv = false))
+        assertTrue(DestinationIndex.isReachable(DiagnosticsIndex.save, tv = false))
         val keys = DiagnosticsIndex.all.map { it.key }
         assertEquals(listOf("diagnostics.copy", "diagnostics.save", "diagnostics.share"), keys.subList(3, 6))
     }
