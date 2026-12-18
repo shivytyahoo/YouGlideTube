@@ -6,7 +6,7 @@
 - Watch Later, Liked videos and Liked music load their videos again: the account session identity is captured and kept with the account, and an empty answer retries through the same views the site itself uses
 - Changing quality no longer throws the buffer away: every quality in every codec family stays in the loaded ladder, switches move inside it, and a manually chosen quality still stays locked — including 2160p and 4320p above the screen size
 - Playback fetches segments the fast way, with the byte range in the request itself over keep-alive connections, and a refused segment retries the same range instead of breaking playback
-- Shorts no longer play sound over a frozen picture when auto-advancing: the surface is rebound cleanly on every advance, a first-frame watchdog rebinds and then reloads a reel that plays without rendering, and the poster only lifts once a frame is actually on screen
+- Shorts no longer play sound over a frozen picture when the same Short loops or auto-advances: the surface is rebound cleanly on every advance, a first-frame watchdog rebinds and then reloads a reel that plays without rendering, and the poster only lifts once a frame is actually on screen
 - Notifications come through the same inbox the site's bell uses, read and dismissed entries stay visible with the badge cleared, and the badge no longer re-posts on every change
 - Channel pages scroll fully on TV now: Down from the tab row reaches the sort bar, Down again reaches the first video, and the Videos, Shorts, Live, Playlists, Posts and About tabs all scroll down and back up with the remote — the previous route never reached the cards below Latest and Oldest
 

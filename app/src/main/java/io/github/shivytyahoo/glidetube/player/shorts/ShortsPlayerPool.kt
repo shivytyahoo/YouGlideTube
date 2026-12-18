@@ -465,6 +465,24 @@ class ShortsPlayerPool private constructor() {
                             ShortsStartupTrace.onFirstFrame(playerVideoIds[slot])
                         }
 
+                        override fun onPositionDiscontinuity(
+                            oldPosition: Player.PositionInfo,
+                            newPosition: Player.PositionInfo,
+                            reason: Int,
+                        ) {
+                            // Loop restart: audio wraps to zero but the video decoder
+                            // can stay on the last frame. Mark the slot frameless so
+                            // the frame watchdog watches the replay, and seek to zero
+                            // explicitly to flush the decoder onto the surface.
+                            if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION &&
+                                player.repeatMode == Player.REPEAT_MODE_ONE
+                            ) {
+                                playerFirstFrameRendered[slot] = false
+                                Log.w(TAG, "Shorts loop restart: ${playerVideoIds[slot]} flushing decoder to frame zero")
+                                player.seekTo(0L)
+                            }
+                        }
+
                         override fun onPlaybackStateChanged(playbackState: Int) {
                             ShortsStartupTrace.onState(
                                 playerVideoIds[slot],
