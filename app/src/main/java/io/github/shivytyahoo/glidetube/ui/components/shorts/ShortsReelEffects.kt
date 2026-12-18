@@ -51,20 +51,26 @@ internal fun ShortsReelPlaybackEffects(
 ) {
     val context = LocalContext.current
     val ownershipGeneration by playerPool.ownershipGeneration.collectAsState()
+    val surfaceReattachGeneration by playerPool.surfaceReattachGeneration.collectAsState()
     val latestSheetOpen by rememberUpdatedState(sheetOpen)
 
     LaunchedEffect(isActive, settings.playbackSpeed) {
         if (isActive) playerPool.setBasePlaybackSpeed(settings.playbackSpeed)
     }
 
-    LaunchedEffect(isActive, short.id, ownershipGeneration) {
+    LaunchedEffect(isActive, short.id, ownershipGeneration, surfaceReattachGeneration) {
         if (isActive) {
             playerPool.initialize(context)
             EnhancedMusicPlayerManager.pause()
             val player = playerPool.playerForAttach(pageIndex, short.id)
+            // Clean surface handoff on every advance/reattach: detach first, then
+            // bind, so a pooled player never keeps rendering into the previous
+            // page's surface while its audio plays on this one.
+            if (playerView.player !== player || surfaceReattachGeneration > 0) {
+                playerView.player = null
+            }
             playerView.player = player
             onAttachedPlayerChange(player)
-            if (player?.isPlaying == true) pageState.hasStartedPlaying = true
         } else {
             playerView.player = null
             onAttachedPlayerChange(null)
@@ -138,11 +144,16 @@ internal fun ShortsReelPlaybackEffects(
             if (pageState.isBuffering != buffering) pageState.isBuffering = buffering
             val duration = player.duration.coerceAtLeast(0L)
             if (duration != pageState.duration) pageState.duration = duration
-            if (playing && !pageState.hasStartedPlaying) pageState.hasStartedPlaying = true
         }
 
         val listener =
             object : Player.Listener {
+                // The poster lifts on a rendered frame, not on audio alone: a reel
+                // playing sound over a frozen picture must not look started.
+                override fun onRenderedFirstFrame() {
+                    pageState.hasStartedPlaying = true
+                }
+
                 override fun onIsPlayingChanged(isPlaying: Boolean) = sync()
 
                 override fun onPlaybackStateChanged(playbackState: Int) {

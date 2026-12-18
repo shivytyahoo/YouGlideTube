@@ -90,6 +90,7 @@ class ShortsPlayerPool private constructor() {
         private const val TAG = "ShortsPlayerPool"
         private const val POOL_SIZE = 3
         private const val WATCHDOG_TICK_MS = 1_000L
+        private const val FRAME_FROZEN_MS = 2_500L
 
         @Volatile
         private var instance: ShortsPlayerPool? = null
@@ -126,6 +127,20 @@ class ShortsPlayerPool private constructor() {
     // Slots whose player errored and went IDLE. They still own their short, so without this
     // mark a swipe back would "resume" a dead player and the reel would stay frozen.
     private val playerFailed = BooleanArray(POOL_SIZE)
+
+    // Whether the slot's current media has rendered a frame onto a surface since it
+    // was prepared/activated. A preloaded reel can reach READY and even play audio
+    // with its video decoder bound to the previous page's surface (or none): the
+    // picture stays frozen while sound runs, and the stall watchdog never fired
+    // because position kept advancing. This flag is what that watchdog reads now.
+    private val playerFirstFrameRendered = BooleanArray(POOL_SIZE)
+
+    private val _surfaceReattachGeneration = MutableStateFlow(0)
+
+    /** Bumped when the active reel plays without a rendered frame: the page rebinds its surface. */
+    val surfaceReattachGeneration: StateFlow<Int> = _surfaceReattachGeneration.asStateFlow()
+    private var watchdogFrameStuckSinceMs = 0L
+    private var watchdogReattachGeneration = -1
 
     private val _playbackErrors = MutableSharedFlow<ShortsPlaybackError>(extraBufferCapacity = 4)
 
@@ -446,6 +461,7 @@ class ShortsPlayerPool private constructor() {
                 addListener(
                     object : Player.Listener {
                         override fun onRenderedFirstFrame() {
+                            playerFirstFrameRendered[slot] = true
                             ShortsStartupTrace.onFirstFrame(playerVideoIds[slot])
                         }
 
@@ -621,6 +637,7 @@ class ShortsPlayerPool private constructor() {
         playerVideoManifests[slot] = videoDashManifest
         playerAudioManifests[slot] = audioDashManifest
         playerFailed[slot] = false
+        playerFirstFrameRendered[slot] = false
         RefusedStreamRecovery.register(videoId, listOf(videoUrl, audioUrl))
         bumpOwnership()
 
@@ -679,6 +696,13 @@ class ShortsPlayerPool private constructor() {
 
             if (isTarget) {
                 if (ShortsSlotRules.isOwnedBy(playerOwnerIndices[i], playerVideoIds[i], index, videoId)) {
+                    // Preload handoff: a reel that buffered (or rendered its first
+                    // frame) before this page's surface attached can play audio over
+                    // a frozen picture. A same-position seek flushes the decoder
+                    // onto the surface now attached, without moving playback.
+                    if (!playerFirstFrameRendered[i] && player.playbackState == Player.STATE_READY) {
+                        player.seekTo(player.currentPosition.coerceAtLeast(0L))
+                    }
                     player.playWhenReady = true
                     player.setPlaybackSpeed(basePlaybackSpeed)
                     player.setAudioAttributes(
@@ -732,6 +756,47 @@ class ShortsPlayerPool private constructor() {
                     val key = activeIndex to videoId
                     val positionMs = player.currentPosition.coerceAtLeast(0L)
                     val nowMs = android.os.SystemClock.elapsedRealtime()
+                    // Frozen picture, live audio: playing and advancing, but no frame
+                    // has rendered since this reel settled. First ask the page to
+                    // rebind its surface; if that does not produce a frame, fall
+                    // through to the same re-resolve/reload recovery as a stall.
+                    val slot = ShortsSlotRules.slotFor(activeIndex, effectivePoolSize)
+                    val frameFrozen =
+                        player.playWhenReady &&
+                            player.playbackState == Player.STATE_READY &&
+                            !playerFirstFrameRendered[slot]
+                    if (!frameFrozen || key != watchdogLastKey) {
+                        watchdogFrameStuckSinceMs = if (frameFrozen) nowMs else 0L
+                    } else if (watchdogFrameStuckSinceMs == 0L) {
+                        watchdogFrameStuckSinceMs = nowMs
+                    }
+                    if (frameFrozen && nowMs - watchdogFrameStuckSinceMs >= FRAME_FROZEN_MS) {
+                        if (watchdogReattachGeneration != settleGeneration) {
+                            watchdogReattachGeneration = settleGeneration
+                            watchdogFrameStuckSinceMs = nowMs
+                            Log.w(TAG, "Shorts frame watchdog: $videoId playing without a rendered frame; rebinding surface")
+                            _surfaceReattachGeneration.value += 1
+                            // Flush the decoder onto the rebound surface.
+                            player.seekTo(positionMs)
+                            continue
+                        }
+                        if (watchdogRecoveredGeneration != settleGeneration &&
+                            !RefusedStreamRecovery.isSwapInFlight(videoId)
+                        ) {
+                            watchdogRecoveredGeneration = settleGeneration
+                            playerFailed[slot] = true
+                            Log.w(TAG, "Shorts frame watchdog: $videoId still frameless after rebind; re-resolving")
+                            _playbackErrors.tryEmit(
+                                ShortsPlaybackError(
+                                    index = activeIndex,
+                                    videoId = videoId,
+                                    errorCode = PlaybackException.ERROR_CODE_TIMEOUT,
+                                    positionMs = positionMs,
+                                ),
+                            )
+                            continue
+                        }
+                    }
                     val stuck =
                         player.playWhenReady &&
                             !player.isPlaying &&
@@ -759,7 +824,6 @@ class ShortsPlayerPool private constructor() {
                         continue
                     }
                     watchdogRecoveredGeneration = generation
-                    val slot = ShortsSlotRules.slotFor(activeIndex, effectivePoolSize)
                     // Mark failed so the recovery prepare reloads the slot instead of
                     // resuming the wedged player.
                     playerFailed[slot] = true
@@ -794,6 +858,7 @@ class ShortsPlayerPool private constructor() {
                 playerVideoManifests[i] = null
                 playerAudioManifests[i] = null
                 playerFailed[i] = false
+                playerFirstFrameRendered[i] = false
                 released = true
             }
         }
@@ -823,6 +888,7 @@ class ShortsPlayerPool private constructor() {
         playerAudioUrls[slot] = newAudioUrl
         playerAudioManifests[slot] = newAudioDashManifest
         playerFailed[slot] = false
+        playerFirstFrameRendered[slot] = false
         RefusedStreamRecovery.register(videoId, listOf(videoUrl, newAudioUrl))
 
         preparePlayerInternal(player, videoUrl, newAudioUrl, playerVideoManifests[slot], newAudioDashManifest)
@@ -854,6 +920,7 @@ class ShortsPlayerPool private constructor() {
         playerVideoUrls[slot] = newVideoUrl
         playerVideoManifests[slot] = newVideoDashManifest
         playerFailed[slot] = false
+        playerFirstFrameRendered[slot] = false
 
         val audioUrl = playerAudioUrls[slot]
         RefusedStreamRecovery.register(videoId, listOf(newVideoUrl, audioUrl))
@@ -1042,6 +1109,7 @@ class ShortsPlayerPool private constructor() {
             playerVideoManifests[i] = null
             playerAudioManifests[i] = null
             playerFailed[i] = false
+            playerFirstFrameRendered[i] = false
         }
         dataSourceFactory = null
         effectivePoolSize = POOL_SIZE

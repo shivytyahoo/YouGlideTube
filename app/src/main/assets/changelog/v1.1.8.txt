@@ -6,3 +6,4 @@ DATE: 2026-12-18
 • Changing quality no longer throws the buffer away: every quality in every codec family stays in the loaded ladder, switches move inside it, and a manually chosen quality still stays locked — including 2160p and 4320p above the screen size
 • Playback fetches segments the fast way, with the byte range in the request itself over keep-alive connections, and a refused segment retries the same range instead of breaking playback
 • Notifications come through the same inbox the site's bell uses, read and dismissed entries stay visible with the badge cleared, and the badge no longer re-posts on every change
+• Shorts no longer play sound over a frozen picture when auto-advancing: the surface is rebound cleanly on every advance, a first-frame watchdog rebinds and then reloads a reel that plays without rendering, and the poster only lifts once a frame is actually on screen
