@@ -85,7 +85,11 @@ fun DefaultTrackSelector.Parameters.Builder.resetVideoSizeTo(cap: VideoSizeCap):
         clearVideoSizeConstraints()
         setMinVideoSize(0, 0)
         setMaxVideoSize(cap.maxWidth, cap.maxHeight)
-        setViewportSizeToPhysicalDisplaySize(cap.constrainToViewport)
+        if (cap.constrainToViewport) {
+            setViewportSizeToPhysicalDisplaySize(true)
+        } else {
+            clearViewportSizeConstraints()
+        }
     }
 
 /** Automatic quality: any size up to the device cap, no forced bitrate, the default codec order. */

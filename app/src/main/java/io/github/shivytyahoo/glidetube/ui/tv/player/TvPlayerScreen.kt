@@ -373,12 +373,12 @@ fun TvPlayerScreen(
         if (upNextShown && overlayController.state.value.mode == TvOverlayMode.TRANSPORT) {
             upNextFocusRequester.requestFocus()
         } else if (!upNextShown) {
-            viewModel.setTvUpNextProtectedHeadCount(0)
+            viewModel.setTvUpNextProtectedHeadCount(Int.MAX_VALUE)
         }
     }
     LaunchedEffect(video.id) {
         upNextShown = false
-        viewModel.setTvUpNextProtectedHeadCount(0)
+        viewModel.setTvUpNextProtectedHeadCount(Int.MAX_VALUE)
     }
     LaunchedEffect(autoplayCountdown.isActive) {
         if (autoplayCountdown.isActive) countdownFocusRequester.requestFocus()

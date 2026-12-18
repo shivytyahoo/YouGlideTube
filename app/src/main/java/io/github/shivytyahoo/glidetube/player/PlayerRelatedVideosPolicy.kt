@@ -71,7 +71,7 @@ object PlayerRelatedVideosPolicy {
         aiFilterEnabled: Boolean = false,
         maxRetained: Int = Int.MAX_VALUE,
         alreadySeen: Set<String> = emptySet(),
-        protectedHeadCount: Int = 0,
+        protectedHeadCount: Int = Int.MAX_VALUE,
     ): List<Video> {
         val seen = current.mapTo(HashSet()) { it.id } + alreadySeen
         val appended =

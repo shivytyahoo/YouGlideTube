@@ -175,7 +175,7 @@ internal class PlayerSecondaryMetadataLoader(
      * appending past it; only the retained window's head trim waits behind this anchor.
      */
     @Volatile
-    private var moreRelatedProtectedHeadCount: Int = 0
+    private var moreRelatedProtectedHeadCount: Int = Int.MAX_VALUE
 
     fun setMoreRelatedProtectedHeadCount(count: Int) {
         moreRelatedProtectedHeadCount = count.coerceAtLeast(0)
