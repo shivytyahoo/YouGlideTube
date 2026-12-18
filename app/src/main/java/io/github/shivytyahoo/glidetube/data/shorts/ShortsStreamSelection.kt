@@ -38,7 +38,9 @@ internal fun List<PlayerResponse.StreamingData.Format>.sortedForPlayback(preferr
     sortedWith(
         compareByDescending<PlayerResponse.StreamingData.Format> { shortsQualityClass(it) }
             .thenBy { VideoCodecUtils.codecRankWithPreference(VideoCodecUtils.codecKeyFromMimeType(it.mimeType), preferredCodecKey) }
-            .thenByDescending { it.averageBitrate ?: it.bitrate },
+            // Lightest stream at the height, as in Lite: the heaviest copy only
+            // made the reel buffer, it did not make it sharper.
+            .thenBy { it.averageBitrate ?: it.bitrate },
     )
 
 /** The best-sounding format in [preferredLanguage], else the original track, else anything. */

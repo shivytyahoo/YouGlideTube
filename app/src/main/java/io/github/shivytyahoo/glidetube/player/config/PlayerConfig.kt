@@ -53,18 +53,19 @@ object PlayerConfig {
     const val MID_MEMORY_MAIN_TARGET_BUFFER_BYTES = 12 * 1024 * 1024
 
     /** Explicit target buffer budget per shorts player in the pooled shorts stack. */
-    const val SHORTS_TARGET_BUFFER_BYTES = 8 * 1024 * 1024
+    const val SHORTS_TARGET_BUFFER_BYTES = 16 * 1024 * 1024
 
     /**
-     * Shorts buffer window. Deliberately below the floors in `BufferDurations` — a swipe has to
-     * start the next clip immediately, and three pooled players each holding a long window would
-     * cost more memory than the feed is worth.
+     * Shorts buffer window: a real cushion, kept across the loop. The old 3 s/15 s
+     * window with a 2 s back buffer rebuffered mid-reel and again on every loop
+     * restart; a Short is under a minute, so banking most of it is cheap and the
+     * replay then runs from buffer/cache instead of the network.
      */
-    const val SHORTS_MIN_BUFFER_MS = 3_000
-    const val SHORTS_MAX_BUFFER_MS = 15_000
+    const val SHORTS_MIN_BUFFER_MS = 10_000
+    const val SHORTS_MAX_BUFFER_MS = 45_000
     const val SHORTS_BUFFER_FOR_PLAYBACK_MS = 250
-    const val SHORTS_BUFFER_FOR_REBUFFER_MS = 750
-    const val SHORTS_BACK_BUFFER_MS = 2_000
+    const val SHORTS_BUFFER_FOR_REBUFFER_MS = 1_000
+    const val SHORTS_BACK_BUFFER_MS = 10_000
 
     /** Music buffer window. Audio-only, so a long window is cheap and a low start threshold is safe. */
     const val MUSIC_MIN_BUFFER_MS = 2_500

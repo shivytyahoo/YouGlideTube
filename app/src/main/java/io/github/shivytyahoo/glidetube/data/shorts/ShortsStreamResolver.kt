@@ -135,7 +135,7 @@ class ShortsStreamResolver internal constructor(
             .playableVideoFormats()
             .groupBy { "${shortsQualityClass(it)}_${VideoCodecUtils.codecKeyFromMimeType(it.mimeType)}" }
             .mapNotNull { (_, group) ->
-                val best = group.maxByOrNull { it.averageBitrate ?: it.bitrate } ?: return@mapNotNull null
+                val best = group.minByOrNull { it.averageBitrate ?: it.bitrate } ?: return@mapNotNull null
                 val url = best.url ?: return@mapNotNull null
                 val heightClass = shortsQualityClass(best)
                 val codecKey = VideoCodecUtils.codecKeyFromMimeType(best.mimeType)
