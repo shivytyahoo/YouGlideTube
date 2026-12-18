@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.8 — 2026-12-18
+
+- Channel pages scroll fully on TV now: Down from the tab row reaches the sort bar, Down again reaches the first video, and the Videos, Shorts, Live, Playlists, Posts and About tabs all scroll down and back up with the remote — the previous route never reached the cards below Latest and Oldest
+
 ## 1.1.7 — 2026-12-18
 
 - TV Up Next no longer refreshes while you browse it: the controls stay up while the rail is open, new videos keep adding in the same row without moving focus or scroll, Back closes only Up Next and returns to the playing video, and reopening lands back on the card you left

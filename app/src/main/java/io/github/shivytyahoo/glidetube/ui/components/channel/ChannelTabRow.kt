@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadDownKeyTo
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -28,11 +29,22 @@ internal fun ChannelTabRow(
     selectedIndex: Int,
     tabs: List<String>,
     onTabSelected: (Int) -> Unit,
+    /** Where Down from the tabs goes: the filter bar when one shows, else the tab's content. */
+    downFocus: FocusRequester? = null,
+    /** The open tab, so Up out of the content can land back on it. */
+    selectedTabFocus: FocusRequester = remember { FocusRequester() },
 ) {
-    val selectedTabFocus = remember { FocusRequester() }
     val dpad = LocalDpadNavigation.current
     // A scrollable tab row sizes its divider to the tabs, which on a tablet ends mid-screen.
-    Column(modifier = Modifier.fillMaxWidth()) {
+    // Down is intercepted by key, as in the filter bar: a geometric search from the tabs
+    // enters the pager group and can park focus on a neighbouring page instead of the
+    // open tab's content.
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .then(if (downFocus != null) Modifier.dpadDownKeyTo(downFocus) else Modifier),
+    ) {
         SecondaryScrollableTabRow(
             selectedTabIndex = selectedIndex,
             // A remote comes into the row on the open tab, not on whichever tab is nearest.

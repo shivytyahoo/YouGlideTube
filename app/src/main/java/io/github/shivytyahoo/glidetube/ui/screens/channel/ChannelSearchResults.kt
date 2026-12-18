@@ -33,6 +33,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadUpExitTo
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 
 @Composable
@@ -45,16 +46,31 @@ internal fun ChannelSearchResults(
     columnPreference: HomeFeedColumns,
     /** The Videos tab's own Down target, owned by ChannelContent — never the pager's. */
     contentFocus: FocusRequester,
+    /** Where Up out of the results goes: the filter bar's search field. */
+    upFocus: FocusRequester? = null,
     onVideoClick: (Video) -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit = {},
 ) {
+    val dpad = LocalDpadNavigation.current
+    // Loading, error and empty states carry the content requester too, so Down from the
+    // search field lands somewhere real instead of stranding focus in the field.
+    val stateFocus =
+        if (dpad) {
+            Modifier
+                .focusRequester(contentFocus)
+                .dpadUpExitTo(upFocus)
+                .dpadFocusGroup()
+        } else {
+            Modifier
+        }
     when {
         uiState.isSearching -> {
             Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .then(stateFocus)
                         .padding(top = topInset),
                 contentAlignment = Alignment.Center,
             ) { GlideLoadingIndicator() }
@@ -65,6 +81,7 @@ internal fun ChannelSearchResults(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .then(stateFocus)
                         .padding(top = topInset),
                 contentAlignment = Alignment.Center,
             ) {
@@ -81,6 +98,7 @@ internal fun ChannelSearchResults(
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .then(stateFocus)
                         .padding(top = topInset),
                 contentAlignment = Alignment.Center,
             ) {
@@ -118,6 +136,7 @@ internal fun ChannelSearchResults(
                         Modifier
                             .fillMaxSize()
                             .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                            .dpadUpExitTo(upFocus)
                             .dpadFocusGroup(),
                     contentPadding = padding,
                     verticalArrangement = Arrangement.spacedBy(plan.rowSpacing),

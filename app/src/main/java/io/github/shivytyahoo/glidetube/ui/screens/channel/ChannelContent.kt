@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.ui.screens.channel
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -204,6 +206,20 @@ internal fun ChannelContent(
 
     fun contentFocusFor(kind: ChannelTabKind) = tabContentFocus.getOrPut(kind) { FocusRequester() }
 
+    // The two stops above the content: the filter bar's first control and the open tab.
+    // Down walks tab row -> filter bar -> content and Up walks back, each step routed by
+    // key interception or group exit instead of a geometric search into the pager, which
+    // parked focus on a neighbouring page and left the open tab's cards unreachable.
+    val filterFocus = remember { FocusRequester() }
+    val selectedTabFocus = remember { FocusRequester() }
+    val contentUpFocus = if (showFilterBar) filterFocus else selectedTabFocus
+
+    // A tab switch made from inside the content (a shelf's More) settles on a new page
+    // while focus still sits in the old one; hand it to the new tab's content.
+    LaunchedEffect(settledTab.kind) {
+        if (dpad && contentHasFocus) contentFocusFor(settledTab.kind).requestFocus()
+    }
+
     val headerFoldSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     if (dpad) {
         LaunchedEffect(contentHasFocus, collapsingHeaderHeightPx) {
@@ -306,181 +322,208 @@ internal fun ChannelContent(
             val listPadding = PaddingValues(top = contentTopInset, bottom = flowBottomContentPadding())
             val tab = visibleTabs.getOrElse(page) { visibleTabs.first() }
 
-            when {
-                tab.isAbout -> {
-                    ChannelReadingPane {
-                        LazyColumn(
-                            state = aboutListState,
-                            modifier =
+            // Only the settled page may take D-pad focus. The pager keeps its neighbours
+            // composed, and a geometric search from the bars above — or Left/Right at a
+            // grid's edge — otherwise parks focus on an off-screen page, which is how the
+            // Videos grid below Latest/Oldest stayed unreachable while Home (the first
+            // page) scrolled fine.
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (dpad && page != pagerState.settledPage) {
                                 Modifier
-                                    .fillMaxSize()
-                                    .then(
-                                        if (dpad) {
-                                            Modifier
-                                                .focusRequester(contentFocusFor(tab.kind))
-                                                .dpadFocusHighlight()
-                                                .focusable()
-                                                .onKeyEvent { event ->
-                                                    if (event.type != KeyEventType.KeyDown) {
-                                                        false
-                                                    } else {
-                                                        when (event.key) {
-                                                            Key.DirectionDown -> {
-                                                                coroutineScope.launch {
-                                                                    aboutListState.animateScrollBy(ABOUT_SCROLL_STEP_PX)
-                                                                }
-                                                                true
-                                                            }
-
-                                                            Key.DirectionUp -> {
-                                                                if (aboutListState.firstVisibleItemIndex == 0 &&
-                                                                    aboutListState.firstVisibleItemScrollOffset == 0
-                                                                ) {
-                                                                    false
-                                                                } else {
+                                    .focusProperties { onEnter = { cancelFocusChange() } }
+                                    .focusGroup()
+                            } else {
+                                Modifier
+                            },
+                        ),
+            ) {
+                when {
+                    tab.isAbout -> {
+                        ChannelReadingPane {
+                            LazyColumn(
+                                state = aboutListState,
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .then(
+                                            if (dpad) {
+                                                Modifier
+                                                    .focusRequester(contentFocusFor(tab.kind))
+                                                    .dpadFocusHighlight()
+                                                    .focusable()
+                                                    .onKeyEvent { event ->
+                                                        if (event.type != KeyEventType.KeyDown) {
+                                                            false
+                                                        } else {
+                                                            when (event.key) {
+                                                                Key.DirectionDown -> {
                                                                     coroutineScope.launch {
-                                                                        aboutListState.animateScrollBy(-ABOUT_SCROLL_STEP_PX)
+                                                                        aboutListState.animateScrollBy(ABOUT_SCROLL_STEP_PX)
                                                                     }
                                                                     true
                                                                 }
-                                                            }
 
-                                                            else -> {
-                                                                false
+                                                                Key.DirectionUp -> {
+                                                                    if (aboutListState.firstVisibleItemIndex == 0 &&
+                                                                        aboutListState.firstVisibleItemScrollOffset == 0
+                                                                    ) {
+                                                                        contentUpFocus.requestFocus()
+                                                                        true
+                                                                    } else {
+                                                                        coroutineScope.launch {
+                                                                            aboutListState.animateScrollBy(-ABOUT_SCROLL_STEP_PX)
+                                                                        }
+                                                                        true
+                                                                    }
+                                                                }
+
+                                                                else -> {
+                                                                    false
+                                                                }
                                                             }
                                                         }
                                                     }
-                                                }
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                            contentPadding = listPadding,
-                        ) {
-                            item { ChannelAboutSection(header = header) }
-                            item { Spacer(Modifier.height(16.dp)) }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                contentPadding = listPadding,
+                            ) {
+                                item { ChannelAboutSection(header = header) }
+                                item { Spacer(Modifier.height(16.dp)) }
+                            }
                         }
                     }
-                }
 
-                uiState.searchActive && uiState.searchQuery.isNotBlank() && tab.kind != ChannelTabKind.Shorts -> {
-                    ChannelSearchResults(
-                        uiState = uiState,
-                        listState = searchListState,
-                        contentPadding = listPadding,
-                        topInset = contentTopInset,
-                        isGridView = isGridView,
-                        columnPreference = columnPreference,
-                        contentFocus = contentFocusFor(tab.kind),
-                        onVideoClick = onVideoClick,
-                        onRetry = { onSearchQueryChange(uiState.searchQuery) },
-                        onLoadMore = onLoadMoreSearch,
-                    )
-                }
-
-                tab.kind == ChannelTabKind.Posts -> {
-                    ChannelReadingPane(maxWidth = PostsPaneMaxWidth) {
-                        ChannelCommunityPosts(
-                            posts = communityUiState.posts,
-                            isLoading = communityUiState.isLoadingPosts,
-                            isLoadingMore = communityUiState.isLoadingMorePosts,
-                            hasMore = communityUiState.postsContinuation != null,
-                            errorLog = communityUiState.postsErrorLog,
-                            listState = postsListState,
+                    uiState.searchActive && uiState.searchQuery.isNotBlank() && tab.kind != ChannelTabKind.Shorts -> {
+                        ChannelSearchResults(
+                            uiState = uiState,
+                            listState = searchListState,
                             contentPadding = listPadding,
-                            onAuthorClick = { onChannelClick(header.id) },
-                            onCommentsClick = onCommunityPostComments,
-                            onShareClick = onCommunityPostShare,
-                            onLikeClick = onCommunityPostLike,
+                            topInset = contentTopInset,
+                            isGridView = isGridView,
+                            columnPreference = columnPreference,
+                            contentFocus = contentFocusFor(tab.kind),
+                            upFocus = contentUpFocus,
                             onVideoClick = onVideoClick,
-                            onLoadMore = onLoadMoreCommunityPosts,
-                            onRetry = onRetryCommunityPosts,
+                            onRetry = { onSearchQueryChange(uiState.searchQuery) },
+                            onLoadMore = onLoadMoreSearch,
                         )
                     }
-                }
 
-                tab.kind == ChannelTabKind.Home -> {
-                    FeedShelfSections(
-                        sections = tabStates[tab.kind]?.sections.orEmpty(),
-                        // The tab's own loading flag, not empty sections: a browse that failed
-                        // leaves sections empty, and empty sections read as "still loading"
-                        // would spin for ever with no error and no retry.
-                        isLoading = tabStates[tab.kind]?.isLoading == true,
-                        loadFailed = tabStates[tab.kind]?.loadFailed == true,
-                        onRetry = { onRetryTabLoad(tab.kind) },
-                        listState = homeListState,
-                        columnPreference = columnPreference,
-                        contentPadding = listPadding,
-                        topInset = contentTopInset,
-                        actions =
-                            FeedShelfActions(
+                    tab.kind == ChannelTabKind.Posts -> {
+                        ChannelReadingPane(maxWidth = PostsPaneMaxWidth) {
+                            ChannelCommunityPosts(
+                                posts = communityUiState.posts,
+                                isLoading = communityUiState.isLoadingPosts,
+                                isLoadingMore = communityUiState.isLoadingMorePosts,
+                                hasMore = communityUiState.postsContinuation != null,
+                                errorLog = communityUiState.postsErrorLog,
+                                listState = postsListState,
+                                contentPadding = listPadding,
+                                onAuthorClick = { onChannelClick(header.id) },
+                                onCommentsClick = onCommunityPostComments,
+                                onShareClick = onCommunityPostShare,
+                                onLikeClick = onCommunityPostLike,
                                 onVideoClick = onVideoClick,
-                                onShortClick = onShortClick,
-                                onPlaylistClick = onPlaylistClick,
-                                canOpenSection = { section -> sectionTarget(section, visibleTabs) != null },
-                                subscribedChannelIds = subscribedChannelIds,
-                                onSubscribeChannel = onSubscribeChannel,
-                                onSectionMore = { section ->
-                                    when (val target = sectionTarget(section, visibleTabs)) {
-                                        is SectionTarget.Playlist -> {
-                                            onPlaylistClick(target.playlistId)
-                                        }
+                                onLoadMore = onLoadMoreCommunityPosts,
+                                onRetry = onRetryCommunityPosts,
+                                contentFocus = contentFocusFor(tab.kind),
+                                upFocus = contentUpFocus,
+                            )
+                        }
+                    }
 
-                                        is SectionTarget.Tab -> {
-                                            coroutineScope.launch { pagerState.animateScrollToPage(target.index) }
-                                        }
+                    tab.kind == ChannelTabKind.Home -> {
+                        FeedShelfSections(
+                            sections = tabStates[tab.kind]?.sections.orEmpty(),
+                            // The tab's own loading flag, not empty sections: a browse that failed
+                            // leaves sections empty, and empty sections read as "still loading"
+                            // would spin for ever with no error and no retry.
+                            isLoading = tabStates[tab.kind]?.isLoading == true,
+                            loadFailed = tabStates[tab.kind]?.loadFailed == true,
+                            onRetry = { onRetryTabLoad(tab.kind) },
+                            contentFocus = contentFocusFor(tab.kind),
+                            upFocus = contentUpFocus,
+                            listState = homeListState,
+                            columnPreference = columnPreference,
+                            contentPadding = listPadding,
+                            topInset = contentTopInset,
+                            actions =
+                                FeedShelfActions(
+                                    onVideoClick = onVideoClick,
+                                    onShortClick = onShortClick,
+                                    onPlaylistClick = onPlaylistClick,
+                                    canOpenSection = { section -> sectionTarget(section, visibleTabs) != null },
+                                    subscribedChannelIds = subscribedChannelIds,
+                                    onSubscribeChannel = onSubscribeChannel,
+                                    onSectionMore = { section ->
+                                        when (val target = sectionTarget(section, visibleTabs)) {
+                                            is SectionTarget.Playlist -> {
+                                                onPlaylistClick(target.playlistId)
+                                            }
 
-                                        null -> {
-                                            Unit
-                                        }
-                                    }
-                                },
-                            ),
-                        slots =
-                            FeedShelfSlots(
-                                post = { post, compact ->
-                                    CommunityPostCard(
-                                        post = post,
-                                        onAuthorClick = { onChannelClick(header.id) },
-                                        onCommentsClick = { onCommunityPostComments(post) },
-                                        onShareClick = { onCommunityPostShare(post) },
-                                        onLikeClick = { onCommunityPostLike(post) },
-                                        onVideoClick = onVideoClick,
-                                        showDivider = !compact,
-                                        compact = compact,
-                                        modifier = if (compact) Modifier.padding(bottom = 4.dp) else Modifier,
-                                    )
-                                },
-                                channelRow = { channel, isSubscribed ->
-                                    ChannelRow(
-                                        channel = channel,
-                                        onClick = { onChannelClick(channel.id) },
-                                        isSubscribed = isSubscribed,
-                                        onSubscribeClick = { onSubscribeChannel(channel, true) },
-                                        onUnsubscribeClick = { onSubscribeChannel(channel, false) },
-                                    )
-                                },
-                            ),
-                    )
-                }
+                                            is SectionTarget.Tab -> {
+                                                coroutineScope.launch { pagerState.animateScrollToPage(target.index) }
+                                            }
 
-                else -> {
-                    val items = tabStates[tab.kind]?.items?.collectAsLazyPagingItems()
-                    ChannelTabItems(
-                        pagingItems = items,
-                        kind = tab.kind,
-                        isGridView = isGridView,
-                        columnPreference = columnPreference,
-                        hasFilterBar = tabStates[tab.kind]?.filters.orEmpty().isNotEmpty(),
-                        listState = listStateFor(tab.kind),
-                        contentPadding = listPadding,
-                        topInset = contentTopInset,
-                        contentFocus = contentFocusFor(tab.kind),
-                        onVideoClick = onVideoClick,
-                        onShortClick = onShortClick,
-                        onPlaylistClick = onPlaylistClick,
-                        onChannelClick = onChannelClick,
-                    )
+                                            null -> {
+                                                Unit
+                                            }
+                                        }
+                                    },
+                                ),
+                            slots =
+                                FeedShelfSlots(
+                                    post = { post, compact ->
+                                        CommunityPostCard(
+                                            post = post,
+                                            onAuthorClick = { onChannelClick(header.id) },
+                                            onCommentsClick = { onCommunityPostComments(post) },
+                                            onShareClick = { onCommunityPostShare(post) },
+                                            onLikeClick = { onCommunityPostLike(post) },
+                                            onVideoClick = onVideoClick,
+                                            showDivider = !compact,
+                                            compact = compact,
+                                            modifier = if (compact) Modifier.padding(bottom = 4.dp) else Modifier,
+                                        )
+                                    },
+                                    channelRow = { channel, isSubscribed ->
+                                        ChannelRow(
+                                            channel = channel,
+                                            onClick = { onChannelClick(channel.id) },
+                                            isSubscribed = isSubscribed,
+                                            onSubscribeClick = { onSubscribeChannel(channel, true) },
+                                            onUnsubscribeClick = { onSubscribeChannel(channel, false) },
+                                        )
+                                    },
+                                ),
+                        )
+                    }
+
+                    else -> {
+                        val items = tabStates[tab.kind]?.items?.collectAsLazyPagingItems()
+                        ChannelTabItems(
+                            pagingItems = items,
+                            kind = tab.kind,
+                            isGridView = isGridView,
+                            columnPreference = columnPreference,
+                            hasFilterBar = tabStates[tab.kind]?.filters.orEmpty().isNotEmpty(),
+                            listState = listStateFor(tab.kind),
+                            contentPadding = listPadding,
+                            topInset = contentTopInset,
+                            contentFocus = contentFocusFor(tab.kind),
+                            upFocus = contentUpFocus,
+                            onVideoClick = onVideoClick,
+                            onShortClick = onShortClick,
+                            onPlaylistClick = onPlaylistClick,
+                            onChannelClick = onChannelClick,
+                        )
+                    }
                 }
             }
         }
@@ -521,6 +564,8 @@ internal fun ChannelContent(
                     onTabSelected = { idx ->
                         coroutineScope.launch { pagerState.animateScrollToPage(idx) }
                     },
+                    downFocus = if (showFilterBar) filterFocus else contentFocusFor(settledTab.kind),
+                    selectedTabFocus = selectedTabFocus,
                 )
                 if (showFilterBar) {
                     ChannelFilterBar(
@@ -534,6 +579,7 @@ internal fun ChannelContent(
                         onSearchToggle = onSearchToggle,
                         onSearchQueryChange = onSearchQueryChange,
                         contentFocus = contentFocusFor(settledTab.kind),
+                        filterFocus = filterFocus,
                     )
                 }
             }

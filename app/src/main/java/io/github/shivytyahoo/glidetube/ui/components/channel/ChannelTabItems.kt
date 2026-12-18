@@ -44,6 +44,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadUpExitTo
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 
 /**
@@ -65,24 +66,43 @@ internal fun ChannelTabItems(
     topInset: Dp,
     /** This tab's own Down target, owned by ChannelContent — never the pager's. */
     contentFocus: FocusRequester,
+    /** Where Up out of the grid goes: the filter bar, or the tab row when there is none. */
+    upFocus: FocusRequester? = null,
     onVideoClick: (Video) -> Unit,
     onShortClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
     onChannelClick: (String) -> Unit,
 ) {
     if (pagingItems == null || pagingItems.loadState.refresh is LoadState.Loading) {
-        GlideLoadingIndicator(modifier = Modifier.padding(top = topInset))
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = topInset)
+                    .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                    .dpadUpExitTo(upFocus)
+                    .dpadFocusGroup(),
+        ) { GlideLoadingIndicator() }
         return
     }
 
     // A refresh that failed is not an empty tab: it gets an error with retry, not the
     // "no videos found" empty state.
     if (pagingItems.loadState.refresh is LoadState.Error) {
-        GlideErrorState(
-            error = stringResource(R.string.error_failed_to_load_channel),
-            onRetry = pagingItems::retry,
-            modifier = Modifier.padding(top = topInset),
-        )
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = topInset)
+                    .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                    .dpadUpExitTo(upFocus)
+                    .dpadFocusGroup(),
+        ) {
+            GlideErrorState(
+                error = stringResource(R.string.error_failed_to_load_channel),
+                onRetry = pagingItems::retry,
+            )
+        }
         return
     }
 
@@ -91,7 +111,10 @@ internal fun ChannelTabItems(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .padding(top = topInset),
+                    .padding(top = topInset)
+                    .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                    .dpadUpExitTo(upFocus)
+                    .dpadFocusGroup(),
             contentAlignment = Alignment.Center,
         ) { GlideEmptyState(title = stringResource(kind.emptyLabel())) }
         return
@@ -134,6 +157,7 @@ internal fun ChannelTabItems(
                 Modifier
                     .fillMaxSize()
                     .then(if (LocalDpadNavigation.current) Modifier.focusRequester(contentFocus) else Modifier)
+                    .dpadUpExitTo(upFocus)
                     .dpadFocusGroup(),
             contentPadding = padding,
             horizontalArrangement = Arrangement.spacedBy(if (isShorts) ShortCardDefaults.Spacing else 0.dp),

@@ -159,6 +159,44 @@ fun Modifier.skipDpadFocus(): Modifier = if (LocalDpadNavigation.current) focusP
 fun Modifier.dpadDownTo(target: FocusRequester): Modifier = if (LocalDpadNavigation.current) focusProperties { down = target } else this
 
 /**
+ * Sends Down from any focusable inside this container into [target], by intercepting the key
+ * before the focused child sees it. Unlike [dpadDownTo] on the container itself — whose
+ * focusProperties only bind to a focus target in the same modifier chain, so a bar full of
+ * chips never inherited them and Down fell back to a geometric search that landed on a
+ * neighbouring pager page — this works for every control the container holds. A no-op
+ * unless [LocalDpadNavigation] is on.
+ */
+@Composable
+fun Modifier.dpadDownKeyTo(target: FocusRequester): Modifier =
+    if (LocalDpadNavigation.current) {
+        onPreviewKeyEvent { event ->
+            if (event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown) {
+                target.requestFocus()
+                true
+            } else {
+                false
+            }
+        }
+    } else {
+        this
+    }
+
+/**
+ * Sends Up out of this focus group into [target] — the bar above the content — instead of
+ * leaving the exit to a geometric search that can land on a neighbouring pager page.
+ * A no-op unless [LocalDpadNavigation] is on.
+ */
+@Composable
+fun Modifier.dpadUpExitTo(target: FocusRequester?): Modifier =
+    if (LocalDpadNavigation.current && target != null) {
+        focusProperties {
+            onExit = { if (requestedFocusDirection == FocusDirection.Up) target.requestFocus() }
+        }
+    } else {
+        this
+    }
+
+/**
  * Lets a remote reach a shelf's full-width header from the row of cards under it. The D-pad picks the
  * nearest item by centre, and a card always lines up better with the cards of the next shelf than with
  * a header spanning the page, so the header was skipped both ways. Down into the row from above stops

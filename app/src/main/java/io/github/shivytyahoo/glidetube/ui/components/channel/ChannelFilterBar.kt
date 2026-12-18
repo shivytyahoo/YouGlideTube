@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -41,7 +42,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelFilterGrou
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDropdownFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
-import io.github.shivytyahoo.glidetube.ui.components.shared.dpadDownTo
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadDownKeyTo
 
 /**
  * A tab's filter bar. YouTube ships two controls here and they are not interchangeable: a sort menu
@@ -61,15 +62,19 @@ internal fun ChannelFilterBar(
     onSearchQueryChange: (String) -> Unit = {},
     /** This tab's own grid, for routing Down from the bar's controls on a D-pad. */
     contentFocus: FocusRequester,
+    /** The bar's first control, so Down from the tab row and Up from the grid land here. */
+    filterFocus: FocusRequester = androidx.compose.runtime.remember { FocusRequester() },
 ) {
     // The bar is laid over the pager's scrolling content, so on a D-pad Down from its
-    // controls is routed into that content explicitly — the same overlay geometry
-    // MusicHeroTopBar already bridges with dpadDownTo.
+    // controls is routed into that content explicitly, by key interception: focusProperties
+    // on this Row never reached the chips inside it, so Down used to fall back to a
+    // geometric search that parked focus on a neighbouring pager page and the grid below
+    // Latest/Oldest was never reached.
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .dpadDownTo(contentFocus)
+                .dpadDownKeyTo(contentFocus)
                 .padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -82,6 +87,7 @@ internal fun ChannelFilterBar(
                     Modifier
                         .weight(1f)
                         .padding(horizontal = 8.dp),
+                focusRequester = filterFocus,
             )
             IconButton(onClick = onSearchToggle) {
                 Icon(
@@ -115,6 +121,12 @@ internal fun ChannelFilterBar(
                     items = controls,
                     key = { (groupIndex, optionIndex) -> "f_${groupIndex}_$optionIndex" },
                 ) { (groupIndex, optionIndex) ->
+                    val firstControl =
+                        if (groupIndex == controls.first().first && optionIndex == controls.first().second) {
+                            Modifier.focusRequester(filterFocus)
+                        } else {
+                            Modifier
+                        }
                     val group = filterGroups[groupIndex]
                     val chosen = selected.getOrElse(groupIndex) { -1 }
                     if (optionIndex < 0) {
@@ -122,6 +134,7 @@ internal fun ChannelFilterBar(
                             group = group,
                             selectedIndex = chosen,
                             onSelected = { option -> onFilterSelected(groupIndex, option) },
+                            modifier = firstControl,
                         )
                     } else {
                         val option = group.options[optionIndex]
@@ -129,6 +142,7 @@ internal fun ChannelFilterBar(
                             label = option.label,
                             selected = optionIndex == chosen,
                             onClick = { onFilterSelected(groupIndex, optionIndex) },
+                            modifier = firstControl,
                         )
                     }
                 }
@@ -152,6 +166,7 @@ private fun ChannelFilterDropdown(
     group: ChannelFilterGroup,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val activeIndex = if (selectedIndex >= 0) selectedIndex else group.selectedIndex.coerceAtLeast(0)
@@ -166,6 +181,7 @@ private fun ChannelFilterDropdown(
             label = label,
             selected = selectedIndex >= 0,
             onClick = { expanded = true },
+            modifier = modifier,
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             group.options.forEachIndexed { index, option ->

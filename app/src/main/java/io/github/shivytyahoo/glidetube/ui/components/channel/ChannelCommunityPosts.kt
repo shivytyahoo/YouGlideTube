@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
@@ -22,6 +24,9 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFeedProgress
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadUpExitTo
 import io.github.shivytyahoo.glidetube.ui.screens.channel.ChannelRequestErrorState
 
 @Composable
@@ -41,10 +46,24 @@ internal fun ChannelCommunityPosts(
     onLoadMore: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** This tab's own Down target, owned by ChannelContent — never the pager's. */
+    contentFocus: FocusRequester? = null,
+    /** Where Up out of the posts goes: the tab row. */
+    upFocus: FocusRequester? = null,
 ) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxSize(),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .then(
+                    if (LocalDpadNavigation.current && contentFocus != null) {
+                        Modifier.focusRequester(contentFocus)
+                    } else {
+                        Modifier
+                    },
+                ).dpadUpExitTo(upFocus)
+                .dpadFocusGroup(),
         contentPadding = contentPadding,
     ) {
         when {

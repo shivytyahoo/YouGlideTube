@@ -39,6 +39,8 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -109,17 +111,35 @@ fun FeedShelfSections(
     /** The tab's browse failed: show an error with retry, never a spinner on empty sections. */
     loadFailed: Boolean = false,
     onRetry: () -> Unit = {},
+    /** The channel Home tab's own Down target; null on surfaces entered geometrically. */
+    contentFocus: FocusRequester? = null,
+    /** Where Up out of the shelves goes: the channel tab row. */
+    upFocus: FocusRequester? = null,
 ) {
     val renderable = remember(sections, slots) { sections.filter { it.hasRenderableItems(slots) } }
     if (renderable.isEmpty()) {
-        if (loadFailed) {
-            GlideErrorState(
-                error = stringResource(R.string.error_failed_to_load_channel),
-                onRetry = onRetry,
-                modifier = Modifier.padding(top = topInset),
-            )
-        } else if (isLoading) {
-            GlideLoadingIndicator(modifier = Modifier.padding(top = topInset))
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = topInset)
+                    .then(
+                        if (LocalDpadNavigation.current && contentFocus != null) {
+                            Modifier.focusRequester(contentFocus)
+                        } else {
+                            Modifier
+                        },
+                    ).dpadUpExitTo(upFocus)
+                    .dpadFocusGroup(),
+        ) {
+            if (loadFailed) {
+                GlideErrorState(
+                    error = stringResource(R.string.error_failed_to_load_channel),
+                    onRetry = onRetry,
+                )
+            } else if (isLoading) {
+                GlideLoadingIndicator()
+            }
         }
         return
     }
@@ -143,6 +163,13 @@ fun FeedShelfSections(
             modifier =
                 Modifier
                     .fillMaxSize()
+                    .then(
+                        if (LocalDpadNavigation.current && contentFocus != null) {
+                            Modifier.focusRequester(contentFocus)
+                        } else {
+                            Modifier
+                        },
+                    ).dpadUpExitTo(upFocus)
                     .dpadFocusGroup(),
             contentPadding = padding,
             verticalArrangement = Arrangement.spacedBy(if (feedLayout.columns > 1) feedLayout.cardSpacing else 0.dp),
