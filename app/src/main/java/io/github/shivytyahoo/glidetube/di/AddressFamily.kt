@@ -65,20 +65,23 @@ class AddressFamilyDns(
      * flight still fills the cache when it eventually answers.
      */
     private fun resolve(hostname: String): List<InetAddress> {
+        // Keyed by delegate too: production delegates are the one system resolver,
+        // while a different delegate must never be served another's cached answer.
+        val key = System.identityHashCode(delegate).toString() + "|" + hostname
         val now = System.currentTimeMillis()
-        cache[hostname]?.takeIf { now - it.first < CACHE_TTL_MS }?.let { return it.second }
+        cache[key]?.takeIf { now - it.first < CACHE_TTL_MS }?.let { return it.second }
         val flight =
-            inFlight.computeIfAbsent(hostname) {
+            inFlight.computeIfAbsent(key) {
                 FutureTask<List<InetAddress>> {
                     val resolved = delegate.lookup(hostname)
-                    cache[hostname] = System.currentTimeMillis() to resolved
+                    cache[key] = System.currentTimeMillis() to resolved
                     resolved
                 }.also { task ->
                     executor.execute {
                         try {
                             task.run()
                         } finally {
-                            inFlight.remove(hostname, task)
+                            inFlight.remove(key, task)
                         }
                     }
                 }
@@ -86,12 +89,12 @@ class AddressFamilyDns(
         return try {
             flight.get(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
-            cache[hostname]?.second ?: throw UnknownHostException("DNS lookup timed out for $hostname")
+            cache[key]?.second ?: throw UnknownHostException("DNS lookup timed out for $hostname")
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            cache[hostname]?.second ?: throw UnknownHostException("DNS lookup interrupted for $hostname")
+            cache[key]?.second ?: throw UnknownHostException("DNS lookup interrupted for $hostname")
         } catch (e: Exception) {
-            cache[hostname]?.second ?: throw (e.cause as? UnknownHostException ?: UnknownHostException(hostname))
+            cache[key]?.second ?: throw (e.cause as? UnknownHostException ?: UnknownHostException(hostname))
         }
     }
 
