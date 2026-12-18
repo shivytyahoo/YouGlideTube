@@ -22,6 +22,8 @@
   <sub><code>YouGlideTube.apk</code> · one universal APK for Android phones, tablets and Android TV · Android 8.0 (API 26) or newer</sub>
 </p>
 
+<p align="center"><a href="https://shivytyahoo.github.io/YouGlideTube/"><b>🌐 Website — downloads, F-Droid repo and details</b></a></p>
+
 ## About
 
 **YouGlideTube** is a fast, buttery-smooth YouTube client for Android by
