@@ -188,6 +188,7 @@ class AccountPlaylists
 
         private companion object {
             const val MAX_PAGES = 5
+            const val AGGREGATION_TTL_MS = 60_000L
         }
     }
 

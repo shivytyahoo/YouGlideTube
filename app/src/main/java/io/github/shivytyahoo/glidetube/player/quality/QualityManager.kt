@@ -899,10 +899,9 @@ class QualityManager(
             // viewport-capped back down by the Auto defaults, and the tapped family
             // leads the mime preference so the selector lands on that rung, not a
             // same-height rung in another family.
-            val targetMime = targetStream?.format?.sampleMimeType
             val mimeTypes =
-                if (targetMime != null) {
-                    arrayOf(targetMime, *(tvMimeTypes ?: PlayerConfig.PREFERRED_VIDEO_MIME_TYPES))
+                if (targetStream != null && tvMimeTypes == null) {
+                    VideoCodecUtils.preferredVideoMimeTypes(VideoCodecUtils.codecKeyFromStream(targetStream))
                 } else {
                     tvMimeTypes ?: PlayerConfig.PREFERRED_VIDEO_MIME_TYPES
                 }
