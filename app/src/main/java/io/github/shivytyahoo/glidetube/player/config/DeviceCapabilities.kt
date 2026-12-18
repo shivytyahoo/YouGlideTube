@@ -156,6 +156,13 @@ object DeviceCapabilities {
         return orderCodecFamilies(probes)
     }
 
+    /** True when a hardware decoder on this device plays 2160p at 60 or 30 fps. */
+    fun supports2160Decode(): Boolean =
+        MIME_TYPE_BY_CODEC_KEY.values.any { mime ->
+            decodes(mime, PlayerConfig.MAX_VIDEO_WIDTH, PlayerConfig.MAX_VIDEO_HEIGHT, 60) ||
+                decodes(mime, PlayerConfig.MAX_VIDEO_WIDTH, PlayerConfig.MAX_VIDEO_HEIGHT, PROBE_FRAME_RATE)
+        }
+
     /** The track selector's mime order on TV: the hardware-probed family order, then the rest. */
     fun tvOrderedMimeTypes(): Array<String> {
         val ordered = tvCodecOrder().mapNotNull { MIME_TYPE_BY_CODEC_KEY[it] }

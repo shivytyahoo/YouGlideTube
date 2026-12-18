@@ -4,6 +4,8 @@ import android.app.ActivityManager
 import android.content.Context
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import io.github.shivytyahoo.glidetube.platform.DeviceFormFactor
+import io.github.shivytyahoo.glidetube.platform.DeviceFormFactorDetector
 
 /**
  * The largest frame the track selector may pick: never above 4K, lower on a small app heap —
@@ -12,6 +14,12 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 data class VideoSizeCap(
     val maxWidth: Int,
     val maxHeight: Int,
+    /**
+     * Whether the selector also constrains picks to the physical display size. A TV
+     * whose panel is 2160p often reports a 1080p display mode for its UI; constraining
+     * to that mode would cap Auto at 1080p on a 4K panel, so the TV-lifted cap clears it.
+     */
+    val constrainToViewport: Boolean = true,
 ) {
     companion object {
         val UHD = VideoSizeCap(PlayerConfig.MAX_VIDEO_WIDTH, PlayerConfig.MAX_VIDEO_HEIGHT)
@@ -29,18 +37,39 @@ data class VideoSizeCap(
                 else -> UHD
             }
 
+        /**
+         * The cap Auto really plays under. A TV whose hardware decoder plays 2160p is
+         * not heap-capped to 1080p: decoder buffers are native, the byte budget guards
+         * the heap, and the heap cap alone made Auto 4K unreachable on a 2 GB TV however
+         * fast the link was. Phones keep the heap cap; 8K still needs a decoder claim
+         * on a heap that already allows UHD.
+         */
+        fun resolve(
+            heapCap: VideoSizeCap,
+            isTv: Boolean,
+            supports2160Decode: Boolean,
+            supports8kDecode: Boolean,
+        ): VideoSizeCap =
+            when {
+                heapCap == UHD && supports8kDecode -> UHD8K
+                isTv && supports2160Decode -> UHD.copy(constrainToViewport = false)
+                else -> heapCap
+            }
+
         fun forDevice(context: Context): VideoSizeCap {
             val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val cap =
+            val heapCap =
                 forHeap(
                     memoryClassMb = activityManager?.memoryClass ?: 256,
                     isLowRamDevice = activityManager?.isLowRamDevice == true,
                 )
-            // The heap cap is a floor on ambition, not a decoder claim: lift it to 8K only
-            // when a decoder on this device actually plays 8K, so Auto never climbs to a
-            // size the device cannot decode. A manual 4320p pin already escapes the cap,
-            // as before, and the HDR/10-bit ladder separation is untouched.
-            return if (cap == UHD && DeviceCapabilities.supports8kDecode()) UHD8K else cap
+            val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
+            return resolve(
+                heapCap = heapCap,
+                isTv = isTv,
+                supports2160Decode = isTv && DeviceCapabilities.supports2160Decode(),
+                supports8kDecode = heapCap == UHD && DeviceCapabilities.supports8kDecode(),
+            )
         }
     }
 }
@@ -56,7 +85,7 @@ fun DefaultTrackSelector.Parameters.Builder.resetVideoSizeTo(cap: VideoSizeCap):
         clearVideoSizeConstraints()
         setMinVideoSize(0, 0)
         setMaxVideoSize(cap.maxWidth, cap.maxHeight)
-        setViewportSizeToPhysicalDisplaySize(true)
+        setViewportSizeToPhysicalDisplaySize(cap.constrainToViewport)
     }
 
 /** Automatic quality: any size up to the device cap, no forced bitrate, the default codec order. */

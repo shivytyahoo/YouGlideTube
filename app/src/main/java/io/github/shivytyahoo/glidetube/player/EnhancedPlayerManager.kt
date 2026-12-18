@@ -695,7 +695,9 @@ class EnhancedPlayerManager private constructor() {
 
     /**
      * The ladder filter for Auto: a rung is out when its short side is taller than the
-     * screen's short side, or when no hardware decoder plays it at its size and frame rate.
+     * screen's short side (phones only — a 4K TV often reports a 1080p UI display mode,
+     * and filtering on it removed every 2160p rung from Auto), or when no hardware
+     * decoder plays it at its size and frame rate.
      * A rung without dimensions to judge by is kept — the manifest builder drops it anyway
      * when it cannot be described. On TV a rung whose frame rate is unknown is judged at
      * 60 fps, never by size alone: a 2160p30-only decoder must not pass for a 60 fps video.
@@ -717,7 +719,7 @@ class EnhancedPlayerManager private constructor() {
             val height = itag?.height ?: 0
             if (width <= 0 || height <= 0) {
                 true
-            } else if (screenShortSide > 0 && minOf(width, height) > screenShortSide) {
+            } else if (!isTv && screenShortSide > 0 && minOf(width, height) > screenShortSide) {
                 false
             } else {
                 val mime = VideoCodecUtils.mimeTypeForCodecKey(VideoCodecUtils.codecKeyFromStream(stream))

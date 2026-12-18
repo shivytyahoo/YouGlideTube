@@ -50,6 +50,36 @@ class AdaptiveTrackSelectorDefaultsTest {
     }
 
     @Test
+    fun `a TV that hardware-decodes 2160p is not heap-capped to 1080p`() {
+        // The 2 GB TV combination: 256 MB heap cap, but a real 2160p decoder. Auto
+        // must be allowed to climb to 2160p, unconstrained by a 1080p UI display mode.
+        val cap =
+            VideoSizeCap.resolve(
+                heapCap = VideoSizeCap(1920, 1080),
+                isTv = true,
+                supports2160Decode = true,
+                supports8kDecode = false,
+            )
+        assertThat(cap.maxWidth).isEqualTo(3840)
+        assertThat(cap.maxHeight).isEqualTo(2160)
+        assertThat(cap.constrainToViewport).isFalse()
+
+        val params = adaptiveTrackSelectorDefaults(manualLivePick(), cap).build()
+        assertThat(params.maxVideoHeight).isEqualTo(2160)
+        assertThat(params.isViewportSizeLimitedByPhysicalDisplaySize).isFalse()
+    }
+
+    @Test
+    fun `a small-heap phone and a TV without 2160p decode keep the heap cap`() {
+        assertThat(
+            VideoSizeCap.resolve(VideoSizeCap(1920, 1080), isTv = false, supports2160Decode = true, supports8kDecode = false),
+        ).isEqualTo(VideoSizeCap(1920, 1080))
+        assertThat(
+            VideoSizeCap.resolve(VideoSizeCap(1920, 1080), isTv = true, supports2160Decode = false, supports8kDecode = false),
+        ).isEqualTo(VideoSizeCap(1920, 1080))
+    }
+
+    @Test
     fun `the heap cap tightens on smaller heaps`() {
         assertThat(VideoSizeCap.forHeap(memoryClassMb = 192, isLowRamDevice = false)).isEqualTo(VideoSizeCap(1920, 1080))
         assertThat(VideoSizeCap.forHeap(memoryClassMb = 512, isLowRamDevice = true)).isEqualTo(VideoSizeCap(1920, 1080))

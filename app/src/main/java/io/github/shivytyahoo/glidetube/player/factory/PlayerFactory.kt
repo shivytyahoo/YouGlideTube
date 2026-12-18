@@ -201,7 +201,7 @@ class PlayerFactory {
                     .setAllowMultipleAdaptiveSelections(true)
                     .setForceHighestSupportedBitrate(false)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                    .setViewportSizeToPhysicalDisplaySize(context, true)
+                    .setViewportSizeToPhysicalDisplaySize(context, videoSizeCap.constrainToViewport)
                     .setMaxVideoSize(videoSizeCap.maxWidth, videoSizeCap.maxHeight)
 
             when (prefs.audioLanguage) {

@@ -268,14 +268,16 @@ object PlayerConfig {
      * replaces (8 s min, 18 s max, 4 MB byte target) banked only ~8 s ahead at any rung above
      * ~4 Mbps — the byte target binds first — so one network hiccup drained the buffer, and
      * the 30 s climb gate could never be reached inside an 18 s window: Auto stayed at the
-     * start-low rung forever and a manual pin stuttered on the shallow buffer. 15 s/45 s with
+     * start-low rung forever and a manual pin stuttered on the shallow buffer. 20 s/45 s with
      * a 48 MB target banks a real cushion at 2160p VP9 (~27 s at 14 Mbps) while staying
      * inside a third of a 256 MB heap, and keeps every climb gate inside the window.
+     * Resuming after a rebuffer waits for 5 s banked, not 3 s, so one dip does not
+     * stall-loop on a nearly empty buffer.
      */
-    const val LOW_RAM_TV_MIN_BUFFER_MS = 15_000
+    const val LOW_RAM_TV_MIN_BUFFER_MS = 20_000
     const val LOW_RAM_TV_MAX_BUFFER_MS = 45_000
     const val LOW_RAM_TV_TARGET_BUFFER_BYTES = 48 * 1024 * 1024
-    const val LOW_RAM_TV_REBUFFER_MS = 3_000
+    const val LOW_RAM_TV_REBUFFER_MS = 5_000
 
     /**
      * Buffer that must be ahead before Auto climbs a rung on TV. The phone gate (30 s) sits
