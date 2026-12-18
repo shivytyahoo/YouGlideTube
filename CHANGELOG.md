@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.8 — 2026-12-18
+## 1.1.8 (Stable) — 2026-12-18
 
 - Channel pages scroll fully on TV now: Down from the tab row reaches the sort bar, Down again reaches the first video, and the Videos, Shorts, Live, Playlists, Posts and About tabs all scroll down and back up with the remote — the previous route never reached the cards below Latest and Oldest
 
