@@ -208,7 +208,7 @@ private fun TvUpNextQueueSection(
         onNearEnd = null,
         focusPadding = focusPadding,
         listState = listState,
-        focusedVideoId = effectiveFocusedVideoId,
+        focusedVideoId = focusedVideoId,
         onFocusedVideoChanged = onFocusedVideoChanged,
     )
 }
@@ -238,7 +238,7 @@ private fun TvUpNextRelatedSection(
         onNearEnd = onLoadMoreRelated,
         focusPadding = focusPadding,
         listState = listState,
-        focusedVideoId = effectiveFocusedVideoId,
+        focusedVideoId = focusedVideoId,
         onFocusedVideoChanged = onFocusedVideoChanged,
         onAnchorChanged = onAnchorChanged,
     )
