@@ -1749,6 +1749,8 @@ class EnhancedPlayerManager private constructor() {
         playWhenReady: Boolean,
     ): Boolean {
         autoNextLog("loadMediaInternal audioOnly=$audioOnly preserve=$preservePosition local=${localFilePath != null}")
+        // A warm from the previous video/switch must not compete with this load.
+        qualityRungWarmer?.cancel()
         preload.clear()
         if (audioOnly || audioOnlyMode.isActive) {
             setVideoTracksDisabled(true)
@@ -1842,6 +1844,9 @@ class EnhancedPlayerManager private constructor() {
             qualityManager?.logPlayStall(currentVideoId, videoStream ?: currentVideoStream, -1L)
         }
         qualityManager?.isMultiRungDashSource = result && mediaLoader?.lastSourceWasMultiRungDash == true
+        // Snapshot the ladder this load actually carries, so a later quality tap is
+        // judged against the loaded manifest, not a recomputed one.
+        qualityManager?.setLoadedLadder(if (result) ladder else emptyList())
         // A reload rebuilt the ladder in a new family: re-apply the pin constraint to it.
         if (result) {
             qualityManager?.applyPinConstraint()
@@ -2860,6 +2865,7 @@ class EnhancedPlayerManager private constructor() {
         qualityManager?.setCurrentStream(currentVideoStream)
         qualityManager?.isAdaptiveLadderActive = AdaptiveDashManifest.build(ladder, data.durationSeconds) != null
         qualityManager?.isMultiRungDashSource = qualityManager?.isAdaptiveLadderActive == true
+        qualityManager?.setLoadedLadder(if (qualityManager?.isAdaptiveLadderActive == true) ladder else emptyList())
         // Start-low, as in setStreams: the preloaded ladder's anchor is its top rung, so cap
         // the rendered rung at the capped pick before the promoted source plays.
         if (data.videoStream == null && qualityManager?.isAdaptiveLadderActive == true) {

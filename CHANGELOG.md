@@ -2,6 +2,11 @@
 
 ## 1.1.8 (Stable) — 2026-12-18
 
+- Home no longer stalls for minutes on a bad network moment: feed requests carry a short time budget with a single retry, name lookups are cached and time-bounded, duplicate requests share one call, guide and library preloads wait for Home, and returning to the app restarts a load that went stale in the background
+- Watch Later, Liked videos and Liked music load their videos again: the account session identity is captured and kept with the account, and an empty answer retries through the same views the site itself uses
+- Changing quality no longer throws the buffer away: every quality in every codec family stays in the loaded ladder, switches move inside it, and a manually chosen quality still stays locked — including 2160p and 4320p above the screen size
+- Playback fetches segments the fast way, with the byte range in the request itself over keep-alive connections, and a refused segment retries the same range instead of breaking playback
+- Notifications come through the same inbox the site's bell uses, read and dismissed entries stay visible with the badge cleared, and the badge no longer re-posts on every change
 - Channel pages scroll fully on TV now: Down from the tab row reaches the sort bar, Down again reaches the first video, and the Videos, Shorts, Live, Playlists, Posts and About tabs all scroll down and back up with the remote — the previous route never reached the cards below Latest and Oldest
 
 ## 1.1.7 — 2026-12-18

@@ -1,11 +1,8 @@
 package io.github.shivytyahoo.glidetube.data.account
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.innertube.YouTube
-import javax.inject.Inject
-import javax.inject.Singleton
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,6 +16,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * The account's subscription membership: ONE list, loaded once from the guide, that every
@@ -77,12 +76,18 @@ class AccountSubscriptions
             loading = true
             scope.launch {
                 try {
+                    // The guide preload waits for the home feed's first load instead
+                    // of racing it at cold start; membership is not on the first screen.
+                    var waitedMs = 0L
+                    while (YouTube.homeFeedLoading && waitedMs < 15_000L) {
+                        delay(250L)
+                        waitedMs += 250L
+                    }
                     val guide = YouTube.guideSubscriptions().getOrNull()
                     val list = guide?.takeIf { it.isNotEmpty() } ?: fallbackChannels()
                     _channels.value = list
                     _ids.value = list.mapTo(HashSet()) { it.id }
-                    ShivLog.i("subsLoaded guide=${guide != null} count=${list.size}",
-                    )
+                    ShivLog.i("subsLoaded guide=${guide != null} count=${list.size}")
                     // Only a real answer may settle: a failed guide plus an empty fallback
                     // means the network blinked, and an empty list remembered as fact is
                     // the old bug in new clothes — the next ensureLoaded must retry.
@@ -139,12 +144,10 @@ class AccountSubscriptions
                     list.filterNot { it.id == channel.id }
                 }
             }
-            ShivLog.i("subToggle id=${channel.id.take(8)} to=$subscribed",
-            )
+            ShivLog.i("subToggle id=${channel.id.take(8)} to=$subscribed")
             scope.launch {
                 val result = YouTube.subscribeChannel(channel.id, subscribed)
-                ShivLog.i("subToggleResult id=${channel.id.take(8)} ok=${result.isSuccess}",
-                )
+                ShivLog.i("subToggleResult id=${channel.id.take(8)} ok=${result.isSuccess}")
                 if (result.isFailure) {
                     loadedForCookie = null
                     ensureLoaded()

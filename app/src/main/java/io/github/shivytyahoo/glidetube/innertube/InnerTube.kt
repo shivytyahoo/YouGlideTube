@@ -31,7 +31,10 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
@@ -57,6 +60,9 @@ import java.util.*
 import kotlin.io.encoding.Base64
 
 private const val TAG = "InnerTube"
+
+/** The signed-in home page carries the session id as "DATASYNC_ID":"<id>||<...>" in its config. */
+private const val DATASYNC_PATTERN = "\"DATASYNC_ID\"\\s*:\\s*\"([^\"]+)\""
 
 /** The consent cookie a web request carries so the main site treats it as a consented session. */
 private const val CONSENT_COOKIE = "SOCS=CAE="
@@ -286,11 +292,17 @@ class InnerTube {
             try {
                 Backoff.cool()
                 return block()
+            } catch (e: CancellationException) {
+                // A cancelled caller (a feed timeout, a closed screen) must stop here:
+                // swallowing it kept the retry loop — and the caller's timeout — parked
+                // behind attempts nobody was waiting for any more.
+                throw e
             } catch (e: RateLimitedException) {
                 rateLimitRetries++
                 if (rateLimitRetries > Backoff.MAX_RETRIES) throw e
                 Backoff.pause(rateLimitRetries - 1)
             } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
                 attempt++
                 if (attempt >= maxAttempts) throw e
                 delay(currentDelay)
@@ -515,6 +527,7 @@ class InnerTube {
         browseId: String? = null,
         params: String? = null,
         continuation: String? = null,
+        canonicalBaseUrl: String? = null,
     ) = browseMainSite(
         client =
             if (cookie.isNullOrBlank() && oauthAccessToken != null) {
@@ -526,7 +539,86 @@ class InnerTube {
         params = params,
         continuation = continuation,
         setLogin = true,
+        canonicalBaseUrl = canonicalBaseUrl,
     )
+
+    /**
+     * Captures the session's DATASYNC_ID from the signed-in home page when none is
+     * stored yet. Nothing ever captured it before, so every signed browse rode
+     * without onBehalfOfUser (sync=false in the 2026-12-18 report) and the account's
+     * own system lists answered header-only — Watch Later parsed to zero videos.
+     * The stored value is the part before "||", which is what the context carries.
+     * Best-effort and bounded: a failure leaves the id unset for the next attempt.
+     */
+    suspend fun ensureDataSyncId() {
+        if (!dataSyncId.isNullOrBlank() || cookie.isNullOrBlank()) return
+        val captured =
+            try {
+                val text =
+                    httpClient
+                        .get("https://www.youtube.com/") {
+                            timeout {
+                                requestTimeoutMillis = 8_000L
+                                connectTimeoutMillis = 5_000L
+                                socketTimeoutMillis = 8_000L
+                            }
+                            headers {
+                                append("cookie", cookie.orEmpty())
+                                append("Accept-Language", "${locale.hl}, en;q=0.9")
+                            }
+                            userAgent(YouTubeClient.WEB.userAgent)
+                        }.bodyAsText()
+                Regex(DATASYNC_PATTERN)
+                    .find(text)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.substringBefore("||")
+                    ?.takeIf { it.isNotBlank() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        if (captured != null) {
+            dataSyncId = captured
+            onDataSyncIdChanged?.invoke(captured)
+        }
+        ShivLog.i("dataSync capture=${captured != null}")
+    }
+
+    /** Every captured dataSyncId, so the session store can persist it with the account. */
+    var onDataSyncIdChanged: ((String) -> Unit)? = null
+
+    /**
+     * The web bell's inbox endpoint. Browse FEnotifications answers 400
+     * INVALID_ARGUMENT on device; this is the endpoint the site itself calls,
+     * with the menu request type it requires.
+     */
+    suspend fun notificationsMenu() =
+        withRetry(maxAttempts = 2) {
+            val client =
+                if (cookie.isNullOrBlank() && oauthAccessToken != null) {
+                    YouTubeClient.TV_FIRETV
+                } else {
+                    YouTubeClient.WEB.copy(loginSupported = true)
+                }
+            httpClient.post("https://www.youtube.com/youtubei/v1/notification/get_notification_menu") {
+                timeout {
+                    requestTimeoutMillis = 15_000L
+                    connectTimeoutMillis = 10_000L
+                    socketTimeoutMillis = 15_000L
+                }
+                ytClient(client, setLogin = true, apiUrl = YouTubeClient.API_URL_YOUTUBE)
+                if (cookie.isNullOrBlank() && oauthAccessToken != null) {
+                    pageIdToken?.takeIf { it.isNotBlank() }?.let { header("X-Goog-Pageid", it) }
+                }
+                setBody(
+                    NotificationsMenuBody(
+                        context = client.toContext(locale, visitorData, dataSyncId),
+                    ),
+                )
+            }
+        }
 
     /** What a youtube.com link points at, as the endpoint the site would follow for it. */
     suspend fun resolveUrl(
@@ -921,8 +1013,19 @@ class InnerTube {
         continuation: String? = null,
         setLogin: Boolean = false,
         canonicalBaseUrl: String? = null,
-    ) = withRetry {
+        maxAttempts: Int = 3,
+        requestTimeoutMs: Long? = null,
+    ) = withRetry(maxAttempts = maxAttempts) {
         httpClient.post("https://www.youtube.com/youtubei/v1/browse") {
+            // Feed browses carry their own short call budget: the client-wide 45 s
+            // budget times three attempts is how one stalled home load reached ~150 s.
+            requestTimeoutMs?.let { budget ->
+                timeout {
+                    requestTimeoutMillis = budget
+                    connectTimeoutMillis = minOf(budget, 10_000L)
+                    socketTimeoutMillis = budget
+                }
+            }
             ytClient(client, setLogin = setLogin || useLoginForBrowse, apiUrl = YouTubeClient.API_URL_YOUTUBE)
             // A brand channel's identity rides X-Goog-Pageid, learned from
             // accounts_list — AuthUser: 0 points at the owner slot instead,

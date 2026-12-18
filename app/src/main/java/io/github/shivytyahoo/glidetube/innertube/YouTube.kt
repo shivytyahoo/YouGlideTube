@@ -137,7 +137,12 @@ import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -168,6 +173,19 @@ import kotlin.random.Random
  */
 object YouTube {
     private val innerTube = InnerTube()
+
+    /**
+     * True while the home feed's first load is in flight. Guide and library preloads
+     * wait for it instead of competing with the feed for the same connection pool —
+     * the 2026-12-18 stall had subscriptions, playlist aggregation (twice) and home
+     * all racing at cold start.
+     */
+    @Volatile
+    var homeFeedLoading: Boolean = false
+
+    /** Identical in-flight server browses, coalesced onto one request. */
+    private val browseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlightBrowses = ConcurrentHashMap<String, Deferred<Result<ServerFeedPage>>>()
     private const val CHANNEL_VIDEOS_PARAMS = "EgZ2aWRlb3PyBgQKAjoA"
     private const val CHANNEL_LIVE_PARAMS = "EgdzdHJlYW1z8gYECgJ6AA%3D%3D"
     private const val CHANNEL_POSTS_PARAMS = "EgVwb3N0c_IGBAoCSgA="
@@ -195,6 +213,11 @@ object YouTube {
         get() = innerTube.dataSyncId
         set(value) {
             innerTube.dataSyncId = value
+        }
+    var onDataSyncIdChanged: ((String) -> Unit)?
+        get() = innerTube.onDataSyncIdChanged
+        set(value) {
+            innerTube.onDataSyncIdChanged = value
         }
     var pageIdToken: String?
         get() = innerTube.pageIdToken
@@ -952,22 +975,62 @@ object YouTube {
         continuation: String? = null,
         params: String? = null,
     ): Result<VideoPlaylistPage> =
-        runCatching {
+        try {
+            Result.success(videoPlaylistPageOnce(playlistId, continuation, params))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ShivLog.i("playlistPage id=$playlistId FAILED ${e.message?.take(200)}")
+            Result.failure(e)
+        }
+
+    private suspend fun videoPlaylistPageOnce(
+        playlistId: String,
+        continuation: String?,
+        params: String?,
+    ): VideoPlaylistPage {
+        val systemList = playlistId in setOf("WL", "LL", "LM")
+        if (systemList && continuation == null) {
+            // The account's own lists need onBehalfOfUser; without a captured
+            // DATASYNC_ID the server answers the header and no items at all.
+            innerTube.ensureDataSyncId()
+        }
+        // Request ladder for a system list that answers empty: the plain browse,
+        // then the "show unavailable" view the site's own menu uses, then the
+        // canonical playlist URL form. Each rung only runs while the page is
+        // still empty, and the first non-empty page wins.
+        val attempts =
+            if (systemList && continuation == null) {
+                listOf(
+                    params to null,
+                    PLAYLIST_SHOW_UNAVAILABLE_PARAMS to "/playlist?list=$playlistId",
+                    null to "/playlist?list=$playlistId",
+                ).distinct()
+            } else {
+                listOf(params to null)
+            }
+        var lastPage: VideoPlaylistPage? = null
+        for ((attemptParams, canonicalBaseUrl) in attempts) {
             val response =
                 innerTube.playlistBrowse(
                     browseId = "VL$playlistId".takeIf { continuation == null },
-                    params = params.takeIf { continuation == null },
+                    params = attemptParams.takeIf { continuation == null },
                     continuation = continuation,
+                    canonicalBaseUrl = canonicalBaseUrl.takeIf { continuation == null },
                 )
             val text = response.bodyAsText()
             val page = Json.parseToJsonElement(text).toVideoPlaylistPage()
-            ShivLog.i("playlistPage id=$playlistId videos=${page.videos.size} title=${page.title != null}")
+            ShivLog.i(
+                "playlistPage id=$playlistId videos=${page.videos.size} videoCount=${page.videoCount ?: -1} " +
+                    "title=${page.title != null} params=${attemptParams != null} canonical=${canonicalBaseUrl != null} " +
+                    "sync=${!innerTube.dataSyncId.isNullOrBlank()}",
+            )
             // The next report proves whether the Save button's tokens were
             // found: a like without them 403s (report 24).
             ShivLog.i("playlistLikeParams id=$playlistId like=${page.likeParams != null} remove=${page.removeLikeParams != null}")
-            if (page.videos.isEmpty()) {
-                // Watch Later still parses to zero while Liked Videos parses 55 (report 15).
-                // Count the shapes its rows could be hiding in so the next report pins it.
+            if (page.videos.isNotEmpty()) return page
+            lastPage = page
+            if (attempts.size > 1) {
                 ShivLog.i(
                     "playlistPageProbe id=$playlistId playlistVideoR=${text.countOccurrences("playlistVideoRenderer")} " +
                         "playlistVideoListR=${text.countOccurrences("playlistVideoListRenderer")} " +
@@ -980,14 +1043,11 @@ object YouTube {
                         "onRespActions=${text.countOccurrences("onResponseReceivedActions")} " +
                         "reloadCont=${text.countOccurrences("reloadContinuationItemsCommand")}",
                 )
-                // The full renderer census: the probe above counts only the shapes already
-                // suspected, while this shows everything the two itemSections actually hold.
                 ShivLog.i("playlistPageCensus id=$playlistId ${rendererKeyCensus(text)}")
             }
-            page
-        }.onFailure { e ->
-            ShivLog.i("playlistPage id=$playlistId FAILED ${e.message?.take(200)}")
         }
+        return lastPage ?: VideoPlaylistPage()
+    }
 
     private suspend fun communityPostsPage(
         channelId: String,
@@ -2140,7 +2200,16 @@ object YouTube {
 
     /** Every channel the account subscribes to, from the guide — the full list, not a feed sample. */
     suspend fun guideSubscriptions(): Result<List<io.github.shivytyahoo.glidetube.data.model.Channel>> =
-        runCatching {
+        try {
+            Result.success(guideSubscriptionsOnce())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+
+    private suspend fun guideSubscriptionsOnce(): List<io.github.shivytyahoo.glidetube.data.model.Channel> =
+        run {
             val channels =
                 Json
                     .parseToJsonElement(innerTube.guide().bodyAsText())
@@ -2167,8 +2236,35 @@ object YouTube {
      * call and the parser drops anything it cannot fully describe — an empty or
      * unparseable page notifies nothing.
      */
-    suspend fun serverNotifications(continuation: String? = null): Result<NotificationsInboxPage> =
-        runCatching {
+    suspend fun serverNotifications(continuation: String? = null): Result<NotificationsInboxPage> {
+        // The web bell's menu endpoint first: browse FEnotifications answers 400
+        // INVALID_ARGUMENT on device, so it is only the fallback when the menu
+        // itself fails or answers an empty shell — and a menu page that parsed
+        // (even empty) is delivered rather than replaced by a failing browse.
+        if (continuation == null) {
+            try {
+                innerTube.ensureDataSyncId()
+                val text = innerTube.notificationsMenu().bodyAsText()
+                ShivLog.i("notifications menu census keys=" + rendererKeyCensus(text))
+                val page = Json.parseToJsonElement(text).toNotificationsInboxPage()
+                ShivLog.i(
+                    "notifications menu parsed items=${page.items.size} renderers=${page.rendererCount} " +
+                        "dropped=${page.droppedCount} unseen=${page.reportedUnseenCount ?: -1}",
+                )
+                if (page.items.isNotEmpty() || page.rendererCount > 0) return Result.success(page)
+                val fallback = serverNotificationsBrowse(continuation)
+                return fallback.takeIf { it.isSuccess } ?: Result.success(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ShivLog.i("notifications menu FAILED err=${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+        return serverNotificationsBrowse(continuation)
+    }
+
+    private suspend fun serverNotificationsBrowse(continuation: String?): Result<NotificationsInboxPage> =
+        try {
             val text = fetchBrowseText("FEnotifications", null, continuation)
             ShivLog.i("notifications census keys=" + rendererKeyCensus(text))
             val page = Json.parseToJsonElement(text).toNotificationsInboxPage()
@@ -2176,9 +2272,12 @@ object YouTube {
                 "notifications parsed items=${page.items.size} renderers=${page.rendererCount} " +
                     "dropped=${page.droppedCount} cont=${page.continuation != null}",
             )
-            page
-        }.onFailure {
-            ShivLog.i("notifications FAILED err=${it.javaClass.simpleName}: ${it.message}")
+            Result.success(page)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ShivLog.i("notifications FAILED err=${e.javaClass.simpleName}: ${e.message}")
+            Result.failure(e)
         }
 
     /**
@@ -2251,6 +2350,10 @@ object YouTube {
                     params = params,
                     continuation = continuation,
                     setLogin = loggedIn,
+                    // One attempt inside a 15 s call budget; the caller's own retry
+                    // is the single retry. Three 45 s attempts stacked to ~150 s.
+                    maxAttempts = 1,
+                    requestTimeoutMs = 15_000L,
                 )
             return response.status.value to response.bodyAsText()
         }
@@ -2280,8 +2383,44 @@ object YouTube {
         browseId: String,
         params: String?,
         continuation: String?,
+    ): Result<ServerFeedPage> {
+        // Identical browses in flight share one request: cold start asked for the
+        // playlist aggregation twice in the same second, and a home retry can land
+        // on top of the attempt it replaced.
+        val key = "$browseId|${params.orEmpty()}|${continuation.orEmpty()}|${cookie?.hashCode() ?: 0}"
+        val flight =
+            inFlightBrowses.computeIfAbsent(key) {
+                browseScope.async { serverBrowseOnce(browseId, params, continuation) }
+            }
+        return try {
+            flight.await()
+        } finally {
+            inFlightBrowses.remove(key, flight)
+        }
+    }
+
+    private suspend fun serverBrowseOnce(
+        browseId: String,
+        params: String?,
+        continuation: String?,
     ): Result<ServerFeedPage> =
-        runCatching {
+        try {
+            Result.success(serverBrowsePage(browseId, params, continuation))
+        } catch (e: CancellationException) {
+            // Never let runCatching-style swallowing turn a timeout into a slow
+            // success path: cancellation is the caller's stop signal.
+            throw e
+        } catch (e: Exception) {
+            ShivLog.i("browse FAILED id=$browseId err=${e.javaClass.simpleName}: ${e.message}")
+            Result.failure(e)
+        }
+
+    private suspend fun serverBrowsePage(
+        browseId: String,
+        params: String?,
+        continuation: String?,
+    ): ServerFeedPage =
+        run {
             val text = fetchBrowseText(browseId, params, continuation)
             if (browseId == "FEplaylist_aggregation" && continuation == null) {
                 // Report 15: the server sends 3-4 playlists where report 14 had 23, with
@@ -2413,8 +2552,6 @@ object YouTube {
                     "channels=${page.channels.size} playlists=${page.playlists.size} chips=${page.chips.size} cont=${page.continuation != null}",
             )
             page
-        }.onFailure {
-            ShivLog.i("browse FAILED id=$browseId err=${it.javaClass.simpleName}: ${it.message}")
         }
 
     private fun String.countOccurrences(needle: String): Int = split(needle).size - 1

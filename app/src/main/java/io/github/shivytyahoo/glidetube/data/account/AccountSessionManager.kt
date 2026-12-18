@@ -6,8 +6,6 @@ import io.github.shivytyahoo.glidetube.data.local.HomeFeedCacheRepository
 import io.github.shivytyahoo.glidetube.data.music.MusicSessionLibrary
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
 import io.github.shivytyahoo.glidetube.innertube.YouTube
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Every signed-in account and which one is active — the YouTube-style account switcher.
@@ -38,6 +38,21 @@ class AccountSessionManager
         private val homeFeedCacheRepository: HomeFeedCacheRepository,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        init {
+            // A DATASYNC_ID captured from the signed-in page belongs to the active
+            // account: persist it with that account so the next launch starts with
+            // onBehalfOfUser already set instead of capturing it again.
+            YouTube.onDataSyncIdChanged = { captured ->
+                val active = _active.value
+                if (active != null && active.dataSyncId != captured) {
+                    val updated = active.copy(dataSyncId = captured)
+                    _accounts.value = _accounts.value.map { if (it.key == active.key) updated else it }
+                    _active.value = updated
+                    persist()
+                }
+            }
+        }
 
         private val _accounts = MutableStateFlow<List<SavedAccount>>(emptyList())
         val accounts: StateFlow<List<SavedAccount>> = _accounts.asStateFlow()

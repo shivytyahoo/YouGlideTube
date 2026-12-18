@@ -41,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
@@ -94,6 +96,10 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val refreshFailed = stringResource(R.string.home_refresh_failed)
     val retryLabel = stringResource(R.string.retry)
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.restartStaleLoadOnResume()
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.refreshFailures.collectLatest {

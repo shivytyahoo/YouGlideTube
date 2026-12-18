@@ -24,11 +24,13 @@ import java.util.concurrent.TimeUnit
 /**
  * YouTube-specific HttpDataSource optimized for streaming performance.
  *
- * Key optimizations:
- * - Longer timeouts (30s read) to handle YouTube's variable latency
- * - Proper YouTube headers to avoid bot detection
- * - Range parameter handling for DASH manifests
- * - Cross-protocol redirect support
+ * Segment fetches carry the byte range in the URL itself (the method proven in
+ * the Lite app): the stream host throttles header-range requests far below
+ * playback bitrate, so the buffer could never bank, while a query-string range
+ * is served at full speed over the pooled keep-alive connection. A refused
+ * segment (403/410/429/5xx) retries the same byte range here first, alternating
+ * the range form, so one refused chunk never discards the buffer or throws
+ * playback onto a reload; only a range refused on every attempt surfaces.
  */
 @UnstableApi
 class YouTubeHttpDataSource private constructor(
@@ -57,6 +59,7 @@ class YouTubeHttpDataSource private constructor(
 
     companion object {
         private const val TAG = "YouTubeHttpDataSource"
+        private const val MAX_SEGMENT_ATTEMPTS = 3
         private val clientLock = Any()
 
         @Volatile
@@ -111,7 +114,36 @@ class YouTubeHttpDataSource private constructor(
     @UnstableApi
     override fun open(dataSpec: DataSpec): Long {
         currentUri = dataSpec.uri
+        var lastError: HttpDataSource.InvalidResponseCodeException? = null
+        for (attempt in 0 until MAX_SEGMENT_ATTEMPTS) {
+            try {
+                return openOnce(dataSpec, attempt)
+            } catch (e: HttpDataSource.InvalidResponseCodeException) {
+                if (e.responseCode == 403) logForbidden(dataSpec)
+                val refused =
+                    e.responseCode == 403 || e.responseCode == 410 ||
+                        e.responseCode == 429 || e.responseCode >= 500
+                if (!refused || attempt == MAX_SEGMENT_ATTEMPTS - 1) throw e
+                lastError = e
+                runCatching { dataSource?.close() }
+                dataSource = null
+                opened = false
+                Log.w(TAG, "Segment refused HTTP ${e.responseCode} attempt=${attempt + 1} pos=${dataSpec.position} retrying same range")
+                try {
+                    Thread.sleep(300L * (attempt + 1))
+                } catch (interrupted: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("segment open failed")
+    }
 
+    private fun openOnce(
+        dataSpec: DataSpec,
+        attempt: Int,
+    ): Long {
         val requestUserAgent =
             if (isYouTubeUri(dataSpec.uri)) {
                 resolveYouTubeUserAgent(dataSpec.uri)
@@ -136,15 +168,53 @@ class YouTubeHttpDataSource private constructor(
         // The inner source is new on every open and never sees the player's listeners, so the
         // bandwidth meter only learns about these bytes from here.
         transferInitializing(dataSpec)
-        return try {
-            dataSource!!.open(dataSpec).also {
-                opened = true
-                transferStarted(dataSpec)
-            }
-        } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode == 403) logForbidden(dataSpec)
-            throw e
+        val effectiveSpec = rangedSpec(dataSpec, attempt)
+        return dataSource!!.open(effectiveSpec).also {
+            opened = true
+            transferStarted(dataSpec)
         }
+    }
+
+    /**
+     * First attempt on a stream host: the range rides in the query and the spec
+     * restarts at zero, so no Range header is sent. Retries fall back to the
+     * header form, exactly as the Lite fetcher alternates.
+     */
+    private fun rangedSpec(
+        dataSpec: DataSpec,
+        attempt: Int,
+    ): DataSpec {
+        val url = dataSpec.uri.toString()
+        val streamHost = dataSpec.uri.host?.contains("googlevideo.com") == true
+        if (!streamHost || attempt > 0) return dataSpec
+        if (dataSpec.position <= 0L && dataSpec.length == C.LENGTH_UNSET.toLong()) return dataSpec
+        val ranged = rangedUrl(url, dataSpec.position, dataSpec.length)
+        return dataSpec
+            .buildUpon()
+            .setUri(Uri.parse(ranged))
+            .setPosition(0L)
+            .build()
+    }
+
+    private fun rangedUrl(
+        url: String,
+        position: Long,
+        length: Long,
+    ): String {
+        var base = url
+        var rangeAt = base.indexOf("&range=")
+        if (rangeAt < 0) rangeAt = base.indexOf("?range=")
+        if (rangeAt >= 0) {
+            val end = base.indexOf('&', rangeAt + 1)
+            base = if (end < 0) base.substring(0, rangeAt) else base.substring(0, rangeAt) + base.substring(end)
+        }
+        val out = StringBuilder(base)
+        out.append(if (base.contains('?')) '&' else '?')
+        out.append("range=").append(position).append('-')
+        if (length != C.LENGTH_UNSET.toLong() && length > 0) {
+            out.append(position + length - 1)
+        }
+        return out.toString()
     }
 
     private fun logForbidden(dataSpec: DataSpec) {

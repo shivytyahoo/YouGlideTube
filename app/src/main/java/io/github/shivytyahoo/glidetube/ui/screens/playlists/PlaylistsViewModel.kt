@@ -104,7 +104,7 @@ class PlaylistsViewModel
                                 isLocal = false,
                             ),
                         )
-                        accountPlaylists.refresh()
+                        accountPlaylists.refresh(force = true)
                     }
                 } finally {
                     _isCreating.value = false
@@ -138,10 +138,10 @@ class PlaylistsViewModel
                 // still exists.
                 accountPlaylists.removePlaylist(playlistId)
                 if (YouTube.deletePlaylist(playlistId).isSuccess) {
-                    accountPlaylists.refresh()
+                    accountPlaylists.refresh(force = true)
                 } else {
                     accountPlaylists.unremovePlaylist(playlistId)
-                    accountPlaylists.refresh()
+                    accountPlaylists.refresh(force = true)
                     Toast.makeText(context, context.getString(R.string.toast_failed_to_delete_playlist), Toast.LENGTH_SHORT).show()
                 }
             }

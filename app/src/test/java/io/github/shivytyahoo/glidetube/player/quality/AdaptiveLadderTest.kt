@@ -52,14 +52,14 @@ class AdaptiveLadderTest {
     }
 
     @Test
-    fun `a pinned preload gets the ladder around the pin, lightest copy per height`() {
+    fun `a pinned preload gets every family, lightest copy per height and family`() {
         val streams = listOf(h264(720, 2_500_000), h264(360, 700_000), vp9(720, 2_000_000), vp9(360, 600_000))
 
         val pinned = AdaptiveLadder.forPreload(streams[0], streams, null)
-        assertThat(heights(pinned)).containsExactly(360, 720).inOrder()
-        assertThat(pinned.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("vp9")
+        assertThat(heights(pinned)).containsExactly(360, 360, 720, 720).inOrder()
+        assertThat(pinned.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("vp9", "h264")
         val rungs = AdaptiveLadder.forPreload(null, streams, "vp9")
-        assertThat(rungs.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("vp9")
+        assertThat(heights(rungs)).containsExactly(360, 360, 720, 720).inOrder()
     }
 
     @Test
@@ -69,8 +69,9 @@ class AdaptiveLadderTest {
         val rungs = AdaptiveLadder.forPreload(null, streams, "av1", weakDevice = true)
         assertThat(rungs.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("h264")
 
-        // Without the override the preference wins and the ladder stays AV1.
+        // Without the override every family stays in the ladder; the selector's
+        // mime preference, not the ladder, decides what Auto renders.
         val preferred = AdaptiveLadder.forPreload(null, streams, "av1")
-        assertThat(preferred.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("av1")
+        assertThat(preferred.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("av1", "h264")
     }
 }

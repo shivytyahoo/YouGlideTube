@@ -66,7 +66,9 @@ fun JsonElement.toNotificationsInboxPage(): NotificationsInboxPage {
             }
 
             is JsonObject -> {
-                node["notificationRenderer"].objectOrNull()?.let { renderers += it }
+                // The menu endpoint may carry the view-model shape instead of the
+                // renderer; both describe the same item fields.
+                (node["notificationRenderer"] ?: node["notificationViewModel"]).objectOrNull()?.let { renderers += it }
                 node["continuationItemRenderer"]
                     .objectOrNull()
                     ?.get("continuationEndpoint")
@@ -112,7 +114,11 @@ fun JsonElement.toNotificationsInboxPage(): NotificationsInboxPage {
 
 /** One notificationRenderer, fully described — or null when any of actor, action or target is missing. */
 private fun JsonObject.toCommentInteractionItem(): CommentInteractionItem? {
-    val message = this["shortMessage"].youtubeText()?.trim().takeUnless { it.isNullOrBlank() } ?: return null
+    val message =
+        (this["shortMessage"] ?: this["longMessage"] ?: this["message"] ?: this["title"])
+            .youtubeText()
+            ?.trim()
+            .takeUnless { it.isNullOrBlank() } ?: return null
     val actorName = extractActor(message, this) ?: return null
     val lower = message.lowercase()
     val isReply = lower.contains("replied")
@@ -150,7 +156,7 @@ private fun JsonObject.toCommentInteractionItem(): CommentInteractionItem? {
     val targetCommentId =
         url?.let { extractQueryParam(it, "lc") }
             ?: findKeyString("commentId")
-    val sentText = this["sentTimeText"].youtubeText()?.trim()
+    val sentText = (this["sentTimeText"] ?: this["sentTime"] ?: this["timeText"]).youtubeText()?.trim()
     val avatarUrl =
         this["icon"]
             .objectOrNull()

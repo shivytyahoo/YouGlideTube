@@ -5,11 +5,15 @@ import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 /**
- * The qualities Auto hands to Media3 as one source: one rung per height, the lightest stream at
- * that height, across codec families — the manifest carries one AdaptationSet per family, so the
- * selector can move between families without a reload. A weak device keeps the old single-family
- * ladder: it stutters on AV1/VP9 even where they claim hardware decode. SDR and HDR never share
- * a ladder: Media3 cannot switch between them without a visible decoder change.
+ * The qualities handed to Media3 as one source: every height in every codec family, the
+ * lightest stream of each (height, family) pair — the manifest carries one AdaptationSet
+ * per family, so the selector can move between families and heights without a reload.
+ * Keeping only one rung per height made a manual pick in another family miss the loaded
+ * ladder and reload, discarding the buffer (2026-12-18 report: 480p to 2160p via reload).
+ * Auto stays capped by the track selector, a manual pin by its constraint. A weak device
+ * keeps the old single-family ladder: it stutters on AV1/VP9 even where they claim hardware
+ * decode. SDR and HDR never share a ladder: Media3 cannot switch between them without a
+ * visible decoder change.
  */
 internal object AdaptiveLadder {
     private const val MIN_RUNGS = 2
@@ -38,9 +42,9 @@ internal object AdaptiveLadder {
                 candidates
             }
         return family
-            .groupBy(VideoCodecUtils::qualityHeightFromStream)
+            .groupBy { VideoCodecUtils.qualityHeightFromStream(it) to VideoCodecUtils.codecKeyFromStream(it) }
             .values
-            .map { sameHeight -> sameHeight.minBy { it.bitrate } }
+            .map { sameRung -> sameRung.minBy { it.bitrate } }
             .sortedBy { it.bitrate }
             .takeIf { it.size >= MIN_RUNGS }
             .orEmpty()

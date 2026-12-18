@@ -142,6 +142,7 @@ class HomeViewModel
             private const val DEEPER_SEARCH_PAGES = 2
             private const val SEARCH_TIMEOUT_MS = 6_000L
             private const val SERVER_FEED_TIMEOUT_MS = 20_000L
+            private const val STALE_LOAD_MS = 30_000L
             private const val TV_PREFETCH_AHEAD_VIDEO_COUNT = 12
             private const val TV_PREFETCH_TRIGGER_REMAINING_VIDEOS = 5
 
@@ -209,6 +210,8 @@ class HomeViewModel
         private var subsBacklog: List<Video> = emptyList()
 
         private var wave2Job: Job? = null
+
+        @Volatile private var feedLoadStartedMs = 0L
         private var feedJob: Job? = null
         private var subsTopUpJob: Job? = null
         private var neighbourJob: Job? = null
@@ -738,6 +741,19 @@ class HomeViewModel
             return firstPage.copy(videos = videos, continuation = continuation)
         }
 
+        /**
+         * Coming back to a home load that has been running far past its budget
+         * (the app was backgrounded mid-stall, so its timeouts never landed)
+         * restarts it instead of leaving the spinner parked on a dead request.
+         */
+        fun restartStaleLoadOnResume() {
+            val started = feedLoadStartedMs
+            if (!_uiState.value.isLoading || started == 0L) return
+            if (System.currentTimeMillis() - started < STALE_LOAD_MS) return
+            ShivLog.i("home load stale on resume, restarting")
+            loadFlowFeed(forceRefresh = true)
+        }
+
         fun loadFlowFeed(forceRefresh: Boolean = false) {
             if (_uiState.value.isLoading && !forceRefresh) return
 
@@ -764,6 +780,8 @@ class HomeViewModel
             // Sign-in state can change between loads; the menus follow it.
             applyLocalFeatures()
 
+            feedLoadStartedMs = System.currentTimeMillis()
+            YouTube.homeFeedLoading = true
             feedJob =
                 viewModelScope.launch(PerformanceDispatcher.networkIO) {
                     val loadStartMs = System.currentTimeMillis()
@@ -788,12 +806,14 @@ class HomeViewModel
                     // empty page still retries: that one can be a cold start.
                     val signedIn = YouTube.isSignedIn()
                     var attempt = 0
+                    // One retry: each attempt already carries a 15 s call budget, so a
+                    // second retry only stacks another stall in front of the viewer.
                     while (
                         (page == null || (signedIn && page.videos.isEmpty() && page.shorts.isEmpty())) &&
-                        attempt < 2
+                        attempt < 1
                     ) {
                         attempt++
-                        delay(if (attempt == 1) 1500L else 3000L)
+                        delay(1500L)
                         page =
                             withTimeoutOrNull(SERVER_FEED_TIMEOUT_MS) {
                                 YouTube.serverHome().getOrNull()
@@ -935,6 +955,10 @@ class HomeViewModel
                     HomeFeedCache.update(videos, shorts)
                     runCatching { persistentHomeFeedCache.saveLastFeed(videos) }
                 }
+            feedJob?.invokeOnCompletion {
+                YouTube.homeFeedLoading = false
+                feedLoadStartedMs = 0L
+            }
         }
 
         /**

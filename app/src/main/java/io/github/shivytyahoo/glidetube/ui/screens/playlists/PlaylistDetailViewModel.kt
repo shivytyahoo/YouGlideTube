@@ -189,7 +189,7 @@ class PlaylistDetailViewModel
                 }
                 accountPlaylists.markSaved(playlistId)
                 _uiState.update { it.copy(isLocalPlaylist = true, isSaved = true) }
-                accountPlaylists.refresh()
+                accountPlaylists.refresh(force = true)
                 val saved =
                     if (_uiState.value.isFromMusic) {
                         R.string.toast_saved_playlist_to_music_library
@@ -229,7 +229,7 @@ class PlaylistDetailViewModel
                     return@launch
                 }
                 accountPlaylists.markUnsaved(playlistId)
-                accountPlaylists.refresh()
+                accountPlaylists.refresh(force = true)
                 if (accountPlaylists.playlists.value.any { it.id == playlistId }) {
                     // The server kept listing it after a successful unlike: an own
                     // playlist stays in the library by ownership — only Delete
@@ -287,7 +287,7 @@ class PlaylistDetailViewModel
                     // The Library card keeps the old count and thumbnail until the
                     // account list is re-read (report 17: diwali showed "3 videos"
                     // outside after all three were removed inside).
-                    accountPlaylists.refresh()
+                    accountPlaylists.refresh(force = true)
                 } finally {
                     removingIds.removeAll(fresh)
                     val unconfirmed = removed.filter { it.id !in succeededIds }
@@ -376,7 +376,7 @@ class PlaylistDetailViewModel
             viewModelScope.launch {
                 // The account API renames only; the description stays as the account has it.
                 YouTube.renamePlaylist(playlistId, name)
-                accountPlaylists.refresh()
+                accountPlaylists.refresh(force = true)
                 _uiState.update { it.copy(playlistName = name) }
             }
         }
@@ -389,10 +389,10 @@ class PlaylistDetailViewModel
                 // delete puts it back, so a failure never looks like success.
                 accountPlaylists.removePlaylist(playlistId)
                 if (YouTube.deletePlaylist(playlistId).isSuccess) {
-                    accountPlaylists.refresh()
+                    accountPlaylists.refresh(force = true)
                 } else {
                     accountPlaylists.unremovePlaylist(playlistId)
-                    accountPlaylists.refresh()
+                    accountPlaylists.refresh(force = true)
                     _messages.send(PlaylistUiMessage(stringRes = R.string.toast_failed_to_delete_playlist))
                 }
             }
@@ -420,7 +420,7 @@ class PlaylistDetailViewModel
             viewModelScope.launch {
                 try {
                     _messages.send(createVideoPlaylistAndMerge(accountPlaylists, _uiState.value.videos, name))
-                    accountPlaylists.refresh()
+                    accountPlaylists.refresh(force = true)
                 } finally {
                     _isCreating.value = false
                     onDone()

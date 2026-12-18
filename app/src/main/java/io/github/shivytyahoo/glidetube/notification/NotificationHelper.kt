@@ -66,6 +66,20 @@ object NotificationHelper {
 
     private var channelsCreated = false
 
+    // Badge sync throttle: the summary re-posts only when the unread set actually
+    // changed, or half a minute passed — mark-read bursts used to re-post the tray
+    // summary (and re-count the launcher badge) once per entry.
+    private var lastBadgeSyncMs = 0L
+    private var lastBadgeSignature = ""
+
+    private fun badgeSyncThrottled(signature: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (signature == lastBadgeSignature && now - lastBadgeSyncMs < 30_000L) return true
+        lastBadgeSignature = signature
+        lastBadgeSyncMs = now
+        return false
+    }
+
     /**
      * Initialize all notification channels
      * Should be called once when the app starts (e.g., in Application.onCreate())
@@ -437,6 +451,7 @@ object NotificationHelper {
         val manager = NotificationManagerCompat.from(context)
         val unread =
             PlayerPreferences(context).inboxNotifications.first().filter { !it.read && !it.isCommentInteraction }
+        if (badgeSyncThrottled("subs:" + unread.map { it.stableId }.sorted().joinToString(","))) return
         // Reconcile the children first: drop stale ones (watched or cleared since the
         // last sync) and post the missing ones silently, so the shade always carries
         // exactly the unread videos — that is what the badge counts.
@@ -745,6 +760,7 @@ object NotificationHelper {
         val manager = NotificationManagerCompat.from(context)
         val unread =
             PlayerPreferences(context).inboxNotifications.first().filter { !it.read && it.isCommentInteraction }
+        if (badgeSyncThrottled("comments:" + unread.map { it.stableId }.sorted().joinToString(","))) return
         val activeIds = manager.activeNotifications.map { it.id }.toSet()
         val unreadIds = unread.map { commentNotificationId(it.stableId) }.toSet()
         activeIds

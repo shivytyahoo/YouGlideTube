@@ -5,6 +5,7 @@ import io.github.shivytyahoo.glidetube.innertube.YouTube
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,12 @@ class AccountPlaylists
         @Volatile
         private var loaded = false
 
+        @Volatile
+        private var lastRefreshMs = 0L
+
+        @Volatile
+        private var refreshing = false
+
         fun ensureLoaded() {
             // A TV-code (OAuth) session has no cookie at all, so gating on the
             // cookie left account playlists unloaded forever on that login —
@@ -54,14 +61,39 @@ class AccountPlaylists
             // while the playlist pages themselves parsed. Signed-in is the gate.
             if (loaded || !YouTube.isSignedIn()) return
             loaded = true
-            scope.launch { refresh() }
+            scope.launch {
+                // Library preload waits for the home feed's first load, like the guide.
+                var waitedMs = 0L
+                while (YouTube.homeFeedLoading && waitedMs < 15_000L) {
+                    delay(250L)
+                    waitedMs += 250L
+                }
+                refresh()
+            }
         }
 
-        suspend fun refresh() {
+        suspend fun refresh(force: Boolean = false) {
             if (!YouTube.isSignedIn()) {
                 _playlists.value = emptyList()
                 return
             }
+            // Aggregation answers are unstable and expensive: one refresh at a time,
+            // and a fresh one is reused for a minute instead of re-asking on every
+            // surface that opens (cold start asked twice in the same second).
+            val now = System.currentTimeMillis()
+            if (refreshing || (!force && lastRefreshMs > 0L && now - lastRefreshMs < AGGREGATION_TTL_MS && _playlists.value.isNotEmpty())) {
+                return
+            }
+            refreshing = true
+            try {
+                refreshOnce()
+                lastRefreshMs = System.currentTimeMillis()
+            } finally {
+                refreshing = false
+            }
+        }
+
+        private suspend fun refreshOnce() {
             val all = mutableListOf<Playlist>()
             var continuation: String? = null
             var pages = 0
@@ -105,7 +137,11 @@ class AccountPlaylists
          * emptied playlist from the aggregation, so a refresh alone would keep
          * the old count on its Library card.
          */
-        fun updateEntry(id: String, videoCount: Int, thumbnailUrl: String) {
+        fun updateEntry(
+            id: String,
+            videoCount: Int,
+            thumbnailUrl: String,
+        ) {
             _playlists.value =
                 _playlists.value.map { playlist ->
                     if (playlist.id == id) {
@@ -129,7 +165,10 @@ class AccountPlaylists
         }
 
         /** Shifts one entry's count by a confirmed add or remove, never below zero. */
-        fun bumpEntry(id: String, delta: Int) {
+        fun bumpEntry(
+            id: String,
+            delta: Int,
+        ) {
             if (delta == 0) return
             _playlists.value =
                 _playlists.value.map { playlist ->
@@ -144,6 +183,7 @@ class AccountPlaylists
         /** Drops the loaded flag so the next reader fetches the account's list again. */
         fun invalidate() {
             loaded = false
+            lastRefreshMs = 0L
         }
 
         private companion object {

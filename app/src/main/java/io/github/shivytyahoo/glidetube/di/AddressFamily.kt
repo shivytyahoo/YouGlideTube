@@ -3,6 +3,12 @@ package io.github.shivytyahoo.glidetube.di
 import okhttp3.Dns
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * Which address family the app's network clients resolve first.
@@ -43,8 +49,60 @@ class AddressFamilyDns(
     private val delegate: Dns = Dns.SYSTEM,
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
-        val addresses = delegate.lookup(hostname)
+        val addresses = resolve(hostname)
         if (!AddressFamily.preferIpv4 || addresses.size < 2) return addresses
         return addresses.sortedBy { it !is Inet4Address }
+    }
+
+    /**
+     * Cached, single-flight, time-bounded resolution. The system resolver has no
+     * timeout of its own: on a stalled network one lookup can park a request for
+     * minutes (the 2026-12-18 home feed sat ~150 s behind exactly that), and every
+     * parallel request for the same host parked behind its own lookup. A fresh
+     * answer is reused for [CACHE_TTL_MS], concurrent lookups for one host share a
+     * single flight, and a lookup that outlives [LOOKUP_TIMEOUT_MS] serves the
+     * stale answer when there is one instead of hanging the request. The abandoned
+     * flight still fills the cache when it eventually answers.
+     */
+    private fun resolve(hostname: String): List<InetAddress> {
+        val now = System.currentTimeMillis()
+        cache[hostname]?.takeIf { now - it.first < CACHE_TTL_MS }?.let { return it.second }
+        val flight =
+            inFlight.computeIfAbsent(hostname) {
+                FutureTask<List<InetAddress>> {
+                    val resolved = delegate.lookup(hostname)
+                    cache[hostname] = System.currentTimeMillis() to resolved
+                    resolved
+                }.also { task ->
+                    executor.execute {
+                        try {
+                            task.run()
+                        } finally {
+                            inFlight.remove(hostname, task)
+                        }
+                    }
+                }
+            }
+        return try {
+            flight.get(LOOKUP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            cache[hostname]?.second ?: throw UnknownHostException("DNS lookup timed out for $hostname")
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            cache[hostname]?.second ?: throw UnknownHostException("DNS lookup interrupted for $hostname")
+        } catch (e: Exception) {
+            cache[hostname]?.second ?: throw (e.cause as? UnknownHostException ?: UnknownHostException(hostname))
+        }
+    }
+
+    private companion object {
+        const val CACHE_TTL_MS = 60_000L
+        const val LOOKUP_TIMEOUT_MS = 5_000L
+        val cache = ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
+        val inFlight = ConcurrentHashMap<String, FutureTask<List<InetAddress>>>()
+        val executor =
+            Executors.newCachedThreadPool { runnable ->
+                Thread(runnable, "glide-dns").apply { isDaemon = true }
+            }
     }
 }

@@ -80,6 +80,18 @@ class QualityManager(
     var isAdaptiveLadderActive = false
 
     /**
+     * The rungs of the manifest actually loaded, snapshotted at load time. The rung
+     * check used to recompute the ladder from the current anchor, mode and failure
+     * set — all of which move between load and tap — so a rung the manifest plainly
+     * carried read as absent and the switch reloaded, discarding the buffer.
+     */
+    private var loadedLadderStreams: List<VideoStream> = emptyList()
+
+    fun setLoadedLadder(streams: List<VideoStream>) {
+        loadedLadderStreams = streams
+    }
+
+    /**
      * The tallest rung this video may climb back to after the decoder failed a taller one:
      * Auto's upgrade path climbs on bandwidth alone, and bandwidth is fine at a rung the
      * decoder cannot play, so without the cap it would climb straight back into the stutter.
@@ -135,6 +147,7 @@ class QualityManager(
         lastQualitySwitchTime = 0L
         isMultiRungDashSource = false
         isAdaptiveLadderActive = false
+        loadedLadderStreams = emptyList()
         decoderLimitedMaxHeight = null
         applyAdaptiveTrackSelectorDefaults()
     }
@@ -321,6 +334,14 @@ class QualityManager(
     fun isRungOfLoadedLadder(targetStream: VideoStream): Boolean {
         if (!isMultiRungDashSource) return false
         if (!isAdaptiveLadderActive) return true
+        if (loadedLadderStreams.isNotEmpty()) {
+            val targetHeight = qualityHeight(targetStream)
+            val targetFamily = VideoCodecUtils.codecKeyFromStream(targetStream)
+            return loadedLadderStreams.any {
+                streamKey(it) == streamKey(targetStream) ||
+                    (qualityHeight(it) == targetHeight && VideoCodecUtils.codecKeyFromStream(it) == targetFamily)
+            }
+        }
         val anchor = currentVideoStream ?: return false
         return pinnedLadder(anchor).any { streamKey(it) == streamKey(targetStream) }
     }
@@ -336,7 +357,7 @@ class QualityManager(
                 .groupBy { "${qualityHeight(it)}_${VideoCodecUtils.codecKeyFromStream(it)}" }
                 .values
                 .mapNotNull { streams ->
-                    val bestStream = streams.maxByOrNull { it.bitrate } ?: return@mapNotNull null
+                    val bestStream = streams.minByOrNull { it.bitrate } ?: return@mapNotNull null
                     val height = qualityHeight(bestStream)
                     val codecKey = VideoCodecUtils.codecKeyFromStream(bestStream)
                     val fps = VideoCodecUtils.frameRateFromStream(bestStream)
@@ -374,11 +395,16 @@ class QualityManager(
         return preferredStream(above.filter { qualityHeight(it) == height })
     }
 
-    /** The best-ranked stream of [streams]: codec preference first, then the top bitrate. */
+    /**
+     * The stream a height resolves to: codec preference first, then the lightest
+     * bitrate in that family — the same rung the ladder carries, and the one that
+     * banks buffer fastest. Picking the heaviest copy both missed the ladder and
+     * made the switch fetch more bytes than the height needs.
+     */
     private fun preferredStream(streams: List<VideoStream>): VideoStream? =
         streams.minWithOrNull(
             compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
-                .thenByDescending { it.bitrate },
+                .thenBy { it.bitrate },
         )
 
     /**
@@ -426,9 +452,11 @@ class QualityManager(
         val fromStream = currentVideoStream
         val seamless = isRungOfLoadedLadder(targetStream)
         currentVideoStream = targetStream
-        onWarmRung?.invoke(targetStream, currentPosition)
+        // Warming a seamless switch races the player's own fetch of the same rung
+        // for bandwidth and the cache lock; only a reload needs the head start.
+        if (!seamless) onWarmRung?.invoke(targetStream, currentPosition)
         if (seamless) {
-            switchDashQualitySeamlessly(targetStream.height, targetHeight)
+            switchDashQualitySeamlessly(targetStream.height, targetHeight, targetStream)
         } else {
             onQualitySwitch(targetStream, currentPosition)
         }
@@ -474,9 +502,9 @@ class QualityManager(
         currentVideoStream = targetStream
         Log.d(TAG, "Switching to FIXED quality: ${targetHeight}p ${VideoCodecUtils.codecLabelFromKey(targetCodec)}")
 
-        onWarmRung?.invoke(targetStream, currentPosition)
+        if (!seamless) onWarmRung?.invoke(targetStream, currentPosition)
         if (seamless) {
-            switchDashQualitySeamlessly(targetStream.height, targetHeight)
+            switchDashQualitySeamlessly(targetStream.height, targetHeight, targetStream)
         } else {
             onQualitySwitch(targetStream, currentPosition)
         }
@@ -826,10 +854,9 @@ class QualityManager(
         // ladder's family, which the current stream still carries.
         val fromStream = currentVideoStream
         val seamless = isRungOfLoadedLadder(targetStream)
-        // An auto switch moves to a rung the viewer did not tap, so its first bytes are
-        // warmed here the way a manual switch warms them — the switch itself still only
-        // constrains the selector or reloads, as before.
-        onWarmRung?.invoke(targetStream, currentPosition)
+        // Only a reload warms: a seamless switch fetches through the player itself,
+        // and a parallel warm of the same rung only competes with it.
+        if (!seamless) onWarmRung?.invoke(targetStream, currentPosition)
         currentVideoStream = targetStream
         lastAdaptiveQualityHeight = targetHeight
         lastQualitySwitchTime = now
@@ -837,7 +864,7 @@ class QualityManager(
         if (seamless) {
             // The rung is already in the loaded manifest: constrain the selector and keep the
             // buffer. Reloading here would discard it for no gain — the ladder does not change.
-            switchDashQualitySeamlessly(targetStream.height, targetHeight)
+            switchDashQualitySeamlessly(targetStream.height, targetHeight, targetStream)
         } else {
             // The ladder source survives a reload, so move the selector ceiling to the new rung
             // first or Media3 keeps rendering the old one.
@@ -864,13 +891,26 @@ class QualityManager(
     private fun switchDashQualitySeamlessly(
         maxHeight: Int,
         qualityHeight: Int,
+        targetStream: VideoStream? = null,
     ) {
         trackSelector?.let { selector ->
             val minHeight = (maxHeight - 1).coerceAtLeast(0)
+            // A manual rung above the display (2160p/4320p on a phone) must not be
+            // viewport-capped back down by the Auto defaults, and the tapped family
+            // leads the mime preference so the selector lands on that rung, not a
+            // same-height rung in another family.
+            val targetMime = targetStream?.format?.sampleMimeType
+            val mimeTypes =
+                if (targetMime != null) {
+                    arrayOf(targetMime, *(tvMimeTypes ?: PlayerConfig.PREFERRED_VIDEO_MIME_TYPES))
+                } else {
+                    tvMimeTypes ?: PlayerConfig.PREFERRED_VIDEO_MIME_TYPES
+                }
             val params =
                 selector
                     .buildUponParameters()
-                    .setPreferredVideoMimeTypes(*(tvMimeTypes ?: PlayerConfig.PREFERRED_VIDEO_MIME_TYPES))
+                    .setPreferredVideoMimeTypes(*mimeTypes)
+                    .clearViewportSizeConstraints()
                     .setMinVideoSize(0, minHeight)
                     .setMaxVideoSize(Int.MAX_VALUE, maxHeight)
                     .build()

@@ -59,14 +59,13 @@ internal class NotificationsViewModel
             }
         }
 
+        /**
+         * Dismissing clears the badge, not the row: read and dismissed entries stay
+         * shown (the Lite inbox behaviour), so a notification the viewer brushed
+         * past can still be found and opened. Clear-all is the way to empty it.
+         */
         fun dismiss(entry: InboxNotification) {
-            viewModelScope.launch {
-                if (entry.isCommentInteraction) {
-                    NotificationHelper.dismissInboxCommentEntry(context, entry.stableId)
-                } else {
-                    NotificationHelper.dismissInboxVideo(context, entry.videoId)
-                }
-            }
+            markRead(entry.stableId)
         }
 
         /** The post owner's channel, for opening a post's comments; resolved on demand when the entry did not carry it. */
