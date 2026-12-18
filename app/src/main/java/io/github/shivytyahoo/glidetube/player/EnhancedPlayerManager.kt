@@ -345,6 +345,7 @@ class EnhancedPlayerManager private constructor() {
                 )
             },
             log = { autoNextLog(it) },
+            deferUntilNearEnd = { appContext?.let { TvMemoryPolicy.isLowRamTv(it) } == true },
         )
 
     private val denialReloads =
@@ -747,7 +748,10 @@ class EnhancedPlayerManager private constructor() {
         // Initialize bandwidth meter and track selector via factory
         bandwidthMeter = playerFactory.createBandwidthMeter(context)
         videoSizeCap = VideoSizeCap.forDevice(context)
-        weakDevice = DeviceCapabilities.isWeakDevice(context)
+        // Codec-policy weakness only: on TV the hardware-probed codec order and decoder
+        // gate govern, so a small-heap 2 GB TV is not trapped in an H.264-only ladder
+        // that tops out at 1080p. Buffer/memory policy reads the heap separately.
+        weakDevice = DeviceCapabilities.isWeakDevice(context) && !isTelevision()
         decodesRung = buildDecodesPredicate(context)
         if (isTelevision()) {
             // The TV codec order comes from hardware probes, not from the tallest height a
@@ -2208,6 +2212,9 @@ class EnhancedPlayerManager private constructor() {
             mainHandler.post { setAutoplayCandidates(sourceVideoId, videos, enabled) }
             return
         }
+        val previousAutoplayHeadId = autoplayCandidates.firstOrNull()?.id
+        val previousAutoplaySourceId = autoplaySourceVideoId
+        val previousAutoplayEnabled = autoplayEnabled
         autoplayEnabled = enabled
         autoplaySourceVideoId = sourceVideoId
         val existingRelatedCandidates =
@@ -2227,7 +2234,13 @@ class EnhancedPlayerManager private constructor() {
         autoplayCandidates = relatedCandidates.filter { !it.isLive && !it.isUpcoming && it.id !in playedVideoIds }
         Log.d(TAG, "Autoplay candidates for $sourceVideoId: ${autoplayCandidates.size}, enabled=$enabled")
         autoNextLog("setAutoplayCandidates source=$sourceVideoId input=${videos.size} filtered=${autoplayCandidates.size} enabled=$enabled")
-        if (sourceVideoId == currentVideoId) {
+        // A continuation page appending behind the same autoplay head must not cancel
+        // and re-resolve the preload while the viewer browses Up Next.
+        val autoplayHeadChanged =
+            previousAutoplaySourceId != sourceVideoId ||
+                previousAutoplayHeadId != autoplayCandidates.firstOrNull()?.id ||
+                previousAutoplayEnabled != enabled
+        if (sourceVideoId == currentVideoId && autoplayHeadChanged) {
             preload.request("autoplay-candidates")
         }
     }

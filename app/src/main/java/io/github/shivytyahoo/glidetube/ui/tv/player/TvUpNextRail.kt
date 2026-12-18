@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -15,11 +16,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,10 +70,37 @@ internal fun TvUpNextRail(
     modifier: Modifier = Modifier,
     /** Fetches the next page of related videos; null leaves the rail a fixed first page. */
     onLoadMoreRelated: (() -> Unit)? = null,
+    /** Hoisted by the screen per video, so closing and reopening keeps each row's scroll. */
+    relatedListState: LazyListState = rememberLazyListState(),
+    queueListState: LazyListState = rememberLazyListState(),
+    /** The card focus last rested on, restored on reopen instead of jumping to the first. */
+    focusedVideoId: String? = null,
+    onFocusedVideoChanged: (String) -> Unit = {},
+    /** First related index being browsed; continuation head-trimming stays behind it. */
+    onRelatedAnchorChanged: (Int) -> Unit = {},
 ) {
     val upcoming = queue.drop(currentQueueIndex + 1)
     if (upcoming.isEmpty() && relatedVideos.isEmpty()) return
-    val relatedFirst = upcoming.size < SHORT_QUEUE_SIZE
+    // Frozen for this opening: a queue change mid-browse must not swap the sections
+    // and recreate their list and focus state under the remote.
+    val relatedFirst = remember { upcoming.size < SHORT_QUEUE_SIZE }
+    // The entry focus requester belongs to the section holding the last focused card,
+    // so reopening lands back on that card in whichever row it lives.
+    val focusedInRelated = focusedVideoId != null && relatedVideos.any { it.id == focusedVideoId }
+    val focusedInQueue = focusedVideoId != null && upcoming.any { it.id == focusedVideoId }
+    val effectiveFocusedVideoId = if (focusedInRelated || focusedInQueue) focusedVideoId else null
+    val relatedEntryFocus =
+        if (focusedInRelated || (!focusedInQueue && relatedFirst) || (!focusedInQueue && upcoming.isEmpty())) {
+            firstItemFocusRequester
+        } else {
+            null
+        }
+    val queueEntryFocus =
+        if (focusedInQueue || (!focusedInRelated && !relatedFirst) || (!focusedInRelated && relatedVideos.isEmpty())) {
+            firstItemFocusRequester
+        } else {
+            null
+        }
 
     // Opening Up Next is the moment to grow the related shelf: the first page is all the
     // player loads on its own, so without this the rail would stay short until the remote
@@ -98,34 +129,58 @@ internal fun TvUpNextRail(
                 verticalArrangement = Arrangement.spacedBy(UpNextSectionSpacing),
             ) {
                 ProvideTvRowPivot {
+                    // Keyed by identity, so a section keeps its list and focus state
+                    // wherever it sits; appends land in the same row without a reset.
                     if (relatedFirst) {
-                        TvUpNextRelatedSection(
-                            relatedVideos = relatedVideos,
-                            onVideoClick = onVideoClick,
-                            firstItemFocusRequester = firstItemFocusRequester,
-                            onLoadMoreRelated = onLoadMoreRelated,
-                            focusPadding = focusPadding,
-                        )
-                        TvUpNextQueueSection(
-                            upcoming = upcoming,
-                            onVideoClick = onVideoClick,
-                            firstItemFocusRequester = if (relatedVideos.isEmpty()) firstItemFocusRequester else null,
-                            focusPadding = focusPadding,
-                        )
+                        key("related") {
+                            TvUpNextRelatedSection(
+                                relatedVideos = relatedVideos,
+                                onVideoClick = onVideoClick,
+                                firstItemFocusRequester = relatedEntryFocus,
+                                onLoadMoreRelated = onLoadMoreRelated,
+                                focusPadding = focusPadding,
+                                listState = relatedListState,
+                                focusedVideoId = effectiveFocusedVideoId,
+                                onFocusedVideoChanged = onFocusedVideoChanged,
+                                onAnchorChanged = onRelatedAnchorChanged,
+                            )
+                        }
+                        key("queue") {
+                            TvUpNextQueueSection(
+                                upcoming = upcoming,
+                                onVideoClick = onVideoClick,
+                                firstItemFocusRequester = queueEntryFocus,
+                                focusPadding = focusPadding,
+                                listState = queueListState,
+                                focusedVideoId = effectiveFocusedVideoId,
+                                onFocusedVideoChanged = onFocusedVideoChanged,
+                            )
+                        }
                     } else {
-                        TvUpNextQueueSection(
-                            upcoming = upcoming,
-                            onVideoClick = onVideoClick,
-                            firstItemFocusRequester = firstItemFocusRequester,
-                            focusPadding = focusPadding,
-                        )
-                        TvUpNextRelatedSection(
-                            relatedVideos = relatedVideos,
-                            onVideoClick = onVideoClick,
-                            firstItemFocusRequester = null,
-                            onLoadMoreRelated = onLoadMoreRelated,
-                            focusPadding = focusPadding,
-                        )
+                        key("queue") {
+                            TvUpNextQueueSection(
+                                upcoming = upcoming,
+                                onVideoClick = onVideoClick,
+                                firstItemFocusRequester = queueEntryFocus,
+                                focusPadding = focusPadding,
+                                listState = queueListState,
+                                focusedVideoId = effectiveFocusedVideoId,
+                                onFocusedVideoChanged = onFocusedVideoChanged,
+                            )
+                        }
+                        key("related") {
+                            TvUpNextRelatedSection(
+                                relatedVideos = relatedVideos,
+                                onVideoClick = onVideoClick,
+                                firstItemFocusRequester = relatedEntryFocus,
+                                onLoadMoreRelated = onLoadMoreRelated,
+                                focusPadding = focusPadding,
+                                listState = relatedListState,
+                                focusedVideoId = effectiveFocusedVideoId,
+                                onFocusedVideoChanged = onFocusedVideoChanged,
+                                onAnchorChanged = onRelatedAnchorChanged,
+                            )
+                        }
                     }
                 }
             }
@@ -139,6 +194,9 @@ private fun TvUpNextQueueSection(
     onVideoClick: (Video) -> Unit,
     firstItemFocusRequester: FocusRequester?,
     focusPadding: PaddingValues,
+    listState: LazyListState,
+    focusedVideoId: String?,
+    onFocusedVideoChanged: (String) -> Unit,
 ) {
     if (upcoming.isEmpty()) return
     TvUpNextSection(
@@ -149,6 +207,9 @@ private fun TvUpNextQueueSection(
         firstItemFocusRequester = firstItemFocusRequester,
         onNearEnd = null,
         focusPadding = focusPadding,
+        listState = listState,
+        focusedVideoId = effectiveFocusedVideoId,
+        onFocusedVideoChanged = onFocusedVideoChanged,
     )
 }
 
@@ -159,19 +220,27 @@ private fun TvUpNextRelatedSection(
     firstItemFocusRequester: FocusRequester?,
     onLoadMoreRelated: (() -> Unit)?,
     focusPadding: PaddingValues,
+    listState: LazyListState,
+    focusedVideoId: String?,
+    onFocusedVideoChanged: (String) -> Unit,
+    onAnchorChanged: (Int) -> Unit,
 ) {
     if (relatedVideos.isEmpty()) return
     TvUpNextSection(
         title = stringResource(R.string.up_next),
         videos = relatedVideos,
         keyPrefix = "related",
-        // Related ids are distinct and the window slides: a stable key keeps focus and
-        // scroll anchored on the same card when rows leave the head.
+        // Related ids are distinct: a stable key keeps focus and scroll anchored on
+        // the same card while new pages append behind it in the same row.
         stableKeys = true,
         onVideoClick = onVideoClick,
         firstItemFocusRequester = firstItemFocusRequester,
         onNearEnd = onLoadMoreRelated,
         focusPadding = focusPadding,
+        listState = listState,
+        focusedVideoId = effectiveFocusedVideoId,
+        onFocusedVideoChanged = onFocusedVideoChanged,
+        onAnchorChanged = onAnchorChanged,
     )
 }
 
@@ -185,9 +254,43 @@ private fun TvUpNextSection(
     firstItemFocusRequester: FocusRequester?,
     onNearEnd: (() -> Unit)?,
     focusPadding: PaddingValues,
+    listState: LazyListState,
+    focusedVideoId: String?,
+    onFocusedVideoChanged: (String) -> Unit,
+    onAnchorChanged: ((Int) -> Unit)? = null,
 ) {
-    val listState = rememberLazyListState()
     val currentOnNearEnd by rememberUpdatedState(onNearEnd)
+    val currentOnAnchorChanged by rememberUpdatedState(onAnchorChanged)
+    val currentFocusedVideoId by rememberUpdatedState(focusedVideoId)
+    // Queue ids can repeat; the occurrence number keeps each card's key stable when
+    // the queue shifts, instead of every key changing with its index.
+    val itemKeys =
+        remember(videos, keyPrefix, stableKeys) {
+            val occurrences = HashMap<String, Int>()
+            videos.map { video ->
+                if (stableKeys) {
+                    "${keyPrefix}_${video.id}"
+                } else {
+                    val occurrence = occurrences.getOrDefault(video.id, 0)
+                    occurrences[video.id] = occurrence + 1
+                    "${keyPrefix}_${video.id}_$occurrence"
+                }
+            }
+        }
+    if (onAnchorChanged != null) {
+        // Report the browsing anchor (first visible or focused, whichever is earlier)
+        // so a landing page appends without trimming the cards being browsed.
+        LaunchedEffect(listState, videos) {
+            snapshotFlow {
+                val firstVisible =
+                    listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull()
+                        ?.index ?: 0
+                val focusedIndex = videos.indexOfFirst { it.id == currentFocusedVideoId }
+                if (focusedIndex >= 0) minOf(firstVisible, focusedIndex) else firstVisible
+            }.distinctUntilChanged().collectLatest { anchor -> currentOnAnchorChanged?.invoke(anchor) }
+        }
+    }
     if (onNearEnd != null) {
         LaunchedEffect(listState, videos.size) {
             snapshotFlow {
@@ -213,12 +316,7 @@ private fun TvUpNextSection(
             contentPadding = focusPadding,
             horizontalArrangement = Arrangement.spacedBy(UpNextCardSpacing),
         ) {
-            itemsIndexed(videos, key = {
-                index,
-                video,
-                ->
-                if (stableKeys) "${keyPrefix}_${video.id}" else "${keyPrefix}_${video.id}_$index"
-            }) { index, video ->
+            itemsIndexed(videos, key = { index, _ -> itemKeys[index] }) { index, video ->
                 MediaVideoCard(
                     video = video,
                     onClick = { onVideoClick(video) },
@@ -226,8 +324,14 @@ private fun TvUpNextSection(
                     modifier =
                         Modifier
                             .fillParentMaxWidth(UP_NEXT_CARD_FRACTION)
+                            .onFocusChanged { if (it.isFocused) onFocusedVideoChanged(video.id) }
                             .then(
-                                if (index == 0 && firstItemFocusRequester != null) {
+                                // The entry requester lands on the card focus last rested
+                                // on (reopen), or the first card on a first opening.
+                                if (
+                                    firstItemFocusRequester != null &&
+                                    (video.id == focusedVideoId || (focusedVideoId == null && index == 0))
+                                ) {
                                     Modifier.focusRequester(firstItemFocusRequester)
                                 } else {
                                     Modifier

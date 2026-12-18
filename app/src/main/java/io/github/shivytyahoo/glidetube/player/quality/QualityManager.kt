@@ -23,8 +23,8 @@ class QualityManager(
     // Receives the stream to switch to and the position playback must resume from.
     private val onQualitySwitch: (VideoStream, Long) -> Unit,
     // A weak device ranks H.264 first whatever the preference says; on TV the codec families
-    // rank by the tallest height they decode. Both default to today's behaviour.
-    private val weakDevice: Boolean = false,
+    // rank by the hardware-probed order instead. Both default to today's behaviour.
+    weakDevice: Boolean = false,
     private val familyOrder: List<String>? = null,
     // The track selector's mime order on TV, so a later quality switch does not silently
     // revert it to the phone order.
@@ -36,6 +36,15 @@ class QualityManager(
     // Warms a tapped rung's first bytes into the cache before the switch moves to it.
     private val onWarmRung: ((VideoStream, Long) -> Unit)? = null,
 ) {
+    /**
+     * The phone weak-device policy (H.264 first, single-family ladder) must not run on
+     * TV: a 2 GB TV reports a small heap, so it counted as weak, Auto anchored in H.264
+     * and its ladder topped out at 1080p even where the hardware probes prove VP9/AV1
+     * decode 2160p. On TV the probed family order and the decoder gate decide instead;
+     * weak phones keep the H.264 policy exactly as before.
+     */
+    private val weakDevice: Boolean = weakDevice && !isTelevision
+
     companion object {
         private const val TAG = "QualityManager"
         private const val MIN_QUALITY_SWITCH_INTERVAL_MS = 10_000L
@@ -247,7 +256,7 @@ class QualityManager(
 
     /**
      * Whether a climb to [next] is proven on TV: below 1440p the phone gate is enough, but
-     * a top rung needs a full minute banked and a sustained median from at least five
+     * a top rung needs the top-rung buffer banked and a sustained median from at least five
      * samples covering the rung's bitrate with headroom. A meter that cannot report
      * sustained evidence never climbs.
      */

@@ -508,6 +508,11 @@ class VideoPlayerViewModel
             collaborators.secondaryMetadata.loadMoreRelated(videoId, loads.token)
         }
 
+        /** TV Up Next browsing anchor: appends land freely, head trimming stays behind it. */
+        fun setTvUpNextProtectedHeadCount(count: Int) {
+            collaborators.secondaryMetadata.setMoreRelatedProtectedHeadCount(count)
+        }
+
         /** Loads [videoId]'s streams; see [PlaybackLoadController.load]. */
         fun loadVideoInfo(
             videoId: String,

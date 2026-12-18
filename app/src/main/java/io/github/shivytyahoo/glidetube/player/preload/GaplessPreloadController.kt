@@ -50,6 +50,13 @@ internal class GaplessPreloadController(
     private val buildMediaSource: (ResolvedStreamData, Context) -> MediaSource?,
     private val log: (String) -> Unit,
     private val isGone: (String) -> Boolean = InnerTubeVideoStreamExtractor::isGone,
+    /**
+     * Low-RAM TV: resolving and appending the next video at playback start competes
+     * with the current video's buffer for network, CPU and the shared allocator —
+     * exactly while a 2160p stream is trying to bank its cushion. Deferred requests
+     * wait for the near-end trigger, which still resolves in time to advance.
+     */
+    private val deferUntilNearEnd: () -> Boolean = { false },
 ) {
     companion object {
         private const val TAG = "GaplessPreload"
@@ -103,11 +110,15 @@ internal class GaplessPreloadController(
             retryCount = 0
         }
 
-        schedule()
+        schedule(urgent = reason == "near-end" || reason == "autoplay-countdown-disabled")
     }
 
     /** Starts preloading the next video, unless the player or the session says not to. */
-    fun schedule() {
+    fun schedule(urgent: Boolean = false) {
+        if (!urgent && deferUntilNearEnd()) {
+            log("schedulePreloadNext deferred until near end")
+            return
+        }
         if (isLooping()) {
             log("schedulePreloadNext skipped looping")
             return
@@ -251,7 +262,7 @@ internal class GaplessPreloadController(
                     nextTarget()?.video?.id == nextVideoId
                 ) {
                     log("schedulePreloadRetry firing next=$nextVideoId count=$retryCount")
-                    schedule()
+                    schedule(urgent = true)
                 } else {
                     log("schedulePreloadRetry stale next=$nextVideoId")
                 }

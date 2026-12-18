@@ -1,5 +1,7 @@
 VERSION: 1.1.7
-DATE: 2026-12-17
+DATE: 2026-12-18
+• 📺 TV Up Next no longer refreshes while you browse it: the controls stay up while the rail is open, new videos keep adding in the same row without moving focus or scroll, Back closes only Up Next and returns to the playing video, and reopening lands back on the card you left
+• 📺 4K on TV plays smoothly now: Auto can really climb to 1440p and 2160p on a 2 GB TV when the link proves it can sustain them, the TV uses the codec its hardware decoder plays best instead of being held at 1080p, the 4K buffer banks a deeper cushion, and the next video no longer competes with the current one while it buffers — a manually chosen 4K still stays locked at 4K
 • ▶️ Shorts no longer freeze for good: when a Short's stream is refused mid-playback, the app swaps to a fresh source and keeps playing — and if that fails it re-resolves and resumes near where it stopped, on phone and TV
 • ▶️ Swiping away and back or tapping a frozen Short recovers it too, instead of leaving the last frame stuck on screen
 • 📺 On TV the remote's cursor is now clearly visible in every selection list — region, quality in videos and Shorts, playback method, speed, audio tracks, subtitles and settings choices all highlight the focused option, and each list opens on the option already chosen instead of leaving you to guess

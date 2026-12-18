@@ -56,6 +56,11 @@ object PlayerRelatedVideosPolicy {
      * same count leaves the head, so the rail keeps paging without retaining every page
      * of a long session. [alreadySeen] carries ids the window has dropped, so a later
      * page cannot re-add a card the viewer already scrolled past.
+     *
+     * [protectedHeadCount] is the first index the viewer is looking at or focused on.
+     * Trimming never crosses it: the fresh page still appends in the same row, the list
+     * simply retains past [maxRetained] until browsing moves right or the rail closes,
+     * instead of removing the focused card from under the remote.
      */
     fun appendMore(
         videoId: String,
@@ -66,6 +71,7 @@ object PlayerRelatedVideosPolicy {
         aiFilterEnabled: Boolean = false,
         maxRetained: Int = Int.MAX_VALUE,
         alreadySeen: Set<String> = emptySet(),
+        protectedHeadCount: Int = 0,
     ): List<Video> {
         val seen = current.mapTo(HashSet()) { it.id } + alreadySeen
         val appended =
@@ -73,6 +79,8 @@ object PlayerRelatedVideosPolicy {
                 .filterNot { it.id in seen }
         val combined = current + appended
         if (combined.size <= maxRetained) return combined
-        return ArrayList(combined.subList(combined.size - maxRetained, combined.size))
+        val dropCount = minOf(combined.size - maxRetained, protectedHeadCount.coerceAtLeast(0))
+        if (dropCount <= 0) return combined
+        return ArrayList(combined.subList(dropCount, combined.size))
     }
 }

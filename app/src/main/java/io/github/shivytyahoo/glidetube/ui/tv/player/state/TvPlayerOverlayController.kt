@@ -88,9 +88,12 @@ class TvPlayerOverlayController(
     fun autoHideDeadline(
         isPlaying: Boolean,
         isScrubbing: Boolean,
+        upNextShown: Boolean = false,
     ): Long? {
         val current = _state.value
-        if (isScrubbing) return null
+        // Up Next is browsed at reading pace: the transport deadline must never close
+        // it under the remote and throw away the row's focus and scroll position.
+        if (isScrubbing || upNextShown) return null
         return when (current.mode) {
             TvOverlayMode.SEEK -> current.lastInteractionAtMs + SEEK_HIDE_DELAY_MS
             TvOverlayMode.TRANSPORT -> if (isPlaying) current.lastInteractionAtMs + AUTO_HIDE_DELAY_MS else null

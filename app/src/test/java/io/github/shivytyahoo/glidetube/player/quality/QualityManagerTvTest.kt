@@ -17,7 +17,7 @@ import org.schabi.newpipe.extractor.stream.VideoStream
 
 /**
  * The TV-only policy in [QualityManager]: the initial pick is capped at 1080p, climbs
- * to 1440p/2160p need a minute of buffer plus five sustained samples, a decoder overload
+ * to 1440p/2160p need the top-rung buffer plus five sustained samples, a decoder overload
  * lands on a known-good 1080p VP9/H.264 rung, and one stall episode is enough to step
  * down. Every test has its phone twin, which must keep the old behaviour.
  */
@@ -61,6 +61,7 @@ class QualityManagerTvTest {
     private fun manager(
         meter: FakeMeter = FakeMeter(),
         isTelevision: Boolean = true,
+        weakDevice: Boolean = false,
         onQualitySwitch: (VideoStream, Long) -> Unit = { _, _ -> },
     ): QualityManager {
         val manager =
@@ -70,7 +71,7 @@ class QualityManagerTvTest {
                 videoSizeCap = VideoSizeCap.UHD,
                 stateFlow = MutableStateFlow(EnhancedPlayerState()),
                 onQualitySwitch = onQualitySwitch,
-                weakDevice = false,
+                weakDevice = weakDevice,
                 familyOrder = listOf("vp9", "h264", "av1"),
                 tvMimeTypes = null,
                 isTelevision = isTelevision,
@@ -102,25 +103,44 @@ class QualityManagerTvTest {
     }
 
     @Test
-    fun `TV climb to 1440p needs a minute of buffer and five sustained samples`() {
+    fun `TV climb to 1440p needs the top-rung buffer and five sustained samples`() {
         val meter = FakeMeter()
         val manager = manager(meter)
         manager.setCurrentStream(vp9(1080, 4_500_000))
         manager.isAdaptiveLadderActive = true
 
-        // A minute banked, but no sustained evidence yet: stays at 1080p.
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 65_000L)
-        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
-
-        // Five samples, but only thirty seconds banked: still stays.
-        meter.sustainedSampleCount = 5
-        meter.sustainedBps = 50_000_000L
+        // The top-rung buffer banked, but no sustained evidence yet: stays at 1080p.
         manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
         assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
 
+        // Five samples, but less than the top-rung buffer banked: still stays. The gate
+        // must be reachable inside the low-RAM TV window, unlike the old sixty seconds.
+        meter.sustainedSampleCount = 5
+        meter.sustainedBps = 50_000_000L
+        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 20_000L)
+        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
+
         // Both: climbs to 1440p.
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 65_000L)
+        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
         assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1440)
+    }
+
+    @Test
+    fun `a small-heap TV is not trapped in the weak-device H264 ladder`() {
+        // A 2 GB TV reports a small heap and counted as weak: Auto anchored in H.264
+        // and topped out at 1080p. On TV the probed family order governs instead.
+        val meter = FakeMeter(sustainedSampleCount = 5, sustainedBps = 50_000_000L)
+        val manager = manager(meter, weakDevice = true)
+        manager.setCurrentStream(vp9(1080, 4_500_000))
+        manager.isAdaptiveLadderActive = true
+
+        val ladder = manager.adaptiveLadder(vp9(1080, 4_500_000))
+        assertThat(ladder.map(VideoCodecUtils::qualityHeightFromStream)).contains(2160)
+
+        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
+        val current = manager.getCurrentStream()
+        assertThat(current?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1440)
+        assertThat(current?.let(VideoCodecUtils::codecKeyFromStream)).isEqualTo("vp9")
     }
 
     @Test

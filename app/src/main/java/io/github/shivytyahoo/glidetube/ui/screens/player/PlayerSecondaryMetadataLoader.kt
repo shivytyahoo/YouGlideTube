@@ -170,6 +170,17 @@ internal class PlayerSecondaryMetadataLoader(
      */
     private val moreRelatedSeenIds = LinkedHashSet<String>()
 
+    /**
+     * First related index the TV rail is showing or focused on. Continuation pages keep
+     * appending past it; only the retained window's head trim waits behind this anchor.
+     */
+    @Volatile
+    private var moreRelatedProtectedHeadCount: Int = 0
+
+    fun setMoreRelatedProtectedHeadCount(count: Int) {
+        moreRelatedProtectedHeadCount = count.coerceAtLeast(0)
+    }
+
     fun loadMoreRelated(
         videoId: String,
         loadToken: Long,
@@ -188,7 +199,6 @@ internal class PlayerSecondaryMetadataLoader(
             scope.launch(networkDispatcher) {
                 if (!isPlaybackCurrent(loadToken)) return@launch
                 val requestedContinuation = moreRelatedContinuation
-                val current = relatedVideosFor(videoId)
                 val page =
                     withTimeoutOrNull(MORE_RELATED_TIMEOUT_MS) {
                         repository.getMoreRelatedVideos(videoId, requestedContinuation)
@@ -201,6 +211,10 @@ internal class PlayerSecondaryMetadataLoader(
                 if (page.continuationToken == null && (requestedContinuation != null || page.videos.isNotEmpty())) {
                     moreRelatedExhausted = true
                 }
+                // Merge against the list as it stands now, not as it stood when the fetch
+                // started: a late first page, live refresh or filter swap landing during
+                // the fetch must not be overwritten by this page.
+                val current = relatedVideosFor(videoId)
                 val combined =
                     PlayerRelatedVideosPolicy.appendMore(
                         videoId = videoId,
@@ -211,6 +225,7 @@ internal class PlayerSecondaryMetadataLoader(
                         aiFilterEnabled = aiFilterEnabled(),
                         maxRetained = TvMemoryPolicy.TV_UP_NEXT_MAX,
                         alreadySeen = moreRelatedSeenIds,
+                        protectedHeadCount = moreRelatedProtectedHeadCount,
                     )
                 moreRelatedSeenIds += current.map { it.id }
                 moreRelatedSeenIds += combined.map { it.id }

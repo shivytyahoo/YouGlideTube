@@ -38,6 +38,20 @@ class TvPlayerOverlayControllerTest {
     }
 
     @Test
+    fun `up next browsing never auto hides`() {
+        now = 1_000L
+        controller.showTransport()
+
+        assertThat(
+            controller.autoHideDeadline(isPlaying = true, isScrubbing = false, upNextShown = true),
+        ).isNull()
+        // Closing the rail restores the ordinary transport deadline.
+        assertThat(
+            controller.autoHideDeadline(isPlaying = true, isScrubbing = false, upNextShown = false),
+        ).isEqualTo(1_000L + TvPlayerOverlayController.AUTO_HIDE_DELAY_MS)
+    }
+
+    @Test
     fun `interaction refreshes the deadline`() {
         now = 1_000L
         controller.showTransport()

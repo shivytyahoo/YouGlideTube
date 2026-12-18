@@ -30,9 +30,15 @@ internal fun TvOverlayAutoHideEffect(
     overlayState: TvOverlayState,
     isPlaying: Boolean,
     isScrubbing: Boolean,
+    upNextShown: Boolean = false,
 ) {
-    LaunchedEffect(overlayState.mode, overlayState.lastInteractionAtMs, isPlaying, isScrubbing) {
-        val deadline = overlayController.autoHideDeadline(isPlaying = isPlaying, isScrubbing = isScrubbing) ?: return@LaunchedEffect
+    LaunchedEffect(overlayState.mode, overlayState.lastInteractionAtMs, isPlaying, isScrubbing, upNextShown) {
+        val deadline =
+            overlayController.autoHideDeadline(
+                isPlaying = isPlaying,
+                isScrubbing = isScrubbing,
+                upNextShown = upNextShown,
+            ) ?: return@LaunchedEffect
         val waitMs = deadline - SystemClock.uptimeMillis()
         if (waitMs > 0) delay(waitMs)
         overlayController.hide()

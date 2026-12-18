@@ -268,12 +268,13 @@ object PlayerConfig {
      * replaces (8 s min, 18 s max, 4 MB byte target) banked only ~8 s ahead at any rung above
      * ~4 Mbps — the byte target binds first — so one network hiccup drained the buffer, and
      * the 30 s climb gate could never be reached inside an 18 s window: Auto stayed at the
-     * start-low rung forever and a manual pin stuttered on the shallow buffer. 15 s/30 s with
-     * a 32 MB target banks a real cushion at 1080p and keeps the climb gate reachable.
+     * start-low rung forever and a manual pin stuttered on the shallow buffer. 15 s/45 s with
+     * a 48 MB target banks a real cushion at 2160p VP9 (~27 s at 14 Mbps) while staying
+     * inside a third of a 256 MB heap, and keeps every climb gate inside the window.
      */
     const val LOW_RAM_TV_MIN_BUFFER_MS = 15_000
-    const val LOW_RAM_TV_MAX_BUFFER_MS = 30_000
-    const val LOW_RAM_TV_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
+    const val LOW_RAM_TV_MAX_BUFFER_MS = 45_000
+    const val LOW_RAM_TV_TARGET_BUFFER_BYTES = 48 * 1024 * 1024
     const val LOW_RAM_TV_REBUFFER_MS = 3_000
 
     /**
@@ -292,11 +293,13 @@ object PlayerConfig {
     const val TV_ABR_MAX_BUFFER_FOR_QUALITY_DECREASE_MS = 10_000
 
     /**
-     * Buffer that must be ahead before Auto climbs to a top rung (1440p/2160p) on TV: the
-     * link must have banked a full minute at the current rung before the climb is trusted.
-     * Lower rungs keep the phone gate ([ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS]).
+     * Buffer that must be ahead before Auto climbs to a top rung (1440p/2160p) on TV.
+     * It must sit inside the low-RAM TV window ([LOW_RAM_TV_MAX_BUFFER_MS]): at 60 s it
+     * sat outside the 30 s window, so Auto could never climb to 1440p/2160p on a 2 GB
+     * TV however fast the link was. 25 s banked at the current rung, plus the sustained
+     * samples and 1.5x headroom below, is the evidence the climb is trusted on.
      */
-    const val TV_TOP_RUNG_MIN_BUFFERED_MS = 60_000
+    const val TV_TOP_RUNG_MIN_BUFFERED_MS = 25_000
 
     /** Buffering episodes before a forced downgrade on TV: one stall is ground truth there. */
     const val TV_BUFFERING_COUNT_THRESHOLD = 1

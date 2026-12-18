@@ -80,6 +80,7 @@ class GaplessPreloadControllerTest {
         val source: MediaSource? = mockk(relaxed = true),
         val downloaded: Set<String> = emptySet(),
         val gone: Set<String> = emptySet(),
+        val deferUntilNearEnd: Boolean = false,
     ) {
         val logs = mutableListOf<String>()
         var resolveCalls = 0
@@ -101,8 +102,39 @@ class GaplessPreloadControllerTest {
                 buildMediaSource = { _, _ -> source },
                 log = { logs += it },
                 isGone = { it in gone },
+                deferUntilNearEnd = { deferUntilNearEnd },
             )
     }
+
+    @Test
+    fun `deferred preload waits for the near-end trigger`() =
+        runTest {
+            val player = playerWith()
+            val harness =
+                Harness(
+                    backgroundScope,
+                    player = player,
+                    target = PreloadTarget(video("next"), fromQueue = false),
+                    resolve = { resolved("next") },
+                    deferUntilNearEnd = true,
+                )
+
+            // Playback-start requests must not compete with the current video's buffer.
+            harness.controller.request("autoplay-candidates")
+            runCurrent()
+            assertThat(harness.resolveCalls).isEqualTo(0)
+            assertThat(harness.controller.preloaded).isNull()
+
+            harness.controller.request("near-end")
+            runCurrent()
+            assertThat(harness.resolveCalls).isEqualTo(1)
+            assertThat(
+                harness.controller.preloaded
+                    ?.data
+                    ?.enrichedVideo
+                    ?.id,
+            ).isEqualTo("next")
+        }
 
     @Test
     fun `a downloaded next video is not preloaded, so advance plays the file`() =

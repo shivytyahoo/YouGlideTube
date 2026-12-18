@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -177,6 +178,8 @@ internal fun BoxScope.TvPlayerControls(
     channelLinked: Boolean,
     onSeekBarFocusChanged: (Boolean) -> Unit,
     upNextShown: Boolean,
+    /** Hoisted by the screen so reopening Up Next keeps its vertical scroll position. */
+    upNextScrollState: ScrollState = rememberScrollState(),
     /** The screen's height: the Up Next rail is capped against it, so the bar never overflows it. */
     screenHeight: Dp,
     upNext: @Composable () -> Unit,
@@ -198,7 +201,6 @@ internal fun BoxScope.TvPlayerControls(
         .collectAsStateWithLifecycle(initialValue = PlayerOverlayPreferences())
     val sliderStyle by preferences.sliderStyle.collectAsStateWithLifecycle(initialValue = SliderStyle.COMPACT)
     var focusedLabel by remember { mutableStateOf<String?>(null) }
-    val upNextScrollState = rememberScrollState()
     // The rail's cap, from this bar's own chrome: a live stream has no seek row, so its rail
     // gets that room back. Remembered on its inputs — never recomputed per frame.
     val upNextMaxHeight =

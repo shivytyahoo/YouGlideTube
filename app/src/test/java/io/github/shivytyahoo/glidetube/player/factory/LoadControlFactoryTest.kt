@@ -41,9 +41,15 @@ class LoadControlFactoryTest {
             "TV climb gate must be inside the low-RAM TV window",
             PlayerConfig.TV_ABR_MIN_BUFFER_FOR_QUALITY_INCREASE_MS < PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
         )
+        // The regression this pins: the 60 s top-rung gate sat outside the 30 s window,
+        // so Auto could never climb to 1440p/2160p on a low-RAM TV at any link speed.
         assertTrue(
-            "low-RAM TV byte target must bank the min window at 1080p",
-            PlayerConfig.LOW_RAM_TV_TARGET_BUFFER_BYTES >= 16 * 1024 * 1024,
+            "TV top-rung gate must be inside the low-RAM TV window",
+            PlayerConfig.TV_TOP_RUNG_MIN_BUFFERED_MS < PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
+        )
+        assertTrue(
+            "low-RAM TV byte target must bank a real cushion at 2160p",
+            PlayerConfig.LOW_RAM_TV_TARGET_BUFFER_BYTES >= 48 * 1024 * 1024,
         )
     }
 

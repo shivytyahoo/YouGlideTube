@@ -2,6 +2,7 @@ package io.github.shivytyahoo.glidetube.ui.tv.player
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
@@ -147,6 +149,12 @@ fun TvPlayerScreen(
     val countdownFocusRequester = remember { FocusRequester() }
     var seekBarFocused by remember { mutableStateOf(false) }
     var upNextShown by remember { mutableStateOf(false) }
+    // Up Next browsing state lives here, keyed by video: closing and reopening the rail
+    // (or a page appending inside it) keeps each row's scroll and the focused card.
+    val upNextRelatedListState = remember(video.id) { LazyListState() }
+    val upNextQueueListState = remember(video.id) { LazyListState() }
+    val upNextScrollState = remember(video.id) { ScrollState(0) }
+    var upNextFocusedVideoId by remember(video.id) { mutableStateOf<String?>(null) }
     var pendingFocusTarget by remember { mutableStateOf(TvPlayerFocusTarget.PLAY_PAUSE) }
 
     val autoplayCountdown by manager.autoplayCountdown.collectAsStateWithLifecycle()
@@ -328,7 +336,13 @@ fun TvPlayerScreen(
             )
         }
 
-    TvOverlayAutoHideEffect(overlayController, overlayState, playerState.isPlaying, scrubUiState.isScrubbing)
+    TvOverlayAutoHideEffect(
+        overlayController,
+        overlayState,
+        playerState.isPlaying,
+        scrubUiState.isScrubbing,
+        upNextShown = upNextShown,
+    )
     TvZoomIndicatorEffect(screenState)
     TvOverlayFocusEffect(
         mode = overlayState.mode,
@@ -356,7 +370,15 @@ fun TvPlayerScreen(
         if (relatedLoaded) viewModel.loadMoreRelatedTv()
     }
     LaunchedEffect(upNextShown) {
-        if (upNextShown && overlayController.state.value.mode == TvOverlayMode.TRANSPORT) upNextFocusRequester.requestFocus()
+        if (upNextShown && overlayController.state.value.mode == TvOverlayMode.TRANSPORT) {
+            upNextFocusRequester.requestFocus()
+        } else if (!upNextShown) {
+            viewModel.setTvUpNextProtectedHeadCount(0)
+        }
+    }
+    LaunchedEffect(video.id) {
+        upNextShown = false
+        viewModel.setTvUpNextProtectedHeadCount(0)
     }
     LaunchedEffect(autoplayCountdown.isActive) {
         if (autoplayCountdown.isActive) countdownFocusRequester.requestFocus()
@@ -371,6 +393,14 @@ fun TvPlayerScreen(
 
             overlayController.state.value.mode == TvOverlayMode.PANEL -> {
                 closeSheet()
+            }
+
+            // Back from Up Next closes only the rail and returns focus to the transport;
+            // the video keeps playing and a second Back hides the controls as before.
+            upNextShown -> {
+                upNextShown = false
+                overlayController.onUserInteraction()
+                playPauseFocusRequester.requestFocus()
             }
 
             !overlayController.onBack() -> {
@@ -594,6 +624,7 @@ fun TvPlayerScreen(
             channelLinked = video.channelId.isNotBlank(),
             onSeekBarFocusChanged = { seekBarFocused = it },
             upNextShown = upNextShown,
+            upNextScrollState = upNextScrollState,
             screenHeight = maxHeight,
             upNext = {
                 TvUpNextRail(
@@ -603,6 +634,11 @@ fun TvPlayerScreen(
                     onVideoClick = ::playFromPlayer,
                     firstItemFocusRequester = upNextFocusRequester,
                     onLoadMoreRelated = viewModel::loadMoreRelatedTv,
+                    relatedListState = upNextRelatedListState,
+                    queueListState = upNextQueueListState,
+                    focusedVideoId = upNextFocusedVideoId,
+                    onFocusedVideoChanged = { upNextFocusedVideoId = it },
+                    onRelatedAnchorChanged = viewModel::setTvUpNextProtectedHeadCount,
                 )
             },
             likeCountText = likeCountText,

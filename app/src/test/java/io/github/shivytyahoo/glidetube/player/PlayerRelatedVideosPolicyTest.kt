@@ -120,6 +120,36 @@ class PlayerRelatedVideosPolicyTest {
     }
 
     @Test
+    fun `appendMore keeps appending past the window while the head is being browsed`() {
+        val current = (0 until 100).map { video("v$it") }
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = current,
+                fresh = (100 until 120).map { video("v$it") },
+                maxRetained = 100,
+                protectedHeadCount = 0,
+            )
+        // Focus on the first card: the page still lands in the same row and nothing
+        // the viewer is looking at leaves the head.
+        assertThat(combined.map { it.id }).containsExactlyElementsIn((0 until 120).map { "v$it" }).inOrder()
+    }
+
+    @Test
+    fun `appendMore trims only up to the browsing anchor`() {
+        val current = (0 until 100).map { video("v$it") }
+        val combined =
+            PlayerRelatedVideosPolicy.appendMore(
+                videoId = "now",
+                current = current,
+                fresh = (100 until 120).map { video("v$it") },
+                maxRetained = 100,
+                protectedHeadCount = 5,
+            )
+        assertThat(combined.map { it.id }).containsExactlyElementsIn((5 until 120).map { "v$it" }).inOrder()
+    }
+
+    @Test
     fun `appendMore never re-adds an id the window already dropped`() {
         val combined =
             PlayerRelatedVideosPolicy.appendMore(
