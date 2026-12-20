@@ -5,17 +5,16 @@ import io.github.shivytyahoo.glidetube.data.account.AccountPlaylists
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.VideoPlaylistPage
+import io.github.shivytyahoo.glidetube.utils.MemoryPressureShed
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private const val TAG = "YouTubePlaylistRepo"
 private const val MAX_PAGES = 60
-private const val FULL_LIST_TTL_MS = 10 * 60 * 1000L
 
 /** A YouTube playlist as the page shows it: the first page now, the rest through [YouTubePlaylistRepository.nextPage]. */
 data class RemotePlaylistPage(
@@ -39,7 +38,7 @@ data class RemotePlaylistPage(
 
 /**
  * YouTube playlists from InnerTube, one request per page. The first page shows at once and later
- * pages load on demand; a complete list is kept for [FULL_LIST_TTL_MS] so reopening a playlist or
+ * pages load on demand; a complete list is kept for [PlaylistCompleteCache.TTL_MS] so reopening a playlist or
  * syncing a saved one does not walk it again.
  */
 @Singleton
@@ -48,24 +47,24 @@ class YouTubePlaylistRepository
     constructor(
         private val accountPlaylists: AccountPlaylists,
     ) {
-        private data class CachedList(
-            val page: RemotePlaylistPage,
-            val loadedAtMs: Long,
-        )
+        private val completeLists = PlaylistCompleteCache()
 
-        private val completeLists = ConcurrentHashMap<String, CachedList>()
+        init {
+            // Whole playlists are the largest re-fetchable lists the app retains;
+            // under memory pressure they go before anything visible does.
+            MemoryPressureShed.register(SHED_ID) { critical ->
+                completeLists.shed(critical, System.currentTimeMillis())
+            }
+        }
 
         /** The whole playlist if it was loaded recently, so the page can show it without a request. */
-        fun cachedComplete(playlistId: String): RemotePlaylistPage? =
-            completeLists[playlistId]
-                ?.takeIf { System.currentTimeMillis() - it.loadedAtMs < FULL_LIST_TTL_MS }
-                ?.page
+        fun cachedComplete(playlistId: String): RemotePlaylistPage? = completeLists.get(playlistId, System.currentTimeMillis())
 
         fun rememberComplete(
             playlistId: String,
             page: RemotePlaylistPage,
         ) {
-            completeLists[playlistId] = CachedList(page.copy(continuation = null), System.currentTimeMillis())
+            completeLists.put(playlistId, page, System.currentTimeMillis())
         }
 
         /** Drops the remembered whole list, so the next [complete] walks it again from the server. */
@@ -227,5 +226,7 @@ class YouTubePlaylistRepository
         companion object {
             /** Upper bound on pages walked for one playlist, about 6,000 videos. */
             const val PAGE_LIMIT = MAX_PAGES
+
+            private const val SHED_ID = "playlist-complete-cache"
         }
     }

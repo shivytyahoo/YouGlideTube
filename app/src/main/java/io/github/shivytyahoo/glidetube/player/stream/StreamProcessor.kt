@@ -29,7 +29,7 @@ object StreamProcessor {
             .sortedWith(
                 compareByDescending<VideoStream> { VideoCodecUtils.qualityHeightFromStream(it) }
                     .thenBy { VideoCodecUtils.playbackCodecRank(it) }
-                    .thenByDescending { it.bitrate },
+                    .thenBy { it.bitrate },
             ).also { Log.d(TAG, "Processed ${streams.size} video streams -> ${it.size} unique") }
 
     fun processAudioStreams(streams: List<AudioStream>): List<AudioStream> =

@@ -22,14 +22,21 @@ internal class SustainedBandwidth(
     val sampleCount: Int
         get() = samples.size
 
-    /** One completed transfer: [bytesTransferred] bytes in [elapsedMs] milliseconds. */
+    /**
+     * One completed transfer: [bytesTransferred] bytes in [elapsedMs] milliseconds.
+     * Small or near-instant transfers are ignored: a few kilobytes served from cache or
+     * a burst head measures the burst, not the link, and one such sample claims hundreds
+     * of megabits on a slow connection. Throughput is capped at [MAX_ESTIMATE_BPS] for
+     * the same reason — no rung decision needs more.
+     */
     @Synchronized
     fun recordSample(
         bytesTransferred: Long,
         elapsedMs: Long,
     ) {
-        if (bytesTransferred <= 0 || elapsedMs <= 0) return
-        val throughputBps = bytesTransferred * 8L * 1_000L / elapsedMs
+        if (bytesTransferred < MIN_SAMPLE_BYTES || elapsedMs < MIN_SAMPLE_MS) return
+        val throughputBps =
+            (bytesTransferred * 8L * 1_000L / elapsedMs).coerceAtMost(MAX_ESTIMATE_BPS)
         samples.addLast(throughputBps)
         while (samples.size > PlayerConfig.SUSTAINED_BANDWIDTH_WINDOW_SAMPLES) samples.removeFirst()
     }
@@ -43,3 +50,12 @@ internal class SustainedBandwidth(
             return sorted[sorted.size / 2]
         }
 }
+
+/** Smallest transfer that measures the link rather than a cache hit or burst head. */
+internal const val MIN_SAMPLE_BYTES = 128L * 1024L
+
+/** Shortest transfer that measures the link rather than a burst head. */
+internal const val MIN_SAMPLE_MS = 30L
+
+/** Ceiling on any bandwidth estimate a rung decision trusts. */
+internal const val MAX_ESTIMATE_BPS = 60_000_000L

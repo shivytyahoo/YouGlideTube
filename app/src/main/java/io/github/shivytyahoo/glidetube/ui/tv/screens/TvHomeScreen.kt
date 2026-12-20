@@ -40,7 +40,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipRow
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.topTopicChannels
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.topicChannels
 import io.github.shivytyahoo.glidetube.ui.screens.home.rememberHomeGridStates
-import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInUnavailableDialog
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInDialog
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
 import io.github.shivytyahoo.glidetube.utils.NetworkState
 import io.github.shivytyahoo.glidetube.utils.ThumbnailPrefetcher
@@ -73,7 +73,7 @@ fun TvHomeScreen(
     val feedEnabled by settings.feedEnabled.collectAsStateWithLifecycle()
     val refreshOnReselect by settings.refreshOnReselect.collectAsStateWithLifecycle()
     val gridStates = rememberHomeGridStates()
-    var showSignInUnavailable by remember { mutableStateOf(false) }
+    var showSignIn by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val refreshFailed = stringResource(R.string.home_refresh_failed)
     val retryLabel = stringResource(R.string.retry)
@@ -162,7 +162,7 @@ fun TvHomeScreen(
                 onNavigateToHistory = onOpenLibrary,
                 onOpenShortsFeed = onOpenShortsFeed,
                 onOpenSearch = onOpenSearch,
-                onSignIn = { showSignInUnavailable = true },
+                onSignIn = { showSignIn = true },
                 showShorts = true,
             )
         }
@@ -174,8 +174,8 @@ fun TvHomeScreen(
                     .padding(bottom = dimens.overscanVertical)
                     .dpadFocusHighlight(),
         )
-        if (showSignInUnavailable) {
-            TvSignInUnavailableDialog(onDismiss = { showSignInUnavailable = false })
+        if (showSignIn) {
+            TvSignInDialog(onDismiss = { showSignIn = false })
         }
     }
 }

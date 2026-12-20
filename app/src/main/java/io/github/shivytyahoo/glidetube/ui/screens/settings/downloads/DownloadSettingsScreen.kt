@@ -320,7 +320,10 @@ internal fun DownloadSettingsScreen(
             downloadsPath = viewModel.downloadsPath(),
             internalPath = viewModel.internalPath(),
             onSelect = { path -> viewModel.setLocation(dialogTarget, path?.let { DownloadLocation(path = it) }) },
-            onBrowse = { folderPicker.launch(null) },
+            onBrowse = {
+                io.github.shivytyahoo.glidetube.utils
+                    .launchSafSafely(context) { folderPicker.launch(null) }
+            },
             onDismiss = { locationTarget = null },
         )
     }
@@ -343,7 +346,10 @@ internal fun DownloadSettingsScreen(
                 viewModel.moveFolder(moveDialogTarget, path?.let { DownloadLocation(path = it) } ?: DownloadLocation.DEFAULT)
                 moveTarget = null
             },
-            onBrowse = { folderPicker.launch(null) },
+            onBrowse = {
+                io.github.shivytyahoo.glidetube.utils
+                    .launchSafSafely(context) { folderPicker.launch(null) }
+            },
             onDismiss = { moveTarget = null },
         )
     }

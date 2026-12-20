@@ -2,6 +2,7 @@ package io.github.shivytyahoo.glidetube.ui.screens.playlists
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.ui.components.layout.flowBottomContentPadding
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadMoveButtons
 import io.github.shivytyahoo.glidetube.ui.components.shared.ReorderHandle
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -95,23 +97,31 @@ internal fun PlaylistsReorderList(
                                     }
                             },
                         trailing = {
-                            Box(
-                                modifier =
-                                    with(itemScope) {
-                                        Modifier
-                                            .size(LocalMinimumInteractiveComponentSize.current)
-                                            .draggableHandle(
-                                                onDragStarted = {
-                                                    haptics.performHapticFeedback(
-                                                        HapticFeedbackType.GestureThresholdActivate,
-                                                    )
-                                                },
-                                                onDragStopped = { haptics.performHapticFeedback(HapticFeedbackType.GestureEnd) },
-                                            )
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                ReorderHandle()
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                DpadMoveButtons(
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < ordered.lastIndex,
+                                    onMoveUp = { move(index, index - 1) },
+                                    onMoveDown = { move(index, index + 1) },
+                                )
+                                Box(
+                                    modifier =
+                                        with(itemScope) {
+                                            Modifier
+                                                .size(LocalMinimumInteractiveComponentSize.current)
+                                                .draggableHandle(
+                                                    onDragStarted = {
+                                                        haptics.performHapticFeedback(
+                                                            HapticFeedbackType.GestureThresholdActivate,
+                                                        )
+                                                    },
+                                                    onDragStopped = { haptics.performHapticFeedback(HapticFeedbackType.GestureEnd) },
+                                                )
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    ReorderHandle()
+                                }
                             }
                         },
                     )

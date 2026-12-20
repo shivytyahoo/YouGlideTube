@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.dash.manifest.DashManifestParser
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.MediaSource
+import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamLoadErrorPolicy
 import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 
@@ -26,6 +27,7 @@ object MediaSourceBuilder {
 
         return DashMediaSource
             .Factory(dataSourceFactory)
+            .setLoadErrorHandlingPolicy(RefusedStreamLoadErrorPolicy())
             .createMediaSource(manifest, mediaItem)
     }
 

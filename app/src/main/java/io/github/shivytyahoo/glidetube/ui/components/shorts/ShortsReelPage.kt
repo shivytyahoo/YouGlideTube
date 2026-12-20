@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,7 +63,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSeekBar
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.ambient.VideoAmbientBackground
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.ambient.rememberAmbientFrame
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.SpeedBoostOverlay
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.ui.screens.shorts.ShortsViewModel
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrim
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
@@ -119,7 +119,10 @@ internal fun ShortsReelPage(
     // would bury the reel it is meant to annotate, so the page renders the video and nothing else.
     val isInPip by GlobalPlayerState.isInPipMode.collectAsState()
     val hdrBadgeState by playerPool.hdrBadgeState.collectAsState()
-    val controlsVisible = !isInPip && (!style.controlsOnDemand || sessionState.showOnDemandControls)
+    // A remote cannot centre-tap, so on TV the chrome is always visible and reachable
+    // whatever style was picked on the phone.
+    val controlsVisible =
+        !isInPip && (enableDpadPaging || !style.controlsOnDemand || sessionState.showOnDemandControls)
     val sheetOpen = screenSheetOpen
     val chromeAlpha =
         animateFloatAsState(
@@ -209,7 +212,8 @@ internal fun ShortsReelPage(
         if (enableDpadPaging) {
             showTvSignInDialog = true
         } else {
-            context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+            io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                .launchGoogleSignIn(context)
         }
     }
 
@@ -222,13 +226,14 @@ internal fun ShortsReelPage(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    Box(
+    BoxWithConstraints(
         modifier =
             modifier
                 .fillMaxSize()
                 .shortsSheetInset(sheetInsets)
                 .background(PlayerScrim),
     ) {
+        val compactChrome = maxHeight <= 480.dp
         if (ambientActive) {
             VideoAmbientBackground(
                 frame = ambientFrame.frame,
@@ -375,6 +380,7 @@ internal fun ShortsReelPage(
                     metadataFocusRequester = if (isActive) metadataFocusRequester else null,
                     pagerFocusRequester = if (isActive) pagerFocusRequester else null,
                     onMetadataFocusChanged = onMetadataFocusChanged,
+                    compact = compactChrome,
                     modifier =
                         Modifier
                             .weight(1f)
@@ -420,6 +426,7 @@ internal fun ShortsReelPage(
                     railFocusRequester = if (isActive) railFocusRequester else null,
                     pagerFocusRequester = if (isActive) pagerFocusRequester else null,
                     onRailFocusChanged = onRailFocusChanged,
+                    compact = compactChrome,
                 )
             }
         }
@@ -457,15 +464,8 @@ internal fun ShortsReelPage(
         }
 
         if (showTvSignInDialog) {
-            AlertDialog(
-                onDismissRequest = { showTvSignInDialog = false },
-                title = { Text(stringResource(R.string.tv_signin_unavailable_title)) },
-                text = { Text(stringResource(R.string.tv_signin_unavailable_text)) },
-                confirmButton = {
-                    TextButton(onClick = { showTvSignInDialog = false }) {
-                        Text(stringResource(R.string.dismiss))
-                    }
-                },
+            io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInDialog(
+                onDismiss = { showTvSignInDialog = false },
             )
         }
     }

@@ -10,24 +10,24 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.music.DownloadManager
 import io.github.shivytyahoo.glidetube.data.music.MusicCache
+import io.github.shivytyahoo.glidetube.data.music.MusicQuickPicks
 import io.github.shivytyahoo.glidetube.data.music.YouTubeMusicService
 import io.github.shivytyahoo.glidetube.data.music.model.ArtistDetails
 import io.github.shivytyahoo.glidetube.data.music.model.CommunityMusicPlaylist
 import io.github.shivytyahoo.glidetube.data.music.model.DailyDiscoverItem
+import io.github.shivytyahoo.glidetube.data.music.model.MusicArtistInsights
 import io.github.shivytyahoo.glidetube.data.music.model.MusicItemType
 import io.github.shivytyahoo.glidetube.data.music.model.MusicPlaylist
+import io.github.shivytyahoo.glidetube.data.music.model.MusicTimeBucket
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.data.music.model.RelatedMusic
 import io.github.shivytyahoo.glidetube.data.music.model.audioMusicOnly
 import io.github.shivytyahoo.glidetube.data.music.model.isAudioMusicCandidate
+import io.github.shivytyahoo.glidetube.data.music.model.musicArtistKey
+import io.github.shivytyahoo.glidetube.data.music.model.primaryArtistKey
 import io.github.shivytyahoo.glidetube.data.newmusic.InnertubeMusicService
 import io.github.shivytyahoo.glidetube.data.recommendation.MusicRecommendationAlgorithm
 import io.github.shivytyahoo.glidetube.data.recommendation.MusicSection
-import io.github.shivytyahoo.glidetube.data.music.MusicQuickPicks
-import io.github.shivytyahoo.glidetube.data.music.model.MusicTimeBucket
-import io.github.shivytyahoo.glidetube.data.music.model.musicArtistKey
-import io.github.shivytyahoo.glidetube.data.music.model.MusicArtistInsights
-import io.github.shivytyahoo.glidetube.data.music.model.primaryArtistKey
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.models.BrowseEndpoint
 import io.github.shivytyahoo.glidetube.innertube.models.SongItem
@@ -334,7 +334,8 @@ class MusicViewModel
                 InnertubeMusicService.fetchArtistDetails(channelId)
             }
 
-        /** Lanes for the Quick Picks composer plus the artists' own releases for the albums shelf. */
+        // Lanes for the Quick Picks composer plus the artists' own releases for the albums shelf.
+
         /** One daily mix before expansion: the seed tracks of one library artist. */
         private data class DailyMixSeed(
             val seedTrackIds: List<String>,
@@ -843,7 +844,6 @@ class MusicViewModel
                     try {
                         val tracks = YouTubeMusicService.fetchPopularArtistMusic(50)
                         if (tracks.isNotEmpty()) {
-                            MusicCache.cacheGenreTracks("Popular Artists", 50, tracks)
                             val currentGenreTracks = _uiState.value.genreTracks.toMutableMap()
                             currentGenreTracks["Popular Artists"] = tracks
 
@@ -946,12 +946,12 @@ class MusicViewModel
                         .take(COMMUNITY_ARTIST_SEEDS)
                         .map { it.key }
                         .ifEmpty {
-                        _uiState.value.trendingSongs
-                            .map { it.channelId }
-                            .filter { it.startsWith("UC") }
-                            .distinct()
-                            .take(COMMUNITY_ARTIST_SEEDS)
-                    }
+                            _uiState.value.trendingSongs
+                                .map { it.channelId }
+                                .filter { it.startsWith("UC") }
+                                .distinct()
+                                .take(COMMUNITY_ARTIST_SEEDS)
+                        }
                 if (trackSeeds.isEmpty() && artistKeys.isEmpty()) return
 
                 val candidates =
@@ -1307,7 +1307,9 @@ class MusicViewModel
                         async(PerformanceDispatcher.diskIO) {
                             // Follow state is the account's: a followed artist is a real
                             // account subscription, read from the one shared list.
-                            if (io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) {
+                            if (io.github.shivytyahoo.glidetube.innertube.YouTube
+                                    .isSignedIn()
+                            ) {
                                 accountSubscriptions.awaitLoaded()
                                 channelId in accountSubscriptions.ids.value
                             } else {
@@ -1369,7 +1371,11 @@ class MusicViewModel
 
         fun toggleFollowArtist(artist: ArtistDetails) {
             // Following an artist is a REAL account subscription — there is no local follow.
-            if (!io.github.shivytyahoo.glidetube.innertube.YouTube.isSignedIn()) return
+            if (!io.github.shivytyahoo.glidetube.innertube.YouTube
+                    .isSignedIn()
+            ) {
+                return
+            }
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
                 accountSubscriptions.setSubscribed(
                     io.github.shivytyahoo.glidetube.data.model.Channel(

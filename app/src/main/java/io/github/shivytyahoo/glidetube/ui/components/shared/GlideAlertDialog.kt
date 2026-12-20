@@ -58,6 +58,18 @@ fun GlideAlertDialog(
     text: @Composable (() -> Unit)? = null,
     properties: DialogProperties = DialogProperties(),
 ) {
+    val actionsFocus =
+        androidx.compose.runtime.remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    val dpad = LocalDpadNavigation.current
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (dpad) {
+            androidx.compose.runtime.withFrameNanos {}
+            runCatching { actionsFocus.requestFocus() }
+        }
+    }
     BasicAlertDialog(onDismissRequest = onDismissRequest, modifier = modifier, properties = properties) {
         Surface(
             shape = AlertDialogDefaults.shape,
@@ -97,7 +109,15 @@ fun GlideAlertDialog(
                         ) { it() }
                     }
                 }
-                Box(modifier = Modifier.align(Alignment.End)) {
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.End)
+                            .androidx.compose.ui.focus
+                            .focusRequester(actionsFocus)
+                            .androidx.compose.foundation
+                            .focusGroup(),
+                ) {
                     ProvideStyle(MaterialTheme.colorScheme.primary, MaterialTheme.typography.labelLarge) {
                         DialogButtons(confirmButton = confirmButton, dismissButton = dismissButton)
                     }

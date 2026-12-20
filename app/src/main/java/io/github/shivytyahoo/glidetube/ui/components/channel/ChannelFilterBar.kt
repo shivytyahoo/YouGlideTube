@@ -39,10 +39,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelFilterGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideDropdownFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadDownKeyTo
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 /**
  * A tab's filter bar. YouTube ships two controls here and they are not interchangeable: a sort menu
@@ -89,7 +91,7 @@ internal fun ChannelFilterBar(
                         .padding(horizontal = 8.dp),
                 focusRequester = filterFocus,
             )
-            IconButton(onClick = onSearchToggle) {
+            IconButton(onClick = onSearchToggle, modifier = Modifier.dpadFocusHighlight()) {
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = stringResource(R.string.channel_search_close),
@@ -150,7 +152,13 @@ internal fun ChannelFilterBar(
         }
 
         if (!showListControls) return@Row
-        IconButton(onClick = onSearchToggle) {
+        IconButton(
+            onClick = onSearchToggle,
+            modifier =
+                Modifier
+                    .then(if (controls.isEmpty()) Modifier.focusRequester(filterFocus) else Modifier)
+                    .dpadFocusHighlight(),
+        ) {
             Icon(
                 imageVector = Icons.Default.Search,
                 contentDescription = stringResource(R.string.channel_search_open),
@@ -169,10 +177,12 @@ private fun ChannelFilterDropdown(
     modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val activeIndex = if (selectedIndex >= 0) selectedIndex else group.selectedIndex.coerceAtLeast(0)
+    // Filters are single-choice across groups: picking a chip clears this menu, and
+    // the menu must not keep showing the server default as if it still applied.
+    val activeIndex = selectedIndex
     val label =
         group.title ?: group.options
-            .getOrNull(activeIndex)
+            .getOrNull(activeIndex.coerceAtLeast(0))
             ?.label
             .orEmpty()
 
@@ -185,25 +195,28 @@ private fun ChannelFilterDropdown(
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             group.options.forEachIndexed { index, option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    onClick = {
-                        expanded = false
-                        onSelected(index)
-                    },
-                    leadingIcon =
-                        if (index == activeIndex) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        } else {
-                            null
+                DpadSelectedFocus(selected = index == activeIndex) {
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        modifier = Modifier.dpadFocusHighlight(),
+                        onClick = {
+                            expanded = false
+                            onSelected(index)
                         },
-                )
+                        leadingIcon =
+                            if (index == activeIndex) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                    )
+                }
             }
         }
     }

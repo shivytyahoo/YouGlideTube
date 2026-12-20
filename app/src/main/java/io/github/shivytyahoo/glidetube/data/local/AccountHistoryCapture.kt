@@ -2,9 +2,6 @@ package io.github.shivytyahoo.glidetube.data.local
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
-import java.io.File
-import javax.inject.Inject
-import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,6 +11,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import java.io.File
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/** Newest entries kept in the snapshot, matching the session history's bound. */
+internal const val ACCOUNT_HISTORY_LIMIT = 500
+
+/** The snapshot a save or restore keeps: distinct by video, newest first, capped. */
+internal fun cappedAccountHistory(entries: List<VideoHistoryEntry>): List<VideoHistoryEntry> =
+    entries.distinctBy { it.videoId }.take(ACCOUNT_HISTORY_LIMIT)
 
 /**
  * The account's own history as last seen while signed in, kept so a logout does not
@@ -48,11 +55,11 @@ class AccountHistoryCapture
                         historyJson.decodeFromString<List<VideoHistoryEntry>>(file.readText())
                     }
                 }.getOrElse { emptyList() }
-            if (decoded.isNotEmpty()) entries.value = decoded
+            if (decoded.isNotEmpty()) entries.value = cappedAccountHistory(decoded)
         }
 
         suspend fun save(serverEntries: List<VideoHistoryEntry>) {
-            val unique = serverEntries.distinctBy { it.videoId }
+            val unique = cappedAccountHistory(serverEntries)
             entries.value = unique
             runCatching {
                 withContext(Dispatchers.IO) {

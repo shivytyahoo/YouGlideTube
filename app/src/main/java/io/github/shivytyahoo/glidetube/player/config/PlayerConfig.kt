@@ -26,31 +26,36 @@ object PlayerConfig {
     /** Back buffer duration in milliseconds (30 seconds for instant rewind) */
     const val BACK_BUFFER_DURATION_MS = 30_000
 
-    /** Back buffer duration for low-memory devices. */
+    /** Back buffer duration on TV: enough for an instant rewind, bounded for a 2 GB box. */
+    const val TV_BACK_BUFFER_DURATION_MS = 10_000
+
+    /** Back buffer duration for low-RAM devices. */
     const val LOW_MEMORY_BACK_BUFFER_DURATION_MS = 0
 
-    /** Hard runtime cap for main-player max buffer */
-    const val MAX_SAFE_MAIN_BUFFER_MS = 300_000
+    /** Main-player buffer window ceiling; stored profiles are mapped into the floors below. */
+    const val MAX_SAFE_MAIN_BUFFER_MS = 180_000
 
-    /** Hard runtime cap for main-player min buffer so low-RAM devices do not over-retain media. */
+    /** Main-player buffer window floor: no profile banks less than this ahead. */
+    const val MIN_SAFE_MAIN_BUFFER_MS = 60_000
+
+    /** Main-player min-buffer ceiling. */
     const val MAX_SAFE_MAIN_MIN_BUFFER_MS = 60_000
 
-    /** Runtime caps used when Android reports a small app heap. */
-    const val LOW_MEMORY_MAX_SAFE_MAIN_BUFFER_MS = 18_000
-    const val LOW_MEMORY_MAX_SAFE_MAIN_MIN_BUFFER_MS = 8_000
+    /** Main-player min-buffer floor. */
+    const val MIN_SAFE_MAIN_MIN_BUFFER_MS = 20_000
+
+    /** Media that must be banked before playback resumes after a rebuffer, on every form factor. */
+    const val MAIN_REBUFFER_MS = 2_000
 
     /**
-     * Byte budget for the main player's read-ahead. The loader stops above the min buffer once
-     * this is allocated, so at 2160p it capped the buffer near the 60 s min instead of letting
-     * it reach the 300 s window. 144 MB lines up with the size Media3 derives for a muxed
-     * stream when no explicit budget is set (~137 MB), and lets the buffer reach ~80 s at
-     * 2160p. The low-memory tiers below are untouched.
+     * Byte budget for the main player's read-ahead on a phone. The loader stops above the
+     * min buffer once this is allocated; time-over-size thresholds mean the duration window
+     * still governs at ordinary bitrates. Capped at a third of the heap where it is applied.
      */
-    const val MAIN_TARGET_BUFFER_BYTES = 144 * 1024 * 1024
+    const val MAIN_TARGET_BUFFER_BYTES = 96 * 1024 * 1024
 
-    /** Smaller target buffer budgets for devices with 256-384 MB app heaps. */
-    const val LOW_MEMORY_MAIN_TARGET_BUFFER_BYTES = 4 * 1024 * 1024
-    const val MID_MEMORY_MAIN_TARGET_BUFFER_BYTES = 12 * 1024 * 1024
+    /** Byte budget on a low-RAM device (Android's own low-RAM flag, never a heap-size guess). */
+    const val LOW_MEMORY_MAIN_TARGET_BUFFER_BYTES = 32 * 1024 * 1024
 
     /** Explicit target buffer budget per shorts player in the pooled shorts stack. */
     const val SHORTS_TARGET_BUFFER_BYTES = 16 * 1024 * 1024
@@ -182,7 +187,7 @@ object PlayerConfig {
 
     // How many bytes the loader reads before it re-checks whether to keep loading. ExoPlayer's
     // default is 1 MiB, which makes the first seconds of a YouTube stream feel stuck on slow or
-    // throttled links; NewPipe (#7919) fixed long initial buffering by shrinking it to 16 KiB.
+    // throttled links; shrinking it keeps the loader re-checking sooner on those links.
     const val PROGRESSIVE_LOAD_INTERVAL_BYTES = 32 * 1024
 
     // ===== Network Configuration =====
@@ -257,28 +262,22 @@ object PlayerConfig {
     // ===== TV Playback Policy ("TV-gated": mobile behaviour is untouched) =====
 
     /**
-     * Byte budget for the main player's read-ahead on TV. 144 MB banks ~60 s at 1080p but
-     * only ~30 s at 2160p VP9, so the buffer drains before the ABR can react; 256 MB banks
-     * a full 60 s at 2160p. Applied only when the heap allows it (see LoadControlFactory),
-     * so a small-heap TV keeps the phone budgets.
+     * Byte budget for the main player's read-ahead on TV, capped at a third of the heap
+     * where it is applied (see LoadControlFactory), so a 2 GB TV banks a real cushion at
+     * 2160p without the buffer owning the heap.
      */
-    const val TV_TARGET_BUFFER_BYTES = 256 * 1024 * 1024
+    const val TV_TARGET_BUFFER_BYTES = 128 * 1024 * 1024
 
     /**
-     * The low-RAM TV buffer profile, as one coherent set. The phone low-memory leftovers it
-     * replaces (8 s min, 18 s max, 4 MB byte target) banked only ~8 s ahead at any rung above
-     * ~4 Mbps — the byte target binds first — so one network hiccup drained the buffer, and
-     * the 30 s climb gate could never be reached inside an 18 s window: Auto stayed at the
-     * start-low rung forever and a manual pin stuttered on the shallow buffer. 20 s/45 s with
-     * a 48 MB target banks a real cushion at 2160p VP9 (~27 s at 14 Mbps) while staying
-     * inside a third of a 256 MB heap, and keeps every climb gate inside the window.
-     * Resuming after a rebuffer waits for 5 s banked, not 3 s, so one dip does not
-     * stall-loop on a nearly empty buffer.
+     * The low-RAM TV buffer profile, as one coherent set: 20 s/45 s keeps every climb gate
+     * inside the window on a 2 GB TV, where the full 60-180 s window would bank more than
+     * the box can hold alongside the leanback UI. The byte budget is the TV budget capped
+     * at a third of the heap, and resuming after a rebuffer waits for the same 2 s as
+     * everywhere else.
      */
     const val LOW_RAM_TV_MIN_BUFFER_MS = 20_000
     const val LOW_RAM_TV_MAX_BUFFER_MS = 45_000
-    const val LOW_RAM_TV_TARGET_BUFFER_BYTES = 48 * 1024 * 1024
-    const val LOW_RAM_TV_REBUFFER_MS = 5_000
+    const val LOW_RAM_TV_REBUFFER_MS = MAIN_REBUFFER_MS
 
     /**
      * Buffer that must be ahead before Auto climbs a rung on TV. The phone gate (30 s) sits

@@ -39,7 +39,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideCommentsList
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
-import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInUnavailableDialog
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInDialog
 
 /**
  * The TV Shorts comments panel: the shared comments list inside the TV side panel,
@@ -91,21 +91,6 @@ internal fun ShortsTvCommentsPanel(
                     onPost = onPostComment,
                     onCancel = { composing = false },
                     onPosted = { composing = false },
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-
-            editTarget != null -> {
-                val target = editTarget
-                TvCommentComposer(
-                    onPost = { text, onResult ->
-                        target?.let { onEditComment(it, text, onResult) } ?: onResult(false)
-                    },
-                    onCancel = { editTarget = null },
-                    onPosted = { editTarget = null },
-                    submitLabel = stringResource(R.string.save),
-                    initialText = target?.editPrefill ?: target?.text.orEmpty(),
-                    titleText = stringResource(R.string.comment_edit_placeholder),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -241,6 +226,6 @@ internal fun ShortsTvCommentsPanel(
         }
     }
     if (showSignIn) {
-        TvSignInUnavailableDialog(onDismiss = { showSignIn = false })
+        TvSignInDialog(onDismiss = { showSignIn = false })
     }
 }

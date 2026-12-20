@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonShapes
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -50,8 +55,21 @@ fun <T> GlideConnectedToggleGroup(
     enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
+    val selectedFocus = remember { FocusRequester() }
+    val dpad = LocalDpadNavigation.current
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(
+                    if (dpad) {
+                        Modifier
+                            .focusProperties { onEnter = { selectedFocus.requestFocus() } }
+                            .focusGroup()
+                    } else {
+                        Modifier
+                    },
+                ),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         options.forEachIndexed { index, option ->
@@ -64,7 +82,11 @@ fun <T> GlideConnectedToggleGroup(
                 },
                 shapes = connectedButtonShapes(index = index, count = options.size),
                 contentPadding = ContentPadding,
-                modifier = Modifier.weight(1f).dpadFocusHighlight(MaterialTheme.shapes.medium),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .then(if (option.value == selected) Modifier.focusRequester(selectedFocus) else Modifier)
+                        .dpadFocusHighlight(MaterialTheme.shapes.medium),
             ) {
                 if (option.icon != null) {
                     Icon(

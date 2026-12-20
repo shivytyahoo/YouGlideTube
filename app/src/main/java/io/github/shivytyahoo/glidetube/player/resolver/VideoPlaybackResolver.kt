@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.hls.playlist.DefaultHlsPlaylistTracker
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
+import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamLoadErrorPolicy
 import io.github.shivytyahoo.glidetube.player.stream.StreamProcessor
 import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
 import org.schabi.newpipe.extractor.stream.AudioStream
@@ -25,10 +26,14 @@ import org.schabi.newpipe.extractor.stream.VideoStream
  * buffering even on fast connections. The solution is to convert progressive URLs
  * into DASH manifests, which are not throttled and allow adaptive bitrate switching.
  *
- * Priority order:
- * 1. YouTube DASH manifest URL (streamInfo.dashMpdUrl) - Best for adaptive playback
- * 2. Generated DASH manifest from progressive streams - Avoids throttling
+ * Priority order for VOD:
+ * 1. Generated DASH ladder from progressive streams — one variant per rung, lightest
+ *    family at each height, so adaptation never juggles parallel family ladders
+ * 2. YouTube's native DASH manifest, only when the ladder cannot be built
  * 3. Direct progressive stream - Last resort, may buffer
+ *
+ * Live keeps its native HLS/DASH manifests: a generated ladder cannot describe a live
+ * edge. A user-forced SABR session is decided before this resolver is reached.
  */
 class VideoPlaybackResolver(
     private val dashDataSourceFactory: DataSource.Factory,
@@ -157,10 +162,22 @@ class VideoPlaybackResolver(
         // the selected stream.
         val overridesDefaultAudio = StreamProcessor.overridesDefaultAudioTrack(audioStream)
 
-        // 2. Priority: YouTube's native DASH manifest (only for adaptive/auto mode with multiple streams)
-        if (!dashManifestUrl.isNullOrEmpty() && !useSpecificStream && !overridesDefaultAudio) {
+        // Generated ladder first for VOD: it carries exactly one variant per rung, so
+        // Media3 adapts over a single ladder instead of the native manifest's parallel
+        // family sets, and the rungs are the lightest at each height.
+        val ladderCarriesSelectedAudio =
+            audioStream != null && AdaptiveDashManifest.canDescribeAudio(audioStream)
+        val ladderSource =
+            if (asAdaptiveLadder) createLadderSource(videoStreams, durationSeconds, audioStreams) else null
+        resolvedAdaptiveLadder = ladderSource != null
+        resolvedMultiRungDash = ladderSource != null
+
+        // The native manifest is the fallback for a ladder that cannot be built, never
+        // the first choice for VOD. A specific-stream load and a dub override still
+        // bypass it: it carries every quality and only the default audio track.
+        if (ladderSource == null && !dashManifestUrl.isNullOrEmpty() && !useSpecificStream && !overridesDefaultAudio) {
             try {
-                Log.d(TAG, "Using YouTube DASH manifest for adaptive playback: ${dashManifestUrl.take(80)}...")
+                Log.d(TAG, "Generated ladder unavailable; using native DASH manifest: ${dashManifestUrl.take(80)}...")
                 val dashItem =
                     playbackItem(dashManifestUrl)
                         .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_MPD)
@@ -169,29 +186,22 @@ class VideoPlaybackResolver(
                 resolvedNativeDash = true
                 return androidx.media3.exoplayer.dash.DashMediaSource
                     .Factory(dashDataSourceFactory)
+                    .setLoadErrorHandlingPolicy(RefusedStreamLoadErrorPolicy())
                     .createMediaSource(dashItem)
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to use YouTube DASH manifest, trying generated manifests", e)
+                Log.w(TAG, "Failed to use native DASH manifest, trying generated manifests", e)
             }
         } else if (overridesDefaultAudio) {
-            Log.d(TAG, "Non-default audio track selected (${audioStream?.audioTrackName}) - bypassing YouTube DASH URL")
+            Log.d(TAG, "Non-default audio track selected (${audioStream?.audioTrackName}) - bypassing native DASH URL")
         } else if (useSpecificStream) {
             Log.d(
                 TAG,
                 "User selected specific quality (${videoStreams.firstOrNull()?.let(
                     VideoCodecUtils::qualityHeightFromStream,
-                )}p) - bypassing YouTube DASH URL",
+                )}p) - bypassing native DASH URL",
             )
         }
 
-        // 3. Generate DASH manifests from progressive streams (NewPipe approach)
-        // This avoids YouTube's progressive throttling (~50-100 KB/s limit)
-        val ladderCarriesSelectedAudio =
-            audioStream != null && AdaptiveDashManifest.canDescribeAudio(audioStream)
-        val ladderSource =
-            if (asAdaptiveLadder) createLadderSource(videoStreams, durationSeconds, audioStreams) else null
-        resolvedAdaptiveLadder = ladderSource != null
-        resolvedMultiRungDash = ladderSource != null
         // A ladder that cannot be built starts on its lowest rung; Auto's own checks step up from there.
         val videoSource =
             ladderSource ?: createVideoSource(
@@ -248,6 +258,7 @@ class VideoPlaybackResolver(
         Log.d(TAG, "Adaptive ladder: ${videoStreams.map { "${VideoCodecUtils.qualityHeightFromStream(it)}p" }}")
         return DashMediaSource
             .Factory(dashDataSourceFactory)
+            .setLoadErrorHandlingPolicy(RefusedStreamLoadErrorPolicy())
             .createMediaSource(manifest, playbackItem(videoStreams.first().content).build())
     }
 
@@ -266,7 +277,7 @@ class VideoPlaybackResolver(
             videoStreams.sortedWith(
                 compareByDescending<VideoStream> { VideoCodecUtils.qualityHeightFromStream(it) }
                     .thenBy { VideoCodecUtils.playbackCodecRank(it) }
-                    .thenByDescending { it.bitrate },
+                    .thenBy { it.bitrate },
             )
 
         val bestStream =
@@ -495,6 +506,7 @@ class VideoPlaybackResolver(
                 .build()
         return androidx.media3.exoplayer.source.ProgressiveMediaSource
             .Factory(progressiveDataSourceFactory)
+            .setLoadErrorHandlingPolicy(RefusedStreamLoadErrorPolicy())
             .createMediaSource(item)
     }
 
@@ -509,6 +521,7 @@ class VideoPlaybackResolver(
                 .build()
         return androidx.media3.exoplayer.source.ProgressiveMediaSource
             .Factory(progressiveDataSourceFactory)
+            .setLoadErrorHandlingPolicy(RefusedStreamLoadErrorPolicy())
             .createMediaSource(item)
     }
 

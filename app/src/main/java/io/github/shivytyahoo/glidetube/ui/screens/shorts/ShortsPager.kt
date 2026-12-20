@@ -94,6 +94,24 @@ internal fun BoxScope.ShortsPager(
     LaunchedEffect(enableDpadPaging) {
         if (enableDpadPaging) pagerFocusRequester.requestFocus()
     }
+    // Auto-advance (and D-pad paging) must not drop focus: whichever zone held it on
+    // the old reel — rail, metadata or the pager itself — takes it on the new one.
+    var lastFocusZone by remember { mutableStateOf(0) } // 0 pager, 1 rail, 2 metadata
+    LaunchedEffect(railHasFocus, metadataHasFocus) {
+        if (railHasFocus) {
+            lastFocusZone = 1
+        } else if (metadataHasFocus) {
+            lastFocusZone = 2
+        }
+    }
+    LaunchedEffect(pagerState.settledPage) {
+        if (!enableDpadPaging || screenSheetOpen) return@LaunchedEffect
+        when (lastFocusZone) {
+            1 -> runCatching { railFocusRequester.requestFocus() }
+            2 -> runCatching { metadataFocusRequester.requestFocus() }
+            else -> runCatching { pagerFocusRequester.requestFocus() }
+        }
+    }
     // TV playback feedback for OK / media keys, mirroring the phone tap indicator.
     var showPlaybackIndicator by remember { mutableStateOf(false) }
     var indicatorIsPlaying by remember { mutableStateOf(true) }
@@ -165,7 +183,10 @@ internal fun BoxScope.ShortsPager(
                                     }
                                 }
                                 if (railHasFocus || metadataHasFocus) return@onKeyEvent false
-                                if (event.key == Key.DirectionCenter || event.key == Key.Enter) {
+                                if (
+                                    event.key == Key.DirectionCenter || event.key == Key.Enter ||
+                                    event.key == Key.Spacebar
+                                ) {
                                     pool.togglePlayPause()
                                     playbackFeedback()
                                     return@onKeyEvent true

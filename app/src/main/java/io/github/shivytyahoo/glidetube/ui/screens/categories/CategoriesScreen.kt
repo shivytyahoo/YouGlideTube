@@ -47,6 +47,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedGridSkeleton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoice
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideChoiceDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.utils.RegionCatalog
 
@@ -65,6 +66,8 @@ fun CategoriesScreen(
     val trendingRegion by viewModel.trendingRegion.collectAsStateWithLifecycle()
     val pagingItems = viewModel.gridItems.collectAsLazyPagingItems()
     var showRegionDialog by rememberSaveable { mutableStateOf(false) }
+    // The shelf last opened through see-all: closing it returns focus to its header.
+    var lastOpenedShelfId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val preferences =
@@ -72,7 +75,12 @@ fun CategoriesScreen(
             io.github.shivytyahoo.glidetube.data.local
                 .PlayerPreferences(context)
         }
-    val columnPreference by preferences.homeFeedColumns.collectAsStateWithLifecycle(initialValue = HomeFeedColumns.AUTO)
+    val storedColumnPreference by preferences.homeFeedColumns.collectAsStateWithLifecycle(initialValue = HomeFeedColumns.AUTO)
+    // TV Explore is always the grid at the panel's own column count; the phone's
+    // column and list choices do not leak onto it.
+    val dpad = LocalDpadNavigation.current
+    val columnPreference = if (dpad) HomeFeedColumns.AUTO else storedColumnPreference
+    val isListView = !dpad && isListView
 
     val shelfState = rememberLazyGridState()
     val gridState = rememberLazyGridState()
@@ -100,16 +108,18 @@ fun CategoriesScreen(
                                 stringResource(R.string.categories_region_picker_desc, trendingRegion),
                         )
                     }
-                    IconButton(onClick = viewModel::toggleViewMode, modifier = Modifier.dpadFocusHighlight()) {
-                        Icon(
-                            imageVector = if (uiState.isListView) Icons.Outlined.GridView else Icons.Outlined.List,
-                            contentDescription =
-                                if (uiState.isListView) {
-                                    stringResource(R.string.categories_switch_to_grid)
-                                } else {
-                                    stringResource(R.string.categories_switch_to_list)
-                                },
-                        )
+                    if (!dpad) {
+                        IconButton(onClick = viewModel::toggleViewMode, modifier = Modifier.dpadFocusHighlight()) {
+                            Icon(
+                                imageVector = if (isListView) Icons.Outlined.GridView else Icons.Outlined.List,
+                                contentDescription =
+                                    if (isListView) {
+                                        stringResource(R.string.categories_switch_to_grid)
+                                    } else {
+                                        stringResource(R.string.categories_switch_to_list)
+                                    },
+                            )
+                        }
                     }
                 },
             )
@@ -138,8 +148,8 @@ fun CategoriesScreen(
                     uiState.isLoading -> {
                         FeedGridSkeleton(
                             layout = feedLayout,
-                            listMode = uiState.isListView,
-                            compactRowSpacing = if (uiState.isListView) 0.dp else feedLayout.cardSpacing,
+                            listMode = isListView,
+                            compactRowSpacing = if (isListView) 0.dp else feedLayout.cardSpacing,
                         )
                     }
 
@@ -153,7 +163,7 @@ fun CategoriesScreen(
                             title = uiState.chartTitle,
                             gridState = gridState,
                             feedLayout = feedLayout,
-                            isListView = uiState.isListView,
+                            isListView = isListView,
                             onVideoClick = onVideoClick,
                         )
                     }
@@ -163,7 +173,7 @@ fun CategoriesScreen(
                             pagingItems = pagingItems,
                             gridState = gridState,
                             feedLayout = feedLayout,
-                            isListView = uiState.isListView,
+                            isListView = isListView,
                             onVideoClick = onVideoClick,
                             onPlaylistClick = onPlaylistClick,
                         )
@@ -178,7 +188,11 @@ fun CategoriesScreen(
                             onVideoClick = onVideoClick,
                             onShortClick = onShortClick,
                             onPlaylistClick = onPlaylistClick,
-                            onShelfOpen = viewModel::openShelf,
+                            onShelfOpen = { shelf ->
+                                lastOpenedShelfId = shelf.id
+                                viewModel.openShelf(shelf)
+                            },
+                            focusShelfId = if (uiState.openShelfTitle == null) lastOpenedShelfId else null,
                         )
                     }
                 }

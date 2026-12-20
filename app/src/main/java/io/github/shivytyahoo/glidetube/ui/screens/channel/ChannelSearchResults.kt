@@ -157,7 +157,7 @@ internal fun ChannelSearchResults(
                     }
                     if (uiState.searchContinuation != null) {
                         item(key = "search_load_more", span = { GridItemSpan(maxLineSpan) }) {
-                            LaunchedEffect(uiState.searchResults.size) { onLoadMore() }
+                            LaunchedEffect(uiState.searchResults.lastOrNull()?.id) { onLoadMore() }
                             if (uiState.isLoadingMoreSearch) {
                                 GlideFeedProgress()
                             } else {

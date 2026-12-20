@@ -212,6 +212,10 @@ fun SettingsMenuDialog(
 
                 PlayerSettingsPage.Equalizer -> {
                     val navigator = LocalMediaNavigator.current
+                    // The full equalizer editor is its own destination, so Edit leaves
+                    // the player; the quick panel here (on/off, presets) is the part
+                    // that stays in Watch. Embedding the full editor in the panel is
+                    // not feasible without duplicating that screen.
                     EqQuickPanel(
                         onEdit = { sheetState.dismiss { navigator.openEqualizer() } },
                         modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),

@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,6 +77,7 @@ import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.ScrimE
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.controls.playerEdgeScrim
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.AutoplayCountdownOverlay
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.SponsorBlockSkipButton
+import io.github.shivytyahoo.glidetube.ui.components.videoplayer.overlay.findActiveManualSponsorSegment
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.subtitle.Media3SubtitleOverlay
 import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.player.effects.KeepScreenOnEffect
@@ -149,6 +152,13 @@ fun TvPlayerScreen(
     val countdownFocusRequester = remember { FocusRequester() }
     var seekBarFocused by remember { mutableStateOf(false) }
     var upNextShown by remember { mutableStateOf(false) }
+    // Up Next was asked for while its videos were still loading: honoured on arrival
+    // while the transport is still up, dropped when the controls hide.
+    var pendingUpNext by remember(video.id) { mutableStateOf(false) }
+    var sponsorSkipFocused by remember { mutableStateOf(false) }
+    // Sheets opened from another sheet (More -> Queue, Description -> Chapters) remember
+    // their parent, so Back returns there instead of closing every panel at once.
+    var sheetParents by remember { mutableStateOf<List<PlayerSheet>>(emptyList()) }
     // Up Next browsing state lives here, keyed by video: closing and reopening the rail
     // (or a page appending inside it) keeps each row's scroll and the focused card.
     val upNextRelatedListState = remember(video.id) { LazyListState() }
@@ -204,13 +214,55 @@ fun TvPlayerScreen(
     TvPlayerSheetEffects(video.id, screenState, viewModel, prefs.commentsEnabled, commentsUiState.canPostComment)
 
     fun openSheet(sheet: PlayerSheet) {
+        sheetParents = emptyList()
+        screenState.open(sheet)
+        overlayController.openPanel()
+    }
+
+    fun openNestedSheet(sheet: PlayerSheet) {
+        screenState.activeSheet
+            .takeIf { it != PlayerSheet.None }
+            ?.let { sheetParents = sheetParents + it }
         screenState.open(sheet)
         overlayController.openPanel()
     }
 
     fun closeSheet() {
+        sheetParents = emptyList()
         screenState.closeSheet()
         overlayController.closePanel()
+    }
+
+    /** Back from a nested sheet returns to its parent; only the root sheet closes. */
+    fun backFromSheet() {
+        val parent = sheetParents.lastOrNull()
+        if (parent == null) {
+            closeSheet()
+        } else {
+            sheetParents = sheetParents.dropLast(1)
+            screenState.open(parent)
+            overlayController.openPanel()
+        }
+    }
+
+    /**
+     * A centred action surface owns Center and the D-pad: the load error's Retry, the
+     * premiere reminder, the sponsor skip button and the save/sign-in dialogs. Without
+     * this the root preview toggles playback under their focused buttons and OK is dead.
+     * Read fresh on every key, never captured.
+     */
+    fun hasBlockingOverlay(): Boolean {
+        if (showSave || showSignIn) return true
+        val ui = viewModel.uiState.value
+        if (ui.isUpcoming) return ui.upcomingReleaseTimeMs != null
+        if (ui.error != null) return true
+        return findActiveManualSponsorSegment(
+            sponsorSegments = manager.sponsorSegments.value,
+            currentPositionMs = screenState.currentPosition,
+            skippedUuids = emptySet(),
+            categoryActions = manager.sbCategoryActions,
+            playbackEnded = manager.playerState.value.hasEnded,
+        ) != null
     }
 
     // A notification tap asked for this video's comments: open the sheet once the
@@ -294,8 +346,34 @@ fun TvPlayerScreen(
             }
 
             TvPlayerAction.SHOW_UP_NEXT -> {
-                upNextShown = true
-                revealTransport(TvPlayerFocusTarget.UP_NEXT)
+                // Never show an empty rail: while related videos load, remember the
+                // request and focus the rail when they land (see the effect below).
+                when (
+                    tvUpNextRequest(
+                        hasContent =
+                            manager.queueVideos.value
+                                .drop(manager.currentQueueIndexState.value + 1)
+                                .isNotEmpty() ||
+                                viewModel.uiState.value.relatedVideos
+                                    .isNotEmpty(),
+                        isLoading = viewModel.uiState.value.isLoading,
+                    )
+                ) {
+                    TvUpNextRequest.SHOW -> {
+                        upNextShown = true
+                        revealTransport(TvPlayerFocusTarget.UP_NEXT)
+                    }
+
+                    TvUpNextRequest.WAIT_FOR_LOAD -> {
+                        pendingUpNext = true
+                        viewModel.loadMoreRelatedTv()
+                        revealTransport(TvPlayerFocusTarget.PLAY_PAUSE)
+                    }
+
+                    TvUpNextRequest.UNAVAILABLE -> {
+                        revealTransport(TvPlayerFocusTarget.PLAY_PAUSE)
+                    }
+                }
             }
 
             TvPlayerAction.SCRUB_BACK, TvPlayerAction.SCRUB_FORWARD -> {
@@ -306,8 +384,13 @@ fun TvPlayerScreen(
                         currentPositionMs = manager.getCurrentPosition().coerceAtLeast(0L),
                         durationMs = manager.getDuration().coerceAtLeast(0L),
                     )
-                // A live stream has no seek bar to show alone, so it keeps the full controls.
-                if (manager.playerState.value.isLive) revealTransport(TvPlayerFocusTarget.SEEK_BAR) else overlayController.showSeek()
+                // A live stream has no seek bar to focus, so it keeps the full controls
+                // with focus on play/pause; aiming at the absent seek bar stranded focus.
+                if (manager.playerState.value.isLive) {
+                    revealTransport(TvPlayerFocusTarget.PLAY_PAUSE)
+                } else {
+                    overlayController.showSeek()
+                }
             }
 
             TvPlayerAction.COMMIT_SCRUB -> {
@@ -329,10 +412,41 @@ fun TvPlayerScreen(
                 perform = ::perform,
                 onInteraction = overlayController::onUserInteraction,
                 onDownFromControls = {
-                    val opens = !upNextShown
-                    upNextShown = true
-                    opens
+                    // Down opens Up Next only when it has cards. While they load the
+                    // request is remembered (auto-hide keeps running, focus stays put);
+                    // with nothing coming, Down is left to focus search.
+                    if (upNextShown) {
+                        false
+                    } else {
+                        when (
+                            tvUpNextRequest(
+                                hasContent =
+                                    manager.queueVideos.value
+                                        .drop(manager.currentQueueIndexState.value + 1)
+                                        .isNotEmpty() ||
+                                        viewModel.uiState.value.relatedVideos
+                                            .isNotEmpty(),
+                                isLoading = viewModel.uiState.value.isLoading,
+                            )
+                        ) {
+                            TvUpNextRequest.SHOW -> {
+                                upNextShown = true
+                                true
+                            }
+
+                            TvUpNextRequest.WAIT_FOR_LOAD -> {
+                                pendingUpNext = true
+                                viewModel.loadMoreRelatedTv()
+                                true
+                            }
+
+                            TvUpNextRequest.UNAVAILABLE -> {
+                                false
+                            }
+                        }
+                    }
                 },
+                blockingOverlay = ::hasBlockingOverlay,
             )
         }
 
@@ -341,7 +455,7 @@ fun TvPlayerScreen(
         overlayState,
         playerState.isPlaying,
         scrubUiState.isScrubbing,
-        upNextShown = upNextShown,
+        upNextShown = upNextShown && (queueVideos.drop(currentQueueIndex + 1).isNotEmpty() || uiState.relatedVideos.isNotEmpty()),
     )
     TvZoomIndicatorEffect(screenState)
     TvOverlayFocusEffect(
@@ -356,7 +470,10 @@ fun TvPlayerScreen(
                 TvPlayerFocusTarget.UP_NEXT -> upNextFocusRequester
             }
         },
-        onHidden = { upNextShown = false },
+        onHidden = {
+            upNextShown = false
+            pendingUpNext = false
+        },
     )
 
     LaunchedEffect(video.id) {
@@ -369,16 +486,53 @@ fun TvPlayerScreen(
     LaunchedEffect(video.id, relatedLoaded) {
         if (relatedLoaded) viewModel.loadMoreRelatedTv()
     }
-    LaunchedEffect(upNextShown) {
-        if (upNextShown && overlayController.state.value.mode == TvOverlayMode.TRANSPORT) {
+    val upNextHasContent = queueVideos.drop(currentQueueIndex + 1).isNotEmpty() || uiState.relatedVideos.isNotEmpty()
+    LaunchedEffect(upNextShown, upNextHasContent) {
+        if (upNextShown && upNextHasContent && overlayController.state.value.mode == TvOverlayMode.TRANSPORT) {
             upNextFocusRequester.requestFocus()
+        } else if (upNextShown && !upNextHasContent) {
+            // The rail emptied under the remote (a new video, a queue change): close it
+            // and hand focus back instead of stranding it on an unattached requester.
+            upNextShown = false
+            if (overlayController.state.value.mode == TvOverlayMode.TRANSPORT) {
+                playPauseFocusRequester.requestFocus()
+            }
         } else if (!upNextShown) {
             viewModel.setTvUpNextProtectedHeadCount(Int.MAX_VALUE)
         }
     }
+    // A remembered Up Next request lands as soon as its videos do, while the transport
+    // is still up; if the controls hid first, the request was already dropped.
+    LaunchedEffect(pendingUpNext, upNextHasContent, overlayState.mode) {
+        if (pendingUpNext && upNextHasContent && overlayState.mode == TvOverlayMode.TRANSPORT) {
+            pendingUpNext = false
+            upNextShown = true
+        }
+    }
     LaunchedEffect(video.id) {
         upNextShown = false
+        pendingUpNext = false
         viewModel.setTvUpNextProtectedHeadCount(Int.MAX_VALUE)
+    }
+    // When the sponsor skip button leaves while it held focus, focus returns to the
+    // transport (or the player itself) instead of dropping out of the screen.
+    val sponsorSkipActive =
+        findActiveManualSponsorSegment(
+            sponsorSegments = sponsorSegments,
+            currentPositionMs = sponsorBlockPositionMs,
+            skippedUuids = emptySet(),
+            categoryActions = manager.sbCategoryActions,
+            playbackEnded = playerState.hasEnded,
+        ) != null
+    LaunchedEffect(sponsorSkipActive) {
+        if (!sponsorSkipActive && sponsorSkipFocused) {
+            sponsorSkipFocused = false
+            when (overlayController.state.value.mode) {
+                TvOverlayMode.TRANSPORT -> playPauseFocusRequester.requestFocus()
+                TvOverlayMode.HIDDEN, TvOverlayMode.SEEK -> rootFocusRequester.requestFocus()
+                TvOverlayMode.PANEL -> Unit
+            }
+        }
     }
     LaunchedEffect(autoplayCountdown.isActive) {
         if (autoplayCountdown.isActive) countdownFocusRequester.requestFocus()
@@ -392,13 +546,14 @@ fun TvPlayerScreen(
             }
 
             overlayController.state.value.mode == TvOverlayMode.PANEL -> {
-                closeSheet()
+                backFromSheet()
             }
 
             // Back from Up Next closes only the rail and returns focus to the transport;
             // the video keeps playing and a second Back hides the controls as before.
             upNextShown -> {
                 upNextShown = false
+                pendingUpNext = false
                 overlayController.onUserInteraction()
                 playPauseFocusRequester.requestFocus()
             }
@@ -491,7 +646,8 @@ fun TvPlayerScreen(
         // a clean frame stays clean when they hide. While Up Next is open it steps aside: the
         // rail needs that height on a short screen, and the capped rail plus the title would not
         // both fit (see tvPlayerTitleVisible).
-        if (tvPlayerTitleVisible(overlayState.mode, upNextShown)) {
+        val titleLayout = tvPlayerTitleLayout(maxHeight, uiState.chapters.isNotEmpty())
+        if (tvPlayerTitleVisible(overlayState.mode, upNextShown) && titleLayout != TvTitleLayout.HIDDEN) {
             Column(
                 modifier =
                     Modifier
@@ -515,49 +671,62 @@ fun TvPlayerScreen(
                     rememberKnownOriginalTitle(video.id, cardPreferences.originalTitlesEnabled)
                 Text(
                     text = deArrowTitle ?: originalTitle ?: video.title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = PlayerScrimContent,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text =
-                        if (playerState.isLive) {
-                            listOf(video.channelName, stringResource(R.string.status_live))
-                                .filter(String::isNotBlank)
-                                .joinToString(" • ")
+                    style =
+                        if (titleLayout == TvTitleLayout.COMPACT) {
+                            MaterialTheme.typography.titleMedium
                         } else {
-                            videoMetadataLine(video = video, isUpcoming = uiState.isUpcoming, includeChannel = true)
+                            MaterialTheme.typography.titleLarge
                         },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PlayerScrimContentSecondary,
-                    maxLines = 1,
+                    color = PlayerScrimContent,
+                    maxLines = if (titleLayout == TvTitleLayout.COMPACT) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (video.channelId.isNotBlank()) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 8.dp),
-                    ) {
-                        TvPlayerChannelButton(
-                            video = video,
-                            onClick = { onOpenChannel(video.channelId) },
-                            focusRequester = channelFocusRequester,
-                        )
-                        TvPlayerTextButton(
-                            text =
-                                stringResource(
-                                    if (uiState.isSubscribed) R.string.subscribed else R.string.subscribe,
-                                ),
-                            onClick = {
-                                if (!YouTube.isSignedIn()) {
-                                    showSignIn = true
-                                } else {
-                                    viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl)
-                                }
+                // On a short screen the meta line and channel row step aside with the
+                // second title line, so the block never climbs over the bottom bar.
+                if (titleLayout == TvTitleLayout.FULL) {
+                    Text(
+                        text =
+                            if (playerState.isLive) {
+                                listOf(video.channelName, stringResource(R.string.status_live))
+                                    .filter(String::isNotBlank)
+                                    .joinToString(" • ")
+                            } else {
+                                videoMetadataLine(video = video, isUpcoming = uiState.isUpcoming, includeChannel = true)
                             },
-                        )
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = PlayerScrimContentSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (video.channelId.isNotBlank()) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = 8.dp),
+                        ) {
+                            TvPlayerChannelButton(
+                                video = video,
+                                onClick = { onOpenChannel(video.channelId) },
+                                focusRequester = channelFocusRequester,
+                                downFocusRequester =
+                                    if (playerState.isLive) playPauseFocusRequester else seekBarFocusRequester,
+                            )
+                            TvPlayerTextButton(
+                                text =
+                                    stringResource(
+                                        if (uiState.isSubscribed) R.string.subscribed else R.string.subscribe,
+                                    ),
+                                onClick = {
+                                    if (!YouTube.isSignedIn()) {
+                                        showSignIn = true
+                                    } else {
+                                        viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl)
+                                    }
+                                },
+                                downFocusRequester =
+                                    if (playerState.isLive) playPauseFocusRequester else seekBarFocusRequester,
+                            )
+                        }
                     }
                 }
             }
@@ -621,12 +790,12 @@ fun TvPlayerScreen(
             seekBarFocusRequester = seekBarFocusRequester,
             playPauseFocusRequester = playPauseFocusRequester,
             channelFocusRequester = channelFocusRequester,
-            channelLinked = video.channelId.isNotBlank(),
+            channelLinked = video.channelId.isNotBlank() && titleLayout == TvTitleLayout.FULL,
             onSeekBarFocusChanged = { seekBarFocused = it },
             upNextShown = upNextShown,
             upNextScrollState = upNextScrollState,
             screenHeight = maxHeight,
-            upNext = {
+            upNext = { railMaxHeight ->
                 TvUpNextRail(
                     queue = queueVideos,
                     currentQueueIndex = currentQueueIndex,
@@ -639,6 +808,7 @@ fun TvPlayerScreen(
                     focusedVideoId = upNextFocusedVideoId,
                     onFocusedVideoChanged = { upNextFocusedVideoId = it },
                     onRelatedAnchorChanged = viewModel::setTvUpNextProtectedHeadCount,
+                    railMaxHeight = railMaxHeight,
                 )
             },
             likeCountText = likeCountText,
@@ -657,7 +827,10 @@ fun TvPlayerScreen(
             controlsVisible = overlayState.mode != TvOverlayMode.HIDDEN,
             playbackEnded = playerState.hasEnded,
             onSkipClick = manager::skipToSegmentEnd,
-            autoFocusOnDpad = overlayState.mode == TvOverlayMode.TRANSPORT,
+            // Reachable in every overlay mode except a panel: with the controls hidden
+            // it takes focus itself, and the root preview yields Center to it.
+            autoFocusOnDpad = overlayState.mode != TvOverlayMode.PANEL,
+            onFocusChanged = { sponsorSkipFocused = it },
             modifier =
                 Modifier
                     .align(Alignment.TopEnd)
@@ -675,6 +848,7 @@ fun TvPlayerScreen(
             prefs = prefs,
             commentsUiState = commentsUiState,
             onNavigateToChannel = onOpenChannel,
+            onOpenSheet = ::openNestedSheet,
             onClose = ::closeSheet,
             // The prompt is only for a signed-out viewer: a signed-in session
             // without create params must not be told to sign in again.
@@ -682,8 +856,16 @@ fun TvPlayerScreen(
             onBackgroundPlay = onMinimize,
         )
 
-        Box(modifier = Modifier.fillMaxSize().focusRequester(countdownFocusRequester)) {
-            AutoplayCountdownOverlay()
+        // A focus group, not a plain box: requesting focus lands on the countdown's
+        // Play now button, and the D-pad walks its actions from there.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .focusRequester(countdownFocusRequester)
+                    .focusGroup(),
+        ) {
+            AutoplayCountdownOverlay(initialFocusRequester = countdownFocusRequester)
         }
 
         // A video that is playing never waits: isPlaying is true only in
@@ -720,16 +902,8 @@ fun TvPlayerScreen(
         SaveVideoSheet(video = video, onDismiss = { showSave = false })
     }
     if (showSignIn) {
-        AlertDialog(
-            onDismissRequest = { showSignIn = false },
-            title = { Text(stringResource(R.string.tv_signin_unavailable_title)) },
-            text = { Text(stringResource(R.string.tv_signin_unavailable_text)) },
-            confirmButton = {
-                TextButton(onClick = { showSignIn = false }) {
-                    Text(stringResource(R.string.dismiss))
-                }
-            },
-        )
+        io.github.shivytyahoo.glidetube.ui.tv.components
+            .TvSignInDialog(onDismiss = { showSignIn = false })
     }
 }
 
@@ -739,13 +913,21 @@ private fun TvPlayerTextButton(
     text: String,
     onClick: () -> Unit,
     icon: ImageVector? = null,
+    /** Down from the title block lands on the seek bar, never skipping past it. */
+    downFocusRequester: FocusRequester? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     FilledTonalButton(
         onClick = onClick,
         interactionSource = interactionSource,
         contentPadding = PaddingValues(horizontal = 16.dp),
-        modifier = Modifier.focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
+        modifier =
+            Modifier
+                .then(
+                    downFocusRequester?.let { target ->
+                        Modifier.focusProperties { down = target }
+                    } ?: Modifier,
+                ).focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
     ) {
         icon?.let {
             Icon(
@@ -768,6 +950,8 @@ private fun TvPlayerChannelButton(
     video: Video,
     onClick: () -> Unit,
     focusRequester: FocusRequester,
+    /** Down from the title block lands on the seek bar, never skipping past it. */
+    downFocusRequester: FocusRequester? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     FilledTonalButton(
@@ -777,7 +961,11 @@ private fun TvPlayerChannelButton(
         modifier =
             Modifier
                 .focusRequester(focusRequester)
-                .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
+                .then(
+                    downFocusRequester?.let { target ->
+                        Modifier.focusProperties { down = target }
+                    } ?: Modifier,
+                ).focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
     ) {
         ChannelAvatarImage(
             url = video.channelThumbnailUrl,

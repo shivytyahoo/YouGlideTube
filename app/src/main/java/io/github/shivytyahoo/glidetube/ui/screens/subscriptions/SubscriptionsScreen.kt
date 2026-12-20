@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -77,6 +78,17 @@ fun SubscriptionsScreen(
     }
     var searchQuery by remember { mutableStateOf("") }
     var showSortMenu by remember { mutableStateOf(false) }
+    val sortSelectedFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    androidx.compose.runtime.LaunchedEffect(showSortMenu) {
+        if (showSortMenu) {
+            androidx.compose.runtime.withFrameNanos {}
+            runCatching { sortSelectedFocus.requestFocus() }
+        }
+    }
 
     val channels = rememberSubscriptionChannels(uiState)
     val sortedChannels = channels.sorted
@@ -122,6 +134,13 @@ fun SubscriptionsScreen(
                                 )
                                 SubscriptionSortMode.entries.forEach { mode ->
                                     DropdownMenuItem(
+                                        modifier =
+                                            if (uiState.sortMode == mode) {
+                                                androidx.compose.ui.Modifier
+                                                    .focusRequester(sortSelectedFocus)
+                                            } else {
+                                                androidx.compose.ui.Modifier
+                                            },
                                         text = { Text(stringResource(mode.labelRes())) },
                                         onClick = {
                                             viewModel.setSortMode(mode)
@@ -241,7 +260,7 @@ private suspend fun unsubscribeWithUndo(
         snackbarHostState.showSnackbar(
             message = unsubscribedMessage,
             actionLabel = undoLabel,
-            duration = SnackbarDuration.Short,
+            duration = SnackbarDuration.Long,
         )
     if (result == SnackbarResult.ActionPerformed) {
         viewModel.subscribeChannel(channel)

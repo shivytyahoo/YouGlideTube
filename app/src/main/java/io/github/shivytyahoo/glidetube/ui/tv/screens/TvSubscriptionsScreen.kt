@@ -36,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -60,7 +61,6 @@ import kotlinx.coroutines.launch
 /** Grid cells sit edge to edge and each card insets itself, so this much of the margin is already there. */
 private val CardInset = 16.dp
 private val HeaderHorizontalPadding = 16.dp
-private val SearchFieldWidth = 420.dp
 
 /**
  * TV Subscriptions: the phone's feed (quick access avatars, refresh status, the Shorts
@@ -85,6 +85,17 @@ fun TvSubscriptionsScreen(
     var manageShowsMusic by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showSortMenu by remember { mutableStateOf(false) }
+    val sortSelectedFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    androidx.compose.runtime.LaunchedEffect(showSortMenu) {
+        if (showSortMenu) {
+            androidx.compose.runtime.withFrameNanos {}
+            runCatching { sortSelectedFocus.requestFocus() }
+        }
+    }
     val channels = rememberSubscriptionChannels(uiState)
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -119,7 +130,7 @@ fun TvSubscriptionsScreen(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
                         placeholder = stringResource(R.string.subscriptions_search_placeholder),
-                        modifier = Modifier.width(SearchFieldWidth),
+                        modifier = Modifier.width(dimens.subscriptionsSearchFieldWidth),
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Box {
@@ -141,6 +152,13 @@ fun TvSubscriptionsScreen(
                             )
                             SubscriptionSortMode.entries.forEach { mode ->
                                 DropdownMenuItem(
+                                    modifier =
+                                        if (uiState.sortMode == mode) {
+                                            androidx.compose.ui.Modifier
+                                                .focusRequester(sortSelectedFocus)
+                                        } else {
+                                            androidx.compose.ui.Modifier
+                                        },
                                     text = { Text(stringResource(mode.labelRes())) },
                                     onClick = {
                                         viewModel.setSortMode(mode)

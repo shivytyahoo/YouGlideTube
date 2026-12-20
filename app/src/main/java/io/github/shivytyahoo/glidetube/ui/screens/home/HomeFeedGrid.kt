@@ -123,7 +123,8 @@ internal fun HomeFeedGrid(
                 // are a short scroll down instead of sitting under an endless first
                 // shelf; the rest of the feed continues in its own shelf below them.
                 // With no shelves to surface (a chip feed, a bare signed-in feed) the
-                // single run stays endless and scrolls right as one shelf.
+                // run is chunked into shelves by tvHomeShelfItems, so Right scrolls
+                // along a shelf and Down reaches the next chunk of the same feed.
                 columns =
                     when {
                         !dpad -> {
@@ -399,26 +400,32 @@ internal fun HomeFeedGrid(
     }
 }
 
-/** One shelf of the TV home: a run of video cards, or one of the full-width rows. */
+/** Videos per TV shelf chunk: long enough to scroll right, short enough that Down always has a next row. */
+internal const val TV_SHELF_CHUNK_VIDEOS = 24
+
+/** One shelf of the TV home: a chunk of video cards, or one of the full-width rows. */
 internal sealed interface TvHomeShelfItem {
     val key: String
 
     /**
-     * A horizontal row of cards holding one whole run of videos. Its key names the shelf
-     * after its first video instead of being a video id: the grid-level viewport prefetch
-     * maps grid keys to video indices, so a key that was a video id would report the run's
-     * last video as visible the moment the shelf paints, and the feed would prefetch — and
-     * trim — as if the viewer had already reached the end of the run. The first id also
-     * keeps the key stable when a page appends videos to the run, so the row keeps its
-     * scroll position and focus instead of being rebuilt. The shelf itself reports its
-     * truly visible cards through [TvHomeShelfGrid]'s viewport callback.
+     * A horizontal row of cards holding one chunk of a video run. Its key is the chunk's
+     * ordinal in the shelf list, never a video id: the grid-level viewport prefetch maps
+     * grid keys to video indices, so a key that was a video id would report the run's last
+     * video as visible the moment the shelf paints, and the feed would prefetch — and
+     * trim — as if the viewer had already reached the end of the run. The ordinal also
+     * survives both directions the feed moves: appending a page adds later chunks without
+     * touching earlier keys, and the TV trim dropping the head past the retained cap
+     * shifts which videos sit in each chunk while every chunk keeps its key, so the row
+     * the remote is in keeps its scroll position and focus instead of being rebuilt
+     * around a new head video.
      */
     data class Videos(
         val videos: List<Video>,
-        /** True for the first run; later runs are the continuation shelf. */
-        val isFirst: Boolean,
+        /** This chunk's place among the video shelves; the key, and the title choice. */
+        val ordinal: Int,
     ) : TvHomeShelfItem {
-        override val key: String get() = "tv_shelf:${videos.first().id}"
+        override val key: String get() = "tv_shelf:$ordinal"
+        val isFirst: Boolean get() = ordinal == 0
     }
 
     data class Section(
@@ -429,24 +436,30 @@ internal sealed interface TvHomeShelfItem {
 }
 
 /**
- * Groups the flat feed rows into TV shelves: each continuous run of video cards is one shelf
- * holding the whole run, and every other row keeps its own shelf. Only the first video shelf
- * carries a title — the flat list has no per-chunk meaning beyond "Recommended".
+ * Groups the flat feed rows into TV shelves: each continuous run of video cards is cut
+ * into chunks of [chunkSize] shelves, and every other row keeps its own shelf. Only the
+ * first video shelf carries the feed title; later chunks are the continuation.
  *
- * A shelf is deliberately not cut to the viewport width: a cut shelf holds exactly the cards
- * that fit on screen, so its row never overflows, never scrolls, and Right on its last card
- * has nowhere to go inside the row — the remote could only move down. One row per run is
- * what makes Right scroll along the shelf while Down moves between shelves, like YouTube TV.
+ * A chunk is deliberately wider than the viewport: a shelf cut to the screen holds
+ * exactly the cards that fit, so its row never overflows, never scrolls, and Right on
+ * its last card has nowhere to go inside the row. Chunking a bare signed-in feed (no
+ * Continue Watching or Shorts shelf to split it) is what gives that feed rows to move
+ * down through as well as right along, instead of one endless shelf.
  */
-internal fun tvHomeShelfItems(rows: List<HomeFeedRow>): List<TvHomeShelfItem> {
-    var firstVideos = true
+internal fun tvHomeShelfItems(
+    rows: List<HomeFeedRow>,
+    chunkSize: Int = TV_SHELF_CHUNK_VIDEOS,
+): List<TvHomeShelfItem> {
+    var ordinal = 0
     return buildList {
         var run = mutableListOf<Video>()
 
         fun flush() {
             if (run.isEmpty()) return
-            add(TvHomeShelfItem.Videos(run, isFirst = firstVideos))
-            firstVideos = false
+            run.chunked(chunkSize.coerceAtLeast(1)).forEach { chunk ->
+                add(TvHomeShelfItem.Videos(chunk, ordinal = ordinal))
+                ordinal++
+            }
             run = mutableListOf()
         }
         rows.forEach { row ->
@@ -592,8 +605,8 @@ private fun TvHomeShelfGrid(
             when (item) {
                 is TvHomeShelfItem.Videos -> {
                     // One state per shelf, kept by the grid item's key: Right scrolls the row
-                    // underneath the focused card, and the state survives pages appending to
-                    // the run because the shelf's key is its first video, not its last.
+                    // underneath the focused card, and the state survives pages appending and
+                    // the head trim because the shelf's key is its ordinal, not a video.
                     val rowState = remember { LazyListState() }
                     val currentOnShelfViewportChanged by rememberUpdatedState(onShelfViewportChanged)
                     LaunchedEffect(rowState) {

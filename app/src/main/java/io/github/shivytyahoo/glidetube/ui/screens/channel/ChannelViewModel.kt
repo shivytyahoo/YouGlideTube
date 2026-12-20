@@ -19,6 +19,7 @@ import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.youtubeChannelBrowseId
 import io.github.shivytyahoo.glidetube.ui.youtubeChannelUrl
+import io.github.shivytyahoo.glidetube.utils.MemoryPressureShed
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,7 +82,11 @@ class ChannelViewModel
             }
         }
 
-        private val communityController = ChannelCommunityController(viewModelScope)
+        private val communityController =
+            ChannelCommunityController(
+                viewModelScope,
+                maxRetained = TvMemoryPolicy.retainedWindow(TvMemoryPolicy.isTv(appContext)),
+            )
         private var requestedChannelUrl: String? = null
         internal val communityUiState: StateFlow<ChannelCommunityUiState> = communityController.state
 
@@ -89,6 +94,7 @@ class ChannelViewModel
         internal val tabStates: StateFlow<Map<ChannelTabKind, ChannelTabState>> = tabController.states
 
         init {
+            MemoryPressureShed.register(SHED_ID) { critical -> communityController.shedRetainedState(critical) }
             viewModelScope.launch {
                 playerPreferences.aiFilterEnabled.collect { enabled ->
                     tabController.setAiFilterEnabled(enabled)
@@ -126,6 +132,7 @@ class ChannelViewModel
 
         companion object {
             private const val TAG = "ChannelViewModel"
+            private const val SHED_ID = "channel-community"
             private const val GROUPS_SUBSCRIPTION_TIMEOUT_MS = 5_000L
         }
 
@@ -494,8 +501,11 @@ class ChannelViewModel
                                 } else {
                                     current.copy(
                                         searchResults =
-                                            (current.searchResults + page.videos)
-                                                .distinctByNonBlankKey(Video::id),
+                                            TvMemoryPolicy.slideWindow(
+                                                (current.searchResults + page.videos)
+                                                    .distinctByNonBlankKey(Video::id),
+                                                TvMemoryPolicy.retainedWindow(TvMemoryPolicy.isTv(appContext)),
+                                            ),
                                         searchContinuation = page.continuation,
                                         isLoadingMoreSearch = false,
                                     )
@@ -508,5 +518,10 @@ class ChannelViewModel
                         },
                     )
                 }
+        }
+
+        override fun onCleared() {
+            MemoryPressureShed.unregister(SHED_ID)
+            super.onCleared()
         }
     }

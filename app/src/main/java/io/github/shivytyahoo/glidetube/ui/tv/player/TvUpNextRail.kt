@@ -43,6 +43,13 @@ private const val UP_NEXT_CARD_FRACTION = 0.31f
 /** The width of one Up Next card: the rail's width times [UP_NEXT_CARD_FRACTION]. */
 internal fun upNextCardWidth(rowWidth: Dp): Dp = rowWidth * UP_NEXT_CARD_FRACTION
 
+/** Card fraction on a short screen: narrower cards are shorter, so both sections fit the cap. */
+private const val UP_NEXT_COMPACT_CARD_FRACTION = 0.22f
+
+/** The card fraction for a rail capped at [railMaxHeight]; short caps shrink the sections. */
+internal fun upNextCardFraction(railMaxHeight: Dp): Float =
+    if (railMaxHeight < 280.dp) UP_NEXT_COMPACT_CARD_FRACTION else UP_NEXT_CARD_FRACTION
+
 /** How few queue videos count as a short queue: the related shelf leads then, instead of hiding behind it. */
 private const val SHORT_QUEUE_SIZE = 4
 
@@ -78,6 +85,8 @@ internal fun TvUpNextRail(
     onFocusedVideoChanged: (String) -> Unit = {},
     /** First related index being browsed; continuation head-trimming stays behind it. */
     onRelatedAnchorChanged: (Int) -> Unit = {},
+    /** The height cap the controls gave the rail; a short cap shrinks cards and spacing. */
+    railMaxHeight: Dp = Dp.Infinity,
 ) {
     val upcoming = queue.drop(currentQueueIndex + 1)
     if (upcoming.isEmpty() && relatedVideos.isEmpty()) return
@@ -122,11 +131,12 @@ internal fun TvUpNextRail(
         // left edge and every focused card lost its top and bottom. The padding holds that
         // overhang on all four sides, sized from the card itself so it tracks the focus scale.
         // The card is a fraction of the rail, so the rail is measured first.
-        BoxWithConstraints(modifier = Modifier.padding(UpNextPanelPadding)) {
-            val focusPadding = tvFlatCardFocusPadding(upNextCardWidth(maxWidth))
+        BoxWithConstraints(modifier = Modifier.padding(if (railMaxHeight < 280.dp) 8.dp else UpNextPanelPadding)) {
+            val cardFraction = upNextCardFraction(railMaxHeight)
+            val focusPadding = tvFlatCardFocusPadding(maxWidth * cardFraction)
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(UpNextSectionSpacing),
+                verticalArrangement = Arrangement.spacedBy(if (railMaxHeight < 280.dp) 8.dp else UpNextSectionSpacing),
             ) {
                 ProvideTvRowPivot {
                     // Keyed by identity, so a section keeps its list and focus state
@@ -143,6 +153,7 @@ internal fun TvUpNextRail(
                                 focusedVideoId = effectiveFocusedVideoId,
                                 onFocusedVideoChanged = onFocusedVideoChanged,
                                 onAnchorChanged = onRelatedAnchorChanged,
+                                cardFraction = cardFraction,
                             )
                         }
                         key("queue") {
@@ -154,6 +165,7 @@ internal fun TvUpNextRail(
                                 listState = queueListState,
                                 focusedVideoId = effectiveFocusedVideoId,
                                 onFocusedVideoChanged = onFocusedVideoChanged,
+                                cardFraction = cardFraction,
                             )
                         }
                     } else {
@@ -166,6 +178,7 @@ internal fun TvUpNextRail(
                                 listState = queueListState,
                                 focusedVideoId = effectiveFocusedVideoId,
                                 onFocusedVideoChanged = onFocusedVideoChanged,
+                                cardFraction = cardFraction,
                             )
                         }
                         key("related") {
@@ -179,6 +192,7 @@ internal fun TvUpNextRail(
                                 focusedVideoId = effectiveFocusedVideoId,
                                 onFocusedVideoChanged = onFocusedVideoChanged,
                                 onAnchorChanged = onRelatedAnchorChanged,
+                                cardFraction = cardFraction,
                             )
                         }
                     }
@@ -197,6 +211,7 @@ private fun TvUpNextQueueSection(
     listState: LazyListState,
     focusedVideoId: String?,
     onFocusedVideoChanged: (String) -> Unit,
+    cardFraction: Float = UP_NEXT_CARD_FRACTION,
 ) {
     if (upcoming.isEmpty()) return
     TvUpNextSection(
@@ -210,6 +225,7 @@ private fun TvUpNextQueueSection(
         listState = listState,
         focusedVideoId = focusedVideoId,
         onFocusedVideoChanged = onFocusedVideoChanged,
+        cardFraction = cardFraction,
     )
 }
 
@@ -224,6 +240,7 @@ private fun TvUpNextRelatedSection(
     focusedVideoId: String?,
     onFocusedVideoChanged: (String) -> Unit,
     onAnchorChanged: (Int) -> Unit,
+    cardFraction: Float = UP_NEXT_CARD_FRACTION,
 ) {
     if (relatedVideos.isEmpty()) return
     TvUpNextSection(
@@ -241,6 +258,7 @@ private fun TvUpNextRelatedSection(
         focusedVideoId = focusedVideoId,
         onFocusedVideoChanged = onFocusedVideoChanged,
         onAnchorChanged = onAnchorChanged,
+        cardFraction = cardFraction,
     )
 }
 
@@ -258,6 +276,7 @@ private fun TvUpNextSection(
     focusedVideoId: String?,
     onFocusedVideoChanged: (String) -> Unit,
     onAnchorChanged: ((Int) -> Unit)? = null,
+    cardFraction: Float = UP_NEXT_CARD_FRACTION,
 ) {
     val currentOnNearEnd by rememberUpdatedState(onNearEnd)
     val currentOnAnchorChanged by rememberUpdatedState(onAnchorChanged)
@@ -323,7 +342,7 @@ private fun TvUpNextSection(
                     useInternalPadding = false,
                     modifier =
                         Modifier
-                            .fillParentMaxWidth(UP_NEXT_CARD_FRACTION)
+                            .fillParentMaxWidth(cardFraction)
                             .onFocusChanged { if (it.isFocused) onFocusedVideoChanged(video.id) }
                             .then(
                                 // The entry requester lands on the card focus last rested

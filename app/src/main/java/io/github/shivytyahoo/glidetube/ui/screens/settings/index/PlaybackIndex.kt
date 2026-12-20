@@ -200,6 +200,7 @@ internal object PlaybackIndex {
             summary = R.string.player_appearance_volume_boost_subtitle,
             section = R.string.player_appearance_gestures_header,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val speedSwipe =
         SettingEntry(
@@ -463,6 +464,7 @@ internal object PlaybackIndex {
             summary = R.string.content_settings_shorts_player_prompt_subtitle,
             section = R.string.settings_section_shorts_player,
             destination = page,
+            availability = SettingAvailability.NotOnTv,
         )
     val shortsPlaybackMode =
         SettingEntry(

@@ -54,7 +54,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shorts.rememberShortsReelSe
 import io.github.shivytyahoo.glidetube.ui.components.shorts.rememberShortsSheetInsetState
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrim
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvSheetFocusTrap
-import io.github.shivytyahoo.glidetube.ui.utils.rememberIsOnWifi
+import io.github.shivytyahoo.glidetube.ui.utils.rememberIsOnUnmeteredNetwork
 import io.github.shivytyahoo.glidetube.utils.YouTubeLink
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -74,7 +74,7 @@ fun ShortsScreen(
     val context = LocalContext.current
     val navigator = LocalMediaNavigator.current
     val playerPreferences = remember(context) { PlayerPreferences(context) }
-    val reelSettings = rememberShortsReelSettings(playerPreferences)
+    val reelSettings = rememberShortsReelSettings(playerPreferences, dpadEnabled = enableDpadPaging)
     val uiState by viewModel.uiState.collectAsState()
     val scope = rememberCoroutineScope()
     val shareVideo = rememberVideoShareAction()
@@ -103,7 +103,7 @@ fun ShortsScreen(
         }
     }
 
-    val isWifi = rememberIsOnWifi()
+    val isWifi = rememberIsOnUnmeteredNetwork()
     // Null until DataStore has actually emitted. Resolving against a placeholder height would key
     // the playback-stream cache differently from the ViewModel's prefetch (which reads the real
     // preference), guaranteeing a miss — and the correction would then re-resolve and reload all
@@ -179,7 +179,11 @@ fun ShortsScreen(
             sheetInsets.containerHeightPx = constraints.maxHeight.toFloat()
             sheetInsets.shrinkEnabled = canShrinkReel
         }
-        val screenSheetOpen = showCommentsSheet || showDescriptionSheet || settingsSheet.isOpen
+        // The download dialog counts too: media and Space keys must not act behind it,
+        // and auto-advance waits while it is up.
+        val screenSheetOpen =
+            showCommentsSheet || showDescriptionSheet || settingsSheet.isOpen ||
+                settingsSheet.downloadVideo != null
 
         when {
             uiState.isLoading && uiState.shorts.isEmpty() -> {
@@ -189,6 +193,16 @@ fun ShortsScreen(
             uiState.error != null && uiState.shorts.isEmpty() -> {
                 GlideErrorState(
                     error = uiState.error ?: stringResource(R.string.error_short_load),
+                    onRetry = { viewModel.retry(source) },
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            // Loaded but empty is a state of its own, with a retry the remote can reach,
+            // never a blank screen with nowhere for focus to land.
+            !uiState.isLoading && uiState.shorts.isEmpty() -> {
+                GlideErrorState(
+                    error = stringResource(R.string.error_no_shorts_found),
                     onRetry = { viewModel.retry(source) },
                     modifier = Modifier.align(Alignment.Center),
                 )
@@ -323,6 +337,7 @@ fun ShortsScreen(
             showBackButton = source != ShortsQueueSource.Feed,
             onBack = onBack,
             modifier = Modifier.align(Alignment.TopCenter),
+            dpadEnabled = enableDpadPaging,
         )
 
         if (isInPip) return@BoxWithConstraints

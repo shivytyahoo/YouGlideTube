@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.components.shorts
 
+import Dp
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -60,6 +61,36 @@ private val RailLabelSpacing = 2.dp
 private val SoundDiscSize = 36.dp
 private val SoundDiscRim = 3.dp
 
+/** The rail's sizes at one screen height; [compact] is for short (TV) screens. */
+internal data class ShortsRailMetrics(
+    val buttonSize: Dp,
+    val iconSize: Dp,
+    val spacing: Dp,
+    val labelHeight: Dp,
+    val discSize: Dp,
+)
+
+/**
+ * The full rail is about 460dp tall, so on a 360dp screen its top (Like) is clipped
+ * away. The compact rail shrinks buttons, labels, spacing and the disc to fit.
+ */
+internal fun shortsRailMetrics(compact: Boolean): ShortsRailMetrics =
+    if (compact) {
+        ShortsRailMetrics(36.dp, 20.dp, 4.dp, 14.dp, 24.dp)
+    } else {
+        ShortsRailMetrics(RailButtonSize, RailIconSize, RailSpacing, 18.dp, SoundDiscSize)
+    }
+
+/** The rail's total height with [labelledActions] labelled buttons plus the disc. */
+internal fun shortsRailHeight(
+    compact: Boolean,
+    labelledActions: Int = 5,
+): Dp {
+    val metrics = shortsRailMetrics(compact)
+    val actions = (metrics.buttonSize + RailLabelSpacing + metrics.labelHeight) * labelledActions
+    return actions + metrics.discSize + metrics.spacing * labelledActions
+}
+
 /** The column of actions down a reel's right edge. Labels are the caller's: a count, a name, or nothing. */
 @Composable
 internal fun ShortsActionRail(
@@ -87,10 +118,13 @@ internal fun ShortsActionRail(
     railFocusRequester: FocusRequester? = null,
     pagerFocusRequester: FocusRequester? = null,
     onRailFocusChanged: (Boolean) -> Unit = {},
+    /** Short screen: smaller buttons, labels and spacing so Like stays on screen. */
+    compact: Boolean = false,
 ) {
+    val metrics = shortsRailMetrics(compact)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(RailSpacing),
+        verticalArrangement = Arrangement.spacedBy(metrics.spacing),
         modifier =
             modifier.then(
                 if (railFocusRequester != null) {
@@ -108,6 +142,7 @@ internal fun ShortsActionRail(
             contentColor = if (isLiked) MaterialTheme.colorScheme.primary else PlayerScrimContent,
             onClick = onLikeClick,
             buttonModifier = railButtonModifier(railFocusRequester, pagerFocusRequester),
+            metrics = metrics,
         )
         ShortsRailAction(
             icon = Icons.Outlined.ChatBubbleOutline,
@@ -115,6 +150,7 @@ internal fun ShortsActionRail(
             contentDescription = stringResource(R.string.action_comments),
             onClick = onCommentsClick,
             buttonModifier = railButtonModifier(null, pagerFocusRequester),
+            metrics = metrics,
         )
         ShortsRailAction(
             icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -123,6 +159,7 @@ internal fun ShortsActionRail(
             contentColor = if (isSaved) MaterialTheme.colorScheme.primary else PlayerScrimContent,
             onClick = onSaveClick,
             buttonModifier = railButtonModifier(null, pagerFocusRequester),
+            metrics = metrics,
         )
         ShortsRailAction(
             icon = Icons.Outlined.Share,
@@ -130,6 +167,7 @@ internal fun ShortsActionRail(
             contentDescription = stringResource(R.string.action_share),
             onClick = onShareClick,
             buttonModifier = railButtonModifier(null, pagerFocusRequester),
+            metrics = metrics,
         )
         ShortsRailAction(
             icon = Icons.Rounded.MoreVert,
@@ -137,11 +175,13 @@ internal fun ShortsActionRail(
             contentDescription = stringResource(R.string.cd_more_options),
             onClick = onMoreClick,
             buttonModifier = railButtonModifier(null, pagerFocusRequester),
+            metrics = metrics,
         )
         ShortsSoundDisc(
             avatarUrl = channelAvatarUrl,
             channelName = channelName,
             spinning = isDiscSpinning,
+            discSize = metrics.discSize,
         )
     }
 }
@@ -154,6 +194,7 @@ private fun ShortsRailAction(
     onClick: () -> Unit,
     contentColor: Color = PlayerScrimContent,
     buttonModifier: Modifier = Modifier,
+    metrics: ShortsRailMetrics = shortsRailMetrics(compact = false),
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         val interactionSource = remember { MutableInteractionSource() }
@@ -161,8 +202,8 @@ private fun ShortsRailAction(
             onClick = onClick,
             icon = icon,
             contentDescription = contentDescription,
-            buttonSize = RailButtonSize,
-            iconSize = RailIconSize,
+            buttonSize = metrics.buttonSize,
+            iconSize = metrics.iconSize,
             contentColor = contentColor,
             haptic = HapticFeedbackType.TextHandleMove,
             interactionSource = interactionSource,
@@ -175,6 +216,7 @@ private fun ShortsRailAction(
                 style = MaterialTheme.typography.labelSmall.copy(shadow = ShortsOverlayDefaults.TextShadow),
                 color = PlayerScrimContent,
                 fontWeight = FontWeight.Medium,
+                maxLines = 1,
             )
         }
     }
@@ -200,11 +242,12 @@ private fun ShortsSoundDisc(
     avatarUrl: String,
     channelName: String,
     spinning: Boolean,
+    discSize: Dp = SoundDiscSize,
 ) {
     Box(
         modifier =
             Modifier
-                .size(SoundDiscSize)
+                .size(discSize)
                 .background(PlayerScrimPanel, CircleShape)
                 .padding(SoundDiscRim),
     ) {

@@ -102,7 +102,12 @@ class MusicPlaylistsViewModel
             description: String,
             onDone: () -> Unit = {},
         ) {
-            if (!YouTube.isSignedIn() || _isCreating.value) return
+            if (_isCreating.value) return
+            if (!YouTube.isSignedIn()) {
+                Toast.makeText(context, context.getString(R.string.sign_in_to_create_playlist), Toast.LENGTH_SHORT).show()
+                onDone()
+                return
+            }
             _isCreating.value = true
             viewModelScope.launch {
                 try {

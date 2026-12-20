@@ -395,7 +395,7 @@ internal class PlaybackPreparer(
 
     private suspend fun preferredDefaultQualityHeight(): Int {
         val quality =
-            if (NetworkState.isOnWifi(context)) {
+            if (NetworkState.isOnUnmeteredNetwork(context)) {
                 playerPreferences.defaultQualityWifi.first()
             } else {
                 playerPreferences.defaultQualityCellular.first()

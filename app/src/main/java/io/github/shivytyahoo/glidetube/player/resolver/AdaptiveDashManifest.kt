@@ -67,14 +67,11 @@ internal object AdaptiveDashManifest {
                 .firstNotNullOfOrNull { stream -> stream.itagItem?.approxDurationMs?.takeIf { it > 0 } }
                 ?: (durationSeconds * 1_000L)
         if (durationMs <= 0) return null
-        // One AdaptationSet per codec family: representations in one set must share a mime
-        // type for Media3 to adapt between them, so each family gets its own set and the
-        // track selector moves between sets instead of within one.
+        // One video AdaptationSet for the whole ladder: one variant per rung, and the
+        // selector's mixed-mime adaptiveness lets Media3 move between codec families
+        // inside the set instead of juggling parallel family ladders.
         val videoSets =
-            representations
-                .groupBy { it.format.sampleMimeType }
-                .values
-                .mapIndexed { index, set -> AdaptationSet(index.toLong(), C.TRACK_TYPE_VIDEO, set, emptyList(), emptyList(), emptyList()) }
+            listOf(AdaptationSet(0L, C.TRACK_TYPE_VIDEO, representations, emptyList(), emptyList(), emptyList()))
         val audioSets = audioAdaptationSets(audioStreams, firstId = videoSets.size)
         return DashManifest(
             C.TIME_UNSET,
@@ -94,9 +91,11 @@ internal object AdaptiveDashManifest {
     }
 
     /**
-     * One audio AdaptationSet per (container, logical track), so a dub is a track the selector
-     * can pick rather than a second copy of the default audio. The grouping key is the same one
-     * the audio-track picker uses, so the manifest and the picker agree on what a track is.
+     * One audio AdaptationSet per logical track, so a dub is a track the selector can pick
+     * rather than a second copy of the default audio. The grouping key is the same one the
+     * audio-track picker uses, so the manifest and the picker agree on what a track is.
+     * Each track carries at most its two best rungs, AAC first: AAC decodes everywhere
+     * and muxes cleanly, so an Opus copy of the same track is dropped when AAC exists.
      */
     private fun audioAdaptationSets(
         audioStreams: List<AudioStream>,
@@ -106,25 +105,48 @@ internal object AdaptiveDashManifest {
             audioStreams
                 .filter(::canDescribeAudio)
                 .groupBy { stream ->
-                    (stream.format?.mimeType.orEmpty()) to
-                        StreamProcessor.audioTrackGroupingKey(
-                            trackId = stream.audioTrackId,
-                            trackName = stream.audioTrackName,
-                            languageTag = stream.audioLocale?.toLanguageTag(),
-                            trackType = stream.audioTrackType?.name,
-                        )
+                    StreamProcessor.audioTrackGroupingKey(
+                        trackId = stream.audioTrackId,
+                        trackName = stream.audioTrackName,
+                        languageTag = stream.audioLocale?.toLanguageTag(),
+                        trackType = stream.audioTrackType?.name,
+                    )
                 }
         return grouped.entries.mapIndexed { index, (_, streams) ->
             AdaptationSet(
                 (firstId + index).toLong(),
                 C.TRACK_TYPE_AUDIO,
-                streams.map(::audioRepresentation),
+                topAudioRungs(streams).map(::audioRepresentation),
                 emptyList(),
                 emptyList(),
                 emptyList(),
             )
         }
     }
+
+    /** The two best rungs of one track, AAC-preferred; internal so the policy is testable. */
+    internal fun topAudioRungs(streams: List<AudioStream>): List<AudioStream> {
+        val aac = streams.filter(::isAac)
+        return (aac.ifEmpty { streams })
+            .sortedByDescending { it.itagItem?.bitrate ?: it.averageBitrate }
+            .take(MAX_AUDIO_RUNGS_PER_TRACK)
+    }
+
+    private fun isAac(stream: AudioStream): Boolean {
+        val codec =
+            stream.itagItem
+                ?.codec
+                .orEmpty()
+                .lowercase()
+        val mime =
+            stream.format
+                ?.mimeType
+                .orEmpty()
+                .lowercase()
+        return codec.startsWith("mp4a") || "audio/mp4" in mime || "aac" in mime
+    }
+
+    private const val MAX_AUDIO_RUNGS_PER_TRACK = 2
 
     private fun audioRepresentation(stream: AudioStream): Representation {
         val itag = stream.itagItem!!

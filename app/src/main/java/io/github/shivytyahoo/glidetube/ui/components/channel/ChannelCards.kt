@@ -29,6 +29,7 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButtonSize
 import io.github.shivytyahoo.glidetube.ui.components.shared.ShortWatchedIndicator
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 import io.github.shivytyahoo.glidetube.utils.formatSubscriberCount
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
@@ -47,6 +48,7 @@ internal fun ChannelRow(
             Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
+                .dpadFocusHighlight()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,

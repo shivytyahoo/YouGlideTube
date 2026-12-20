@@ -120,12 +120,15 @@ internal fun NavTabOrderList(
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
-                            DpadMoveButtons(
-                                canMoveUp = index > 0,
-                                canMoveDown = index < tabs.lastIndex,
-                                onMoveUp = { move(index, index - 1) },
-                                onMoveDown = { move(index, index + 1) },
-                            )
+                            // Search is pinned first on TV; moving it here would do nothing there.
+                            if (tab != GlideTab.Search) {
+                                DpadMoveButtons(
+                                    canMoveUp = index > 0,
+                                    canMoveDown = index < tabs.lastIndex,
+                                    onMoveUp = { move(index, index - 1) },
+                                    onMoveDown = { move(index, index + 1) },
+                                )
+                            }
                             Box(
                                 modifier =
                                     Modifier

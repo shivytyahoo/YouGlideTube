@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.*
@@ -77,12 +79,16 @@ fun MediaDownloadDialog(
         ) {
             Column(
                 modifier =
-                    Modifier.padding(
-                        start = GlideDialogDefaults.ContentPadding,
-                        top = GlideDialogDefaults.ContentPadding,
-                        end = GlideDialogDefaults.ContentPadding,
-                        bottom = GlideDialogDefaults.BottomPadding,
-                    ),
+                    Modifier
+                        // On a 360dp screen the list and footer cannot both fit: the
+                        // column scrolls so the footer stays reachable by focus.
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = GlideDialogDefaults.ContentPadding,
+                            top = GlideDialogDefaults.ContentPadding,
+                            end = GlideDialogDefaults.ContentPadding,
+                            bottom = GlideDialogDefaults.BottomPadding,
+                        ),
             ) {
                 Text(
                     text = stringResource(R.string.download_video),

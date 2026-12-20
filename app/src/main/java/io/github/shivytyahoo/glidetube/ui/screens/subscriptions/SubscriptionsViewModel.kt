@@ -13,6 +13,8 @@ import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.subscriptions.SubscriptionWatchedVideos
 import io.github.shivytyahoo.glidetube.data.subscriptions.withHighQualityThumbnails
 import io.github.shivytyahoo.glidetube.innertube.YouTube
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
+import io.github.shivytyahoo.glidetube.utils.MemoryPressureShed
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
@@ -66,6 +68,7 @@ class SubscriptionsViewModel
             private const val DURATION_RETRY_AFTER_MS = 30 * 60 * 1_000L
             private const val RELATIVE_TIME_TICK_MS = 60L * 1000L
             private const val MAX_FEED_VIDEOS = 300
+            private const val SHED_ID = "subscriptions-enrichment"
         }
 
         private val _uiState = MutableStateFlow(SubscriptionsUiState())
@@ -100,6 +103,10 @@ class SubscriptionsViewModel
         fun ensureStarted() {
             if (hasStarted) return
             hasStarted = true
+            MemoryPressureShed.register(SHED_ID) {
+                durationEnrichmentAttemptedAt.clear()
+                channelLengthsStore.clear()
+            }
 
             viewModelScope.launch(PerformanceDispatcher.diskIO) {
                 libraryLocalStore.mutedChannelIds.collect { muted ->
@@ -570,11 +577,15 @@ class SubscriptionsViewModel
             libraryLocalStore.setChannelNotificationsEnabled(channelId, enabled)
         }
 
-        /** Appends the next feed page as the viewer nears the end; capped so a TV never holds the whole feed. */
+        /**
+         * Appends the next feed page as the viewer nears the end. The retained list is a
+         * sliding window of [MAX_FEED_VIDEOS]: once it is full the head leaves as the new
+         * page lands, so paging is endless while a TV never holds the whole feed. The
+         * grid keys rows by video id, so dropping the head keeps the visible anchor.
+         */
         fun loadMoreFeed() {
             val continuation = feedContinuation ?: return
             if (isLoadingMoreFeed || !signedIn()) return
-            if (latestFeedVideos.size >= MAX_FEED_VIDEOS) return
             isLoadingMoreFeed = true
             _uiState.update { it.copy(isLoadingMore = true) }
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
@@ -584,7 +595,7 @@ class SubscriptionsViewModel
                     val known = latestFeedVideos.mapTo(HashSet()) { it.id }
                     val fresh = (page.videos + page.shorts).filter { it.id !in known }
                     if (fresh.isNotEmpty()) {
-                        latestFeedVideos = (latestFeedVideos + fresh).take(MAX_FEED_VIDEOS)
+                        latestFeedVideos = TvMemoryPolicy.slideWindow(latestFeedVideos + fresh, MAX_FEED_VIDEOS)
                         updateVideos(latestFeedVideos)
                     }
                 } finally {
@@ -628,5 +639,10 @@ class SubscriptionsViewModel
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
                 runServerRefresh(showLoading = false)
             }
+        }
+
+        override fun onCleared() {
+            MemoryPressureShed.unregister(SHED_ID)
+            super.onCleared()
         }
     }

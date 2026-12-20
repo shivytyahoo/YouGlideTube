@@ -80,7 +80,7 @@ fun shareLink(
     title: String,
     linkOnly: Boolean = false,
 ) {
-    context.startActivity(textShareChooser(url, title.takeUnless { linkOnly }, context.getString(R.string.share)))
+    launchExternalSafely(context, textShareChooser(url, title.takeUnless { linkOnly }, context.getString(R.string.share)))
 }
 
 private fun textShareChooser(
@@ -118,7 +118,7 @@ fun sharePlaylistFile(
         Intent.createChooser(send, context.getString(R.string.share)).apply {
             putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(context, MainActivity::class.java)))
         }
-    context.startActivity(chooser)
+    launchExternalSafely(context, chooser)
 }
 
 const val PLAYLIST_FILE_MIME_TYPE = "application/json"
@@ -130,5 +130,5 @@ fun shareVideo(
     linkOnly: Boolean,
     isShort: Boolean = false,
 ) {
-    context.startActivity(shareVideoIntent(context, videoId, title, linkOnly, isShort))
+    launchExternalSafely(context, shareVideoIntent(context, videoId, title, linkOnly, isShort))
 }

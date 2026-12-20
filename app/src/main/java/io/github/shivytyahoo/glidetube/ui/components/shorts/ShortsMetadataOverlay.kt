@@ -90,6 +90,8 @@ internal fun ShortsMetadataOverlay(
     metadataFocusRequester: FocusRequester? = null,
     pagerFocusRequester: FocusRequester? = null,
     onMetadataFocusChanged: (Boolean) -> Unit = {},
+    /** Short screen: one title line and no views line, so the rail keeps its room. */
+    compact: Boolean = false,
 ) {
     // Right from any metadata item returns to the pager; Down/Up walk the column.
     val metadataItem =
@@ -165,13 +167,13 @@ internal fun ShortsMetadataOverlay(
             text = short.title,
             style = MaterialTheme.typography.bodyMedium.copy(shadow = ShortsOverlayDefaults.TextShadow),
             color = PlayerScrimContent,
-            maxLines = 2,
+            maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = metadataItem.clickable(onClick = onDescriptionClick),
         )
 
         val metadata = videoMetadataLine(video, isUpcoming = false)
-        if (metadata.isNotBlank()) {
+        if (metadata.isNotBlank() && !compact) {
             Spacer(modifier = Modifier.height(MetadataSpacing))
             Text(
                 text = metadata,

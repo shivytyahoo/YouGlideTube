@@ -91,6 +91,7 @@ internal fun HomeChipContent(
                 subtitle = stringResource(R.string.home_chip_empty_body),
                 icon = Icons.Outlined.VideoLibrary,
                 modifier = modifier.fillMaxSize(),
+                onRetry = onRefresh,
             )
         }
 

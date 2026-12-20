@@ -22,4 +22,4 @@ internal fun shortsTargetHeight(
  * Reads the active transport synchronously. Callers must not substitute a placeholder while a
  * network callback settles: a wrong answer here silently changes the cache key above.
  */
-internal fun isOnWifi(context: Context): Boolean = NetworkState.isOnWifi(context)
+internal fun isOnUnmeteredNetwork(context: Context): Boolean = NetworkState.isOnUnmeteredNetwork(context)

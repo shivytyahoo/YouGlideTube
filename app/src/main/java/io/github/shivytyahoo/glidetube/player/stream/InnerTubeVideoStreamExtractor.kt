@@ -49,6 +49,11 @@ internal fun List<YouTubeClient>.ungated(): List<YouTubeClient> = filterNot { Cl
 object InnerTubeVideoStreamExtractor {
     private const val TAG = "InnerTubeVideoExtractor"
     private const val PER_CLIENT_TIMEOUT_MS = 6000L
+
+    // How long the fast branch may hold the race before a complete gated result may
+    // take over: one per-client timeout, so start speed is protected without letting
+    // the gated branch win merely by answering first.
+    private const val FAST_RACE_DEADLINE_MS = PER_CLIENT_TIMEOUT_MS
     private const val WEB_PLAYER_TIMEOUT_MS = 10000L
 
     // A cold player script is a 3 MB download. Past this the web request goes without a signature
@@ -67,6 +72,9 @@ object InnerTubeVideoStreamExtractor {
     // past this the oldest are dropped rather than letting the map grow with the session.
     private const val DEFERRED_TRACKING_MAX_ENTRIES = 16
 
+    // Gone/blocked verdicts kept per session; past this the eldest verdict drops.
+    private const val MAX_TRACKED_VERDICTS = 128
+
     /**
      * [VideoExtractionResult.webTrackFail] value meaning the WEB tracking fetch is still
      * running deferred — the result shipped without it; see [takeDeferredWebTracking].
@@ -82,14 +90,6 @@ object InnerTubeVideoStreamExtractor {
      */
     @Volatile
     var tvPreferred: Boolean = false
-
-    /**
-     * Whether the background SABR upgrade after a direct extraction may run: the player
-     * clears it on low-RAM TVs, where the extra extraction costs more than it saves.
-     * The ladder's explicit SABR fallback (direct failed) is unaffected.
-     */
-    @Volatile
-    var backgroundSabrUpgradeAllowed: Boolean = true
 
     /**
      * The direct-ladder ceiling below which a TV extraction attempts the SABR upgrade:
@@ -348,8 +348,7 @@ object InnerTubeVideoStreamExtractor {
         withContext(Dispatchers.IO) {
             Log.w(TAG, "Extraction start for $videoId (forceSabr=$forceSabr, method=${forcedMethod.name})")
             PlayerDiagnostics.logWarning(TAG, "extract start $videoId forceSabr=$forceSabr method=${forcedMethod.name}")
-            blockedVideoIds.remove(videoId)
-            goneVideoIds.remove(videoId)
+            clearVerdicts(videoId)
             if (forceSabr) {
                 val failureReasons = mutableListOf<String>()
                 trySabrClients(videoId, failureReasons)?.let {
@@ -441,7 +440,7 @@ object InnerTubeVideoStreamExtractor {
             if (PlayabilityVerdict.everyClientWalled(failureReasons)) {
                 PlayerDiagnostics.logError(TAG, "bot wall $videoId: ${WebPoTokenSession.identitySummary()} freshWalled=$freshVisitorWalled")
             }
-            if (PlayabilityVerdict.isGone(failureReasons)) goneVideoIds += videoId
+            if (PlayabilityVerdict.isGone(failureReasons)) markGone(videoId)
             recordBlock(videoId, failureReasons, freshVisitorWalled)
             null
         }
@@ -631,9 +630,10 @@ object InnerTubeVideoStreamExtractor {
     ): Pair<VideoExtractionResult?, YouTubeClient?> {
         // A cold start pays DNS and TLS inside the first request, which can outlast the
         // per-client timeout; one retry on the warm connection beats falling to the web path.
-        // The first gated client races the fast path instead of waiting behind the SABR
-        // and Tizen steps: whichever answers playable first wins, the loser is cancelled,
-        // and step 3 below retries only the gated clients this race did not already try.
+        // The first gated client starts alongside the fast path instead of waiting behind
+        // the SABR and Tizen steps, but only wins after the fast branch fails or times
+        // out (see ClientRacePolicy); step 3 below retries only the gated clients this
+        // race did not already try.
         val raceGatedFirst = GATED_FALLBACK_CLIENTS.ungated().firstOrNull()
         val direct =
             if (raceGatedFirst != null) {
@@ -656,16 +656,16 @@ object InnerTubeVideoStreamExtractor {
     }
 
     /**
-     * Races the fast path against the first gated direct client (the VISIONOS/IOS_PRODUCER
-     * fast clients vs ANDROID_VR_1_65_10) instead of trying them one after another. Both run
-     * under their existing per-client timeouts, the first playable result wins, and the loser
-     * is cancelled outright — a bare coroutineScope would wait for it, so the race would cost
-     * max(fast, gated) instead of min. When the first finisher fails, the other is waited out
-     * up to its own timeout — a fast failure must not end the race. No client here is
-     * WEB-attested (VISIONOS and IOS_PRODUCER are IOSGUARD, ANDROID_VR is DROIDGUARD), so
-     * neither starts a PoToken mint and the branches share nothing but [liveDetected] (a
-     * write-once flag) and their own failure lists, merged below in ladder order because the
-     * caller's list is not thread-safe.
+     * Runs the fast path (VISIONOS, then IOS_PRODUCER, sequential) with the first gated
+     * direct client (ANDROID_VR) started alongside it, so the gated latency overlaps
+     * instead of adding. The gated branch only wins after the fast branch fails or the
+     * race deadline passes with a complete gated result in hand ([ClientRacePolicy]):
+     * its URLs are the ones GVS cuts off mid-playback, so answering first is not enough.
+     * A quality-incomplete fast result is rejected while a fuller gated result is still
+     * pending. No client here is WEB-attested, so neither branch starts a PoToken mint
+     * and they share nothing but [liveDetected] (a write-once flag) and their own
+     * failure lists, merged below in ladder order because the caller's list is not
+     * thread-safe.
      */
     private suspend fun raceFirstTwoDirectClients(
         videoId: String,
@@ -675,9 +675,6 @@ object InnerTubeVideoStreamExtractor {
         liveDetected: BooleanArray?,
         allowLowTrust: Boolean,
     ): VideoExtractionResult? {
-        // Per-branch failure lists: the caller's list is not thread-safe, so each racer
-        // records into its own. Merged only after the scope below has returned, when
-        // both branches — including a cancelled loser — have fully finished.
         val fastFailures = mutableListOf<String>()
         val gatedFailures = mutableListOf<String>()
         val winner =
@@ -703,47 +700,108 @@ object InnerTubeVideoStreamExtractor {
                             allowLowTrust = allowLowTrust,
                         )
                     }
-                var winner: VideoExtractionResult? = null
-                select<Unit> {
-                    fast.onAwait { winner = it }
-                    gated.onAwait { winner = it }
+                var fastResult: VideoExtractionResult? = null
+                var gatedResult: VideoExtractionResult? = null
+                var fastDone = false
+                var gatedDone = false
+                var deadlinePassed = false
+                val deadlineAtMs = SystemClock.elapsedRealtime() + FAST_RACE_DEADLINE_MS
+                while (true) {
+                    when (
+                        ClientRacePolicy.decide(
+                            fastDone = fastDone,
+                            fastHeight = fastResult?.let(::raceHeight),
+                            gatedDone = gatedDone,
+                            gatedHeight = gatedResult?.let(::raceHeight),
+                            fastTimedOut = deadlinePassed,
+                        )
+                    ) {
+                        ClientRacePolicy.Winner.FAST -> {
+                            if (!gated.isCompleted) gated.cancel()
+                            return@coroutineScope fastResult
+                        }
+
+                        ClientRacePolicy.Winner.GATED -> {
+                            if (!fast.isCompleted) fast.cancel()
+                            return@coroutineScope gatedResult
+                        }
+
+                        ClientRacePolicy.Winner.WAIT -> {
+                            select<Unit> {
+                                if (!fastDone) {
+                                    fast.onAwait {
+                                        fastResult = it
+                                        fastDone = true
+                                    }
+                                }
+                                if (!gatedDone) {
+                                    gated.onAwait {
+                                        gatedResult = it
+                                        gatedDone = true
+                                    }
+                                }
+                                if (!deadlinePassed) {
+                                    val remainingMs =
+                                        (deadlineAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
+                                    onTimeout(remainingMs) { deadlinePassed = true }
+                                }
+                            }
+                        }
+                    }
                 }
-                if (winner != null) {
-                    // coroutineScope does not return until every child completes, so without
-                    // this the race would cost max(fast, gated) instead of min: cancel the
-                    // loser outright. The scope's exit still waits for the cancelled child
-                    // to actually stop, so its cancellation propagates before we return.
-                    if (!fast.isCompleted) fast.cancel()
-                    if (!gated.isCompleted) gated.cancel()
-                } else {
-                    // The first finisher failed; wait out the other one's existing timeout.
-                    winner = if (fast.isCompleted) gated.await() else fast.await()
-                }
-                winner
+                @Suppress("UNREACHABLE_CODE")
+                null
             }
         failureReasons += fastFailures
         failureReasons += gatedFailures
         return winner
     }
 
-    /** Videos YouTube reported as removed or unplayable on every client; a queue skips them. */
-    private val goneVideoIds: MutableSet<String> =
-        java.util.concurrent.ConcurrentHashMap
-            .newKeySet()
+    /** A live result is complete by definition; a VOD result is judged by its tallest rung. */
+    private fun raceHeight(result: VideoExtractionResult): Int =
+        if (result.isLive) {
+            Int.MAX_VALUE
+        } else {
+            result.videoFormats.maxOfOrNull { it.height ?: 0 } ?: 0
+        }
 
-    fun isGone(videoId: String): Boolean = videoId in goneVideoIds
+    /**
+     * Videos YouTube reported as removed or unplayable on every client; a queue skips
+     * them. Bounded access-ordered: a long session must not accumulate one entry per
+     * refused video forever, and the eldest verdict is the least useful to keep.
+     */
+    private val goneVideoIds =
+        object : LinkedHashMap<String, Unit>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>): Boolean = size > MAX_TRACKED_VERDICTS
+        }
 
-    private val blockedVideoIds = java.util.concurrent.ConcurrentHashMap<String, PlaybackBlock>()
+    fun isGone(videoId: String): Boolean = synchronized(goneVideoIds) { videoId in goneVideoIds }
+
+    private fun markGone(videoId: String) {
+        synchronized(goneVideoIds) { goneVideoIds[videoId] = Unit }
+    }
+
+    private fun clearVerdicts(videoId: String) {
+        synchronized(goneVideoIds) { goneVideoIds.remove(videoId) }
+        synchronized(blockedVideoIds) { blockedVideoIds.remove(videoId) }
+    }
+
+    private val blockedVideoIds =
+        object : LinkedHashMap<String, PlaybackBlock>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PlaybackBlock>): Boolean = size > MAX_TRACKED_VERDICTS
+        }
 
     /** Why the last extraction of [videoId] failed, when YouTube refused the viewer rather than the video. */
-    fun blockOf(videoId: String): PlaybackBlock? = blockedVideoIds[videoId]
+    fun blockOf(videoId: String): PlaybackBlock? = synchronized(blockedVideoIds) { blockedVideoIds[videoId] }
 
     private fun recordBlock(
         videoId: String,
         failureReasons: List<String>,
         freshVisitorWalled: Boolean = false,
     ) {
-        PlayabilityVerdict.block(failureReasons, freshVisitorWalled)?.let { blockedVideoIds[videoId] = it }
+        PlayabilityVerdict.block(failureReasons, freshVisitorWalled)?.let { block ->
+            synchronized(blockedVideoIds) { blockedVideoIds[videoId] = block }
+        }
     }
 
     private fun resultMode(r: VideoExtractionResult): String =
@@ -768,7 +826,10 @@ object InnerTubeVideoStreamExtractor {
         failureReasons: MutableList<String>,
     ): VideoExtractionResult {
         if (direct.isLive || direct.sabrInfo != null) return direct
-        if (!backgroundSabrUpgradeAllowed) return direct
+        // The policy is initialized from the real device at player startup and fails
+        // closed until then, so no caller can bypass the low-RAM TV gate. The explicit
+        // SABR fallback when direct extraction fails never reads this.
+        if (!SabrPrewarm.backgroundUpgradeAllowed()) return direct
 
         val directMaxHeight = direct.videoFormats.maxOfOrNull { it.height ?: 0 } ?: 0
         // On TV the upgrade floor is 1440p, not the phone 720p: a direct ladder capped

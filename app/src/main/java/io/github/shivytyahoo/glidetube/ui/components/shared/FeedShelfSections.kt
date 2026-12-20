@@ -115,6 +115,8 @@ fun FeedShelfSections(
     contentFocus: FocusRequester? = null,
     /** Where Up out of the shelves goes: the channel tab row. */
     upFocus: FocusRequester? = null,
+    /** The shelf whose header takes focus when the page (re)appears: see-all return. */
+    focusShelfId: String? = null,
 ) {
     val renderable = remember(sections, slots) { sections.filter { it.hasRenderableItems(slots) } }
     if (renderable.isEmpty()) {
@@ -184,6 +186,8 @@ fun FeedShelfSections(
                     actions = actions,
                     slots = slots,
                     showChannelInfo = showChannelInfo,
+                    focusHeader = section.id == focusShelfId,
+                    viewportHeight = maxHeight,
                 )
             }
             fullSpanItem(key = "bottom_gap") { Spacer(Modifier.height(16.dp)) }
@@ -209,6 +213,8 @@ private fun LazyGridScope.shelfSection(
     actions: FeedShelfActions,
     slots: FeedShelfSlots,
     showChannelInfo: Boolean,
+    focusHeader: Boolean = false,
+    viewportHeight: Dp = Dp.Infinity,
 ) {
     val columns = layout.columns
     val rowThumbnailWidth = if (layout.isCompact) VideoCardDefaults.RowThumbnailWidth else layout.thumbnailWidth
@@ -248,13 +254,14 @@ private fun LazyGridScope.shelfSection(
             title = section.title,
             hasMore = actions.canOpenSection(section),
             onClick = { actions.onSectionMore(section) },
+            takeFocus = focusHeader,
         )
     }
 
     val postSlot = slots.post
     if (columns > 1 && postSlot != null && section.items.isNotEmpty() && section.items.all { it is FeedItem.PostItem }) {
         fullSpanItem(key = "${section.id}:posts") {
-            PostsShelf(posts = section.items.map { (it as FeedItem.PostItem).post }, post = postSlot)
+            PostsShelf(posts = section.items.map { (it as FeedItem.PostItem).post }, post = postSlot, viewportHeight = viewportHeight)
         }
         return
     }

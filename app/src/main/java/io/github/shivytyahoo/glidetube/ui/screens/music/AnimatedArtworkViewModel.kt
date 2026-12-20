@@ -68,7 +68,11 @@ class AnimatedArtworkViewModel
             lookup =
                 viewModelScope.launch {
                     if (!preferences.animatedArtwork.first()) return@launch forgetLoaded()
-                    if (preferences.animatedArtworkWifiOnly.first() && !NetworkState.isOnWifi(context)) return@launch forgetLoaded()
+                    if (preferences.animatedArtworkWifiOnly.first() &&
+                        !NetworkState.isOnUnmeteredNetwork(context)
+                    ) {
+                        return@launch forgetLoaded()
+                    }
                     loop.value =
                         try {
                             repository.loopFor(track)

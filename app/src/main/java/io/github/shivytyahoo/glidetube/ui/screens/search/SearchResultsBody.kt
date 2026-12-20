@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.screens.search
 
 import android.content.Intent
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -43,7 +46,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedGridSkeleton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionsViewModel
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.utils.YouTubeLink
 import io.github.shivytyahoo.glidetube.utils.parseYouTubeLink
 
@@ -99,6 +101,8 @@ internal fun ColumnScope.SearchResultsBody(
     dismissKeyboard: () -> Unit,
     maxAutoColumns: Int = FEED_MAX_AUTO_COLUMNS,
     minCellWidth: Dp = FeedCardMinWidth,
+    /** TV: submitting a search lands focus on the filter bar, the results' first stop. */
+    resultsFocusRequester: FocusRequester? = null,
 ) {
     val subscribedIds by quickActions.subscribedChannelIds.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -108,7 +112,12 @@ internal fun ColumnScope.SearchResultsBody(
         filter = filters,
         shortsEnabled = shortsEnabled,
         onFilterChange = viewModel::updateFilters,
-        modifier = Modifier.padding(vertical = FilterBarVerticalPadding),
+        modifier =
+            Modifier
+                .padding(vertical = FilterBarVerticalPadding)
+                .then(
+                    resultsFocusRequester?.let { Modifier.focusRequester(it).focusGroup() } ?: Modifier,
+                ),
     )
 
     val refreshState = pagingItems.loadState.refresh
@@ -127,7 +136,8 @@ internal fun ColumnScope.SearchResultsBody(
                     isSubscribed = { it in subscribedIds },
                     onSubscribeToggle = { channel ->
                         if (!YouTube.isSignedIn()) {
-                            context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                            io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                                .launchGoogleSignIn(context)
                         } else {
                             quickActions.toggleSubscription(channel.id, channel.name, channel.thumbnailUrl)
                         }
@@ -155,6 +165,7 @@ internal fun ColumnScope.SearchResultsBody(
                 GlideEmptyState(
                     title = stringResource(filters.emptyResultsRes()),
                     icon = Icons.Rounded.Search,
+                    onRetry = pagingItems::refresh,
                 )
             }
 

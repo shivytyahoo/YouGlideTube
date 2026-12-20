@@ -271,7 +271,7 @@ internal class PlaybackLoadController(
         uiState.update { it.resetForVideo(video) }
         load(
             video.id,
-            isWifi = NetworkState.isOnWifi(context),
+            isWifi = NetworkState.isOnUnmeteredNetwork(context),
             forceRefresh = true,
             escalateToSabr = false,
             resumePositionOverrideMs = null,

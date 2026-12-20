@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.screens.channel
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -127,7 +128,10 @@ internal fun ChannelContent(
             io.github.shivytyahoo.glidetube.data.local
                 .PlayerPreferences(context)
         }
-    val isGridView by preferences.channelIsGridView.collectAsState(initial = false)
+    val storedGridView by preferences.channelIsGridView.collectAsState(initial = false)
+    // TV always lays channel tabs out as a grid: the phone's list/grid choice must not
+    // leak onto the TV, where a list row wastes the panel and the toggle is not shown.
+    val isGridView = LocalDpadNavigation.current || storedGridView
     // Cards per row is the Home grid's setting; channel grids stay responsive.
     val columnPreference = HomeFeedColumns.AUTO
     val coroutineScope = rememberCoroutineScope()
@@ -159,7 +163,28 @@ internal fun ChannelContent(
     val activeState = tabStates[settledTab.kind]
     val activeFilters = activeState?.filters.orEmpty()
     val activeSelection = activeState?.selected.orEmpty()
-    val showFilterBar = activeFilters.isNotEmpty() && !settledTab.isAbout
+    // Channel search belongs to the tab it was opened on. Without the scope, a query
+    // typed on Videos replaced every other tab's content too, and tabs with no filter
+    // bar offered no way to close it. On TV every tab but About carries the bar, so
+    // search can be opened and closed from wherever the remote is.
+    var searchTabKind by rememberSaveable { mutableStateOf<String?>(null) }
+    val searchScopedHere = uiState.searchActive && searchTabKind == settledTab.kind.name
+    val showFilterBar = !settledTab.isAbout && (activeFilters.isNotEmpty() || LocalDpadNavigation.current)
+
+    fun toggleSearch() {
+        if (searchScopedHere) {
+            searchTabKind = null
+            onSearchToggle()
+        } else {
+            searchTabKind = settledTab.kind.name
+            if (!uiState.searchActive) onSearchToggle()
+        }
+    }
+    // Back closes the search before it leaves the channel.
+    BackHandler(enabled = uiState.searchActive) {
+        searchTabKind = null
+        onSearchToggle()
+    }
 
     var collapsingHeaderHeightPx by remember { mutableFloatStateOf(0f) }
     var stickySectionHeightPx by remember { mutableFloatStateOf(0f) }
@@ -399,7 +424,8 @@ internal fun ChannelContent(
                         }
                     }
 
-                    uiState.searchActive && uiState.searchQuery.isNotBlank() && tab.kind != ChannelTabKind.Shorts -> {
+                    uiState.searchActive && uiState.searchQuery.isNotBlank() &&
+                        searchTabKind == tab.kind.name && !tab.isAbout -> {
                         ChannelSearchResults(
                             uiState = uiState,
                             listState = searchListState,
@@ -423,6 +449,7 @@ internal fun ChannelContent(
                                 isLoadingMore = communityUiState.isLoadingMorePosts,
                                 hasMore = communityUiState.postsContinuation != null,
                                 errorLog = communityUiState.postsErrorLog,
+                                appendFailed = communityUiState.postsAppendFailed,
                                 listState = postsListState,
                                 contentPadding = listPadding,
                                 onAuthorClick = { onChannelClick(header.id) },
@@ -571,12 +598,11 @@ internal fun ChannelContent(
                     ChannelFilterBar(
                         filterGroups = activeFilters,
                         selected = activeSelection,
-                        searchActive = uiState.searchActive,
+                        searchActive = searchScopedHere,
                         searchQuery = uiState.searchQuery,
-                        // The Shorts tab is a fixed portrait grid and has no in-channel search.
-                        showListControls = settledTab.kind != ChannelTabKind.Shorts,
+                        showListControls = true,
                         onFilterSelected = { group, option -> onFilterSelected(settledTab.kind, group, option) },
-                        onSearchToggle = onSearchToggle,
+                        onSearchToggle = { toggleSearch() },
                         onSearchQueryChange = onSearchQueryChange,
                         contentFocus = contentFocusFor(settledTab.kind),
                         filterFocus = filterFocus,

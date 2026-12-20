@@ -143,4 +143,90 @@ class TvPlayerControlsTest {
         assertThat(tvUpNextMaxHeight(200.dp, 27.dp, hasChapters = false, hasSeekBar = true))
             .isEqualTo(0.dp)
     }
+
+    @Test
+    fun `rail cap at 360 with chapters leaves the compact chrome room`() {
+        assertThat(tvUpNextMaxHeight(360.dp, 27.dp, hasChapters = true, hasSeekBar = true))
+            .isEqualTo(161.dp)
+    }
+
+    @Test
+    fun `rail cap at 480 with chapters`() {
+        assertThat(tvUpNextMaxHeight(480.dp, 27.dp, hasChapters = true, hasSeekBar = true))
+            .isEqualTo(273.dp)
+    }
+
+    @Test
+    fun `live rail reserves its live row instead of the seek row`() {
+        assertThat(
+            tvUpNextMaxHeight(540.dp, 27.dp, hasChapters = false, hasSeekBar = false, hasLiveRow = true),
+        ).isEqualTo(309.dp)
+        assertThat(
+            tvUpNextMaxHeight(360.dp, 27.dp, hasChapters = false, hasSeekBar = false, hasLiveRow = true),
+        ).isEqualTo(161.dp)
+        assertThat(
+            tvUpNextMaxHeight(480.dp, 27.dp, hasChapters = true, hasSeekBar = false, hasLiveRow = true),
+        ).isEqualTo(273.dp)
+    }
+
+    @Test
+    fun `rail cap reserves font scale growth`() {
+        val scaled =
+            tvUpNextMaxHeight(540.dp, 27.dp, hasChapters = true, hasSeekBar = true, fontScale = 1.3f)
+        assertThat(scaled).isLessThan(tvUpNextMaxHeight(540.dp, 27.dp, hasChapters = true, hasSeekBar = true))
+        assertThat(scaled.value).isWithin(0.1f).of(266.2f)
+    }
+
+    @Test
+    fun `title layout hides at 360 and compacts at 480`() {
+        assertThat(tvPlayerTitleLayout(360.dp, hasChapters = false)).isEqualTo(TvTitleLayout.HIDDEN)
+        assertThat(tvPlayerTitleLayout(360.dp, hasChapters = true)).isEqualTo(TvTitleLayout.HIDDEN)
+        assertThat(tvPlayerTitleLayout(480.dp, hasChapters = true)).isEqualTo(TvTitleLayout.COMPACT)
+        assertThat(tvPlayerTitleLayout(540.dp, hasChapters = true)).isEqualTo(TvTitleLayout.COMPACT)
+        assertThat(tvPlayerTitleLayout(540.dp, hasChapters = false)).isEqualTo(TvTitleLayout.FULL)
+        assertThat(tvPlayerTitleLayout(720.dp, hasChapters = true)).isEqualTo(TvTitleLayout.FULL)
+    }
+
+    @Test
+    fun `empty up next is never shown`() {
+        assertThat(tvUpNextRequest(hasContent = true, isLoading = false)).isEqualTo(TvUpNextRequest.SHOW)
+        assertThat(tvUpNextRequest(hasContent = true, isLoading = true)).isEqualTo(TvUpNextRequest.SHOW)
+        assertThat(tvUpNextRequest(hasContent = false, isLoading = true))
+            .isEqualTo(TvUpNextRequest.WAIT_FOR_LOAD)
+        assertThat(tvUpNextRequest(hasContent = false, isLoading = false))
+            .isEqualTo(TvUpNextRequest.UNAVAILABLE)
+    }
+
+    @Test
+    fun `utility row fits 960 and 853 and scrolls at 640`() {
+        // Available width: screen minus overscan (96), transport (208) and the gap (16).
+        val at960 = tvUtilityRowLayout(640.dp, utilityCount = 10, likeCountWidth = 48.dp)
+        assertThat(at960.scrollable).isFalse()
+        assertThat(at960.contentWidth).isAtMost(640.dp)
+        assertThat(at960.buttonSize).isAtLeast(38.dp)
+
+        val at853 = tvUtilityRowLayout(533.dp, utilityCount = 10, likeCountWidth = 48.dp)
+        assertThat(at853.scrollable).isFalse()
+        assertThat(at853.contentWidth).isAtMost(533.dp)
+        assertThat(at853.buttonSize).isAtLeast(38.dp)
+
+        val at640 = tvUtilityRowLayout(416.dp, utilityCount = 10, likeCountWidth = 48.dp)
+        assertThat(at640.scrollable).isTrue()
+        assertThat(at640.buttonSize).isEqualTo(38.dp)
+        // Every utility is composed in the scroll row, so the last ones are reachable.
+        assertThat(at640.contentWidth).isGreaterThan(416.dp)
+    }
+
+    @Test
+    fun `utility row without like count fits wider buttons`() {
+        val layout = tvUtilityRowLayout(640.dp, utilityCount = 9)
+        assertThat(layout.scrollable).isFalse()
+        assertThat(layout.buttonSize).isEqualTo(56.dp)
+    }
+
+    @Test
+    fun `short rail cap shrinks up next cards`() {
+        assertThat(upNextCardFraction(161.dp)).isLessThan(upNextCardFraction(309.dp))
+        assertThat(upNextCardFraction(309.dp)).isEqualTo(0.31f)
+    }
 }

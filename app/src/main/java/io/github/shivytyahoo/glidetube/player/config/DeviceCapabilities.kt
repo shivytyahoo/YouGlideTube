@@ -10,7 +10,7 @@ import android.util.Log
 
 /**
  * One-shot device capability probes the player reads at startup: whether this device is weak
- * (a small heap — the same thresholds the size cap and the load control already use), whether
+ * (Android's own low-RAM flag — a small memory class alone never marks a device weak), whether
  * any decoder plays 8K, and how tall each codec family decodes. Every probe enumerates the
  * codec list, so each result is cached for the process; the first call happens during player
  * initialisation, never on a frame.
@@ -31,12 +31,26 @@ object DeviceCapabilities {
             MediaFormat.MIMETYPE_VIDEO_AVC,
         )
 
-    /** A small heap or a low-RAM device: the same line the size cap draws. */
+    /**
+     * A low-RAM device, by Android's own flag only. A small memory class is not weakness:
+     * plenty of 2 GB TVs and phones decode fine, and classifying them weak capped Auto and
+     * shrank the buffer on exactly the devices that needed the cushion.
+     */
     fun isWeakDevice(context: Context): Boolean {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val memoryClassMb = activityManager?.memoryClass ?: 256
-        return activityManager?.isLowRamDevice == true || memoryClassMb <= 256
+        return activityManager?.isLowRamDevice == true
     }
+
+    /** Whether the default display advertises any HDR type. Unknown reads as no HDR. */
+    fun displaySupportsHdr(context: Context): Boolean =
+        runCatching {
+            val windowManager =
+                context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
+
+            @Suppress("DEPRECATION")
+            val display = windowManager?.defaultDisplay
+            display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty() == true
+        }.getOrDefault(false)
 
     @Volatile
     private var cachedSupports8k: Boolean? = null

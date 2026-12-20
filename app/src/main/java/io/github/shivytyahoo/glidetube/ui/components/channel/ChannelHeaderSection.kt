@@ -40,6 +40,8 @@ import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.ChannelAvatarImage
 import io.github.shivytyahoo.glidetube.ui.components.shared.FullSizeImageDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButton
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import io.github.shivytyahoo.glidetube.utils.copyPlainText
@@ -62,6 +64,73 @@ internal fun ChannelHeaderSection(
             imageUrl = header.avatarUrl,
             onDismiss = { showFullSizeAvatar = false },
         )
+    }
+
+    // On TV the header is one compact row: no banner, a smaller avatar, and the name,
+    // metadata, auto-download switch and Subscribe side by side. The phone layout
+    // (banner, 72 dp avatar, stacked name and switch) plus the tab and filter bars
+    // left almost no content height on 540/480/360 dp panels; this row is about
+    // 64 dp, so even a 360 dp panel keeps most of its height for the tab's cards.
+    if (LocalDpadNavigation.current) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ChannelAvatarImage(
+                url = header.avatarUrl,
+                contentDescription = stringResource(R.string.channel_avatar),
+                modifier =
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable(enabled = header.avatarUrl.isNotEmpty()) { showFullSizeAvatar = true }
+                        .dpadFocusHighlight(CircleShape),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = header.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val metadata =
+                    remember(header) { listOfNotNull(header.handle, header.subscriberCountText, header.videoCountText) }
+                if (metadata.isNotEmpty()) {
+                    Text(
+                        text = metadata.joinToString("  "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.extendedColors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (autoDownloadEnabled != null && onAutoDownloadChange != null) {
+                Text(
+                    text = stringResource(R.string.channel_save_new_videos),
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                )
+                Switch(
+                    checked = autoDownloadEnabled,
+                    onCheckedChange = onAutoDownloadChange,
+                    modifier = Modifier.dpadFocusHighlight(),
+                )
+            }
+            GlideSubscribeButton(
+                isSubscribed = isSubscribed,
+                onSubscribeClick = onSubscribeClick,
+                onUnsubscribeClick = onUnsubscribeClick,
+            )
+        }
+        return
     }
 
     Column(
@@ -91,7 +160,8 @@ internal fun ChannelHeaderSection(
                         .size(72.dp)
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .clickable(enabled = header.avatarUrl.isNotEmpty()) { showFullSizeAvatar = true },
+                        .clickable(enabled = header.avatarUrl.isNotEmpty()) { showFullSizeAvatar = true }
+                        .dpadFocusHighlight(CircleShape),
             )
 
             Spacer(modifier = Modifier.weight(1f))

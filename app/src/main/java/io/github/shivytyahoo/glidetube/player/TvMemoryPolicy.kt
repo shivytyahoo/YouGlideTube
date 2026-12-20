@@ -221,6 +221,25 @@ object TvMemoryPolicy {
         return ArrayList(combined.subList(combined.size - TV_MAX_RETAINED_VIDEOS, combined.size))
     }
 
+    /**
+     * The retained window for a manually paged list (channel posts, post comments and
+     * replies, channel search, subscriptions): at most [max] rows, the freshest kept, so
+     * paging stays endless without the list growing for the whole session. Callers key
+     * their lazy items by id, so dropping the head keeps the visible anchor and the
+     * focused row (both near the tail when the next page is asked for) in place.
+     * Returns a copy, never a sub-list view of the longer list.
+     */
+    fun <T> slideWindow(
+        items: List<T>,
+        max: Int,
+    ): List<T> = if (max > 0 && items.size > max) ArrayList(items.subList(items.size - max, items.size)) else items
+
+    /** Rows a manually paged list keeps on TV; mobile keeps a generous finite window. */
+    const val TV_RETAINED_WINDOW = 120
+    const val MOBILE_RETAINED_WINDOW = 400
+
+    fun retainedWindow(isTv: Boolean): Int = if (isTv) TV_RETAINED_WINDOW else MOBILE_RETAINED_WINDOW
+
     /** Shorts kept on the Home shelf: a TV shelf row, not an archive. The freshest win. */
     const val TV_MAX_RETAINED_SHORTS = 60
     const val MOBILE_MAX_RETAINED_SHORTS = 120
@@ -281,15 +300,15 @@ object TvMemoryPolicy {
     const val TV_UP_NEXT_MAX = 100
 
     /**
-     * Comments: a low-RAM TV prefetches one page behind the first (not three) and keeps
-     * 120 top-level rows; other TVs keep two pages and 200 rows. Mobile is unchanged
+     * Comments: a low-RAM TV prefetches one page behind the first (not three); every TV
+     * keeps 120 top-level rows. Mobile is unchanged
      * until a 400-row marathon, where the window slides instead of growing for ever.
      */
     const val LOW_RAM_TV_COMMENTS_PREFETCH_PAGES = 1
     const val TV_COMMENTS_PREFETCH_PAGES = 2
     const val MOBILE_COMMENTS_PREFETCH_PAGES = 3
     const val LOW_RAM_TV_COMMENTS_MAX_RETAINED = 120
-    const val TV_COMMENTS_MAX_RETAINED = 200
+    const val TV_COMMENTS_MAX_RETAINED = 120
     const val MOBILE_COMMENTS_MAX_RETAINED = 400
 
     fun commentsPrefetchPages(

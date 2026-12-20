@@ -183,7 +183,8 @@ internal fun NotificationSettingsScreen(
                 icon = Icons.AutoMirrored.Outlined.OpenInNew,
                 showChevron = false,
                 onClick = {
-                    context.startActivity(
+                    io.github.shivytyahoo.glidetube.utils.launchExternalSafely(
+                        context,
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                     )
                 },

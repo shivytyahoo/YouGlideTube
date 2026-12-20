@@ -1,7 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.player.effects
 
-import io.github.shivytyahoo.glidetube.utils.ShivLog
-
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.runtime.*
@@ -17,6 +15,7 @@ import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerScreenState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.SubtitleSelection
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
 import io.github.shivytyahoo.glidetube.utils.NetworkState
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.sponsorCategoryLabelRes
 import kotlinx.coroutines.delay
 
@@ -30,7 +29,7 @@ internal fun VideoLoadEffect(
     LaunchedEffect(videoId) {
         screenState.resetForNewVideo()
 
-        viewModel.loadVideoInfo(videoId, NetworkState.isOnWifi(context))
+        viewModel.loadVideoInfo(videoId, NetworkState.isOnUnmeteredNetwork(context))
     }
 }
 
@@ -148,8 +147,7 @@ internal fun SubscriptionAndLikeEffect(
         if (channelId.isNotEmpty()) {
             viewModel.loadSubscriptionAndLikeState(channelId, videoId)
         } else {
-            ShivLog.i("subObserveSkip blankChannelId video=${videoId.take(8)}",
-            )
+            ShivLog.i("subObserveSkip blankChannelId video=${videoId.take(8)}")
         }
     }
 }

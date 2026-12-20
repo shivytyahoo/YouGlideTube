@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -38,6 +39,7 @@ import io.github.shivytyahoo.glidetube.data.local.SearchFilter
 import io.github.shivytyahoo.glidetube.data.local.SortType
 import io.github.shivytyahoo.glidetube.data.local.UploadDate
 import io.github.shivytyahoo.glidetube.data.local.WatchState
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadSelectedFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideAlertDialog
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFilterChip
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
@@ -70,15 +72,17 @@ fun SearchFilterDialog(
                 FilterRow(
                     label = stringResource(R.string.search_filter_group_type),
                     value = stringResource(draft.contentType.labelRes()),
+                    selected = draft.contentType,
                     options = CHIP_TYPES.filterNot { it == ContentType.SHORTS && !shortsEnabled },
                     optionLabel = { stringResource(it.labelRes()) },
-                    onSelect = { draft = draft.copy(contentType = it) },
+                    onSelect = { draft = draft.withContentType(it) },
                 )
 
                 if (videoFilters) {
                     FilterRow(
                         label = stringResource(R.string.search_filter_group_duration),
                         value = stringResource(draft.duration.labelRes()),
+                        selected = draft.duration,
                         options = Duration.entries,
                         optionLabel = { stringResource(it.labelRes()) },
                         onSelect = { draft = draft.copy(duration = it) },
@@ -86,6 +90,7 @@ fun SearchFilterDialog(
                     FilterRow(
                         label = stringResource(R.string.search_filter_group_upload_date),
                         value = stringResource(draft.uploadDate.labelRes()),
+                        selected = draft.uploadDate,
                         options = UploadDate.entries,
                         optionLabel = { stringResource(it.labelRes()) },
                         onSelect = { draft = draft.copy(uploadDate = it) },
@@ -93,6 +98,7 @@ fun SearchFilterDialog(
                     FilterRow(
                         label = stringResource(R.string.search_filter_group_watched),
                         value = stringResource(draft.watchState.labelRes()),
+                        selected = draft.watchState,
                         options = WatchState.entries,
                         optionLabel = { stringResource(it.labelRes()) },
                         onSelect = { draft = draft.copy(watchState = it) },
@@ -102,6 +108,7 @@ fun SearchFilterDialog(
                 FilterRow(
                     label = stringResource(R.string.search_filter_group_sort),
                     value = stringResource(draft.sortType.labelRes()),
+                    selected = draft.sortType,
                     options = SortType.entries,
                     optionLabel = { stringResource(it.labelRes()) },
                     onSelect = { draft = draft.copy(sortType = it) },
@@ -157,6 +164,7 @@ fun SearchFilterDialog(
 private fun <T> FilterRow(
     label: String,
     value: String,
+    selected: T,
     options: List<T>,
     optionLabel: @Composable (T) -> String,
     onSelect: (T) -> Unit,
@@ -193,14 +201,30 @@ private fun <T> FilterRow(
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { option ->
                 val text = optionLabel(option)
-                DropdownMenuItem(
-                    text = { Text(text) },
-                    modifier = Modifier.dpadFocusHighlight(),
-                    onClick = {
-                        expanded = false
-                        onSelect(option)
-                    },
-                )
+                // The current choice carries the check and takes focus when the menu
+                // opens, so the remote starts from where the filter already sits.
+                DpadSelectedFocus(selected = option == selected) {
+                    DropdownMenuItem(
+                        text = { Text(text) },
+                        modifier = Modifier.dpadFocusHighlight(),
+                        leadingIcon =
+                            if (option == selected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(CheckIconSize),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                        onClick = {
+                            expanded = false
+                            onSelect(option)
+                        },
+                    )
+                }
             }
         }
     }
@@ -257,3 +281,4 @@ private val RowSpacing = 4.dp
 private val RowVerticalPadding = 10.dp
 private val ChipSpacing = 8.dp
 private val DropdownIconSize = 24.dp
+private val CheckIconSize = 18.dp

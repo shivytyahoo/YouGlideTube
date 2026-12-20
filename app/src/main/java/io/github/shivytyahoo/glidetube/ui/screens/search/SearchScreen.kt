@@ -44,6 +44,7 @@ import io.github.shivytyahoo.glidetube.ui.components.search.SearchFilterDialog
 import io.github.shivytyahoo.glidetube.ui.components.search.SearchSuggestionsPanel
 import io.github.shivytyahoo.glidetube.ui.components.search.SearchTopBar
 import io.github.shivytyahoo.glidetube.ui.components.search.SearchTopBarActions
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
 
@@ -111,11 +112,12 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
 
+    val dpad = LocalDpadNavigation.current
     LaunchedEffect(showResults) {
         if (showResults) {
             focusManager.clearFocus(force = true)
             keyboard?.hide()
-        } else if (initialQuery.isBlank()) {
+        } else if (initialQuery.isBlank() && !dpad) {
             // A query carried in from elsewhere already submitted: the results are the
             // screen, so only focus the field when the user arrived with no query.
             runCatching { focusRequester.requestFocus() }

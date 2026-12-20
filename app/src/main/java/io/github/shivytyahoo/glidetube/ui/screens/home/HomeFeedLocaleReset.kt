@@ -27,7 +27,6 @@ internal class HomeFeedLocaleReset
             HomeFeedCache.clear()
             storedFeed.clearAll()
             MusicCache.clearTrendingCache()
-            MusicCache.clearGenreCache()
         }
     }
 

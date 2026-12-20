@@ -8,6 +8,7 @@ import androidx.compose.material3.RippleDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalConfiguration
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 
 /**
@@ -27,11 +28,12 @@ fun GlideTvTheme(content: @Composable () -> Unit) {
                 focus = RippleConfiguration.Focus.InsetRing(colorScheme.onSurface, colorScheme.surface),
             )
         }
+    val dimens = TvDimens.forHeightDp(LocalConfiguration.current.screenHeightDp)
     CompositionLocalProvider(
         LocalRippleThemeConfiguration provides RippleDefaults.InsetFocusRingThemeConfiguration,
         LocalRippleConfiguration provides focusRing,
         LocalDpadNavigation provides true,
-        LocalTvDimens provides TvDimens(),
+        LocalTvDimens provides dimens,
         content = content,
     )
 }

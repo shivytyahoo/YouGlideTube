@@ -320,7 +320,7 @@ internal fun HistoryEntryRow(
         onMusicClick = { onMusicClick(track, musicQueue) },
         removeLabel = removeLabel,
         onRemove = { onRemove(entry) },
-        showWatchProgress = true,
+        showWatchProgress = io.github.shivytyahoo.glidetube.ui.components.shared.card.LocalVideoCardPreferences.current.showWatchProgress,
         modifier = modifier,
         subtitle = entry.channelName.takeIf { it.isNotBlank() },
         thumbnailUrl = entry.thumbnailUrl,

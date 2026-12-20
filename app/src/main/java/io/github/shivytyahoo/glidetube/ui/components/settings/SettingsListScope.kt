@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.components.settings
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -11,6 +12,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSectionHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSegmentedGap
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowRowGroupShape
 
 internal val SettingsRowGap = GlideSegmentedGap
@@ -53,9 +56,15 @@ class SettingsListScope internal constructor(
         lazy.item(key = keys.add(key)) {
             SettingsColumnFrame(Modifier.padding(horizontal = GroupHeaderInset)) {
                 SettingsHighlightFrame(key = key, shape = RectangleShape) {
+                    // A search landing on a group key focuses its header (Down reaches
+                    // the first option); otherwise headers are not focus stops.
+                    val landing = LocalSettingsHighlight.current == key && LocalDpadNavigation.current
                     GlideSectionHeader(
                         text = stringResource(text),
-                        modifier = Modifier.padding(top = GroupHeaderTopPadding),
+                        modifier =
+                            Modifier
+                                .padding(top = GroupHeaderTopPadding)
+                                .then(if (landing) Modifier.dpadFocusHighlight(RectangleShape).focusable() else Modifier),
                     )
                 }
             }

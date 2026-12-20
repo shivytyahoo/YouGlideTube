@@ -16,6 +16,8 @@ internal object AppearanceIndex {
             keywords = R.string.settings_keywords_app_icon,
             section = R.string.settings_section_style,
             destination = page,
+            // Launcher icon aliases do not change the TV launcher's banner/icon.
+            availability = SettingAvailability.NotOnTv,
         )
     val interfaceMode =
         SettingEntry(

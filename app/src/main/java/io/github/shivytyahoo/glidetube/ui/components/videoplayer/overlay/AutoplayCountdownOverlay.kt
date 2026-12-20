@@ -43,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -56,15 +58,26 @@ import coil3.request.crossfade
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.player.AutoplayCountdownState
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.thumbnailUrlOrNull
 
 @Composable
-fun AutoplayCountdownOverlay(modifier: Modifier = Modifier) {
+fun AutoplayCountdownOverlay(
+    modifier: Modifier = Modifier,
+    /** On TV, focus lands on Play now when the countdown appears. */
+    initialFocusRequester: FocusRequester? = null,
+) {
     val manager = remember { EnhancedPlayerManager.getInstance() }
     val state by manager.autoplayCountdown.collectAsStateWithLifecycle()
 
     var shown by remember { mutableStateOf(state) }
     LaunchedEffect(state) { if (state.isActive) shown = state }
+    val fallbackFocusRequester = remember { FocusRequester() }
+    val playNowFocusRequester = initialFocusRequester ?: fallbackFocusRequester
+    val dpad = LocalDpadNavigation.current
+    LaunchedEffect(state.isActive, dpad) {
+        if (state.isActive && dpad) runCatching { playNowFocusRequester.requestFocus() }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
@@ -88,6 +101,7 @@ fun AutoplayCountdownOverlay(modifier: Modifier = Modifier) {
                         onCancel = { manager.cancelAutoplayCountdown() },
                         onRestart = { manager.restartFromAutoplayCountdown() },
                         onPlayNow = { manager.skipAutoplayCountdown() },
+                        playNowFocusRequester = playNowFocusRequester,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -104,6 +118,7 @@ private fun CountdownCard(
     onRestart: () -> Unit,
     onPlayNow: () -> Unit,
     modifier: Modifier = Modifier,
+    playNowFocusRequester: FocusRequester? = null,
 ) {
     val progress =
         animateFloatAsState(
@@ -199,6 +214,7 @@ private fun CountdownCard(
                 onCancel = onCancel,
                 onRestart = onRestart,
                 onPlayNow = onPlayNow,
+                playNowFocusRequester = playNowFocusRequester,
             )
         }
     }
@@ -210,6 +226,7 @@ private fun CountdownActions(
     onCancel: () -> Unit,
     onRestart: () -> Unit,
     onPlayNow: () -> Unit,
+    playNowFocusRequester: FocusRequester? = null,
 ) {
     val cancelLabel = stringResource(R.string.autoplay_countdown_cancel)
     val restartLabel = stringResource(R.string.autoplay_countdown_restart)
@@ -232,7 +249,10 @@ private fun CountdownActions(
             OutlinedIconButton(onClick = onRestart) {
                 Icon(Icons.Rounded.Replay, contentDescription = restartLabel)
             }
-            FilledIconButton(onClick = onPlayNow) {
+            FilledIconButton(
+                onClick = onPlayNow,
+                modifier = playNowFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
+            ) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = playNowLabel)
             }
         } else {
@@ -250,7 +270,10 @@ private fun CountdownActions(
                 Text(restartLabel, maxLines = 1)
             }
 
-            Button(onClick = onPlayNow) {
+            Button(
+                onClick = onPlayNow,
+                modifier = playNowFocusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
+            ) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(playNowLabel, maxLines = 1)

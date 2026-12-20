@@ -20,7 +20,7 @@ internal fun SearchFilter.summaryLabelRes(): List<Int> =
             if (watchState != WatchState.ANY) add(watchState.labelRes())
         }
         if (sortType != SortType.RELEVANCE) add(sortType.labelRes())
-        features.sorted().forEach { add(it.labelRes()) }
+        if (supportsVideoFilters) features.sorted().forEach { add(it.labelRes()) }
     }
 
 /** One line naming a history entry's filters, or null when it ran unfiltered. */

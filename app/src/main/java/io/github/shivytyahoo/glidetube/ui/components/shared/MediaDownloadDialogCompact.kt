@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -209,12 +211,16 @@ fun MediaDownloadDialogCompact(
         ) {
             Column(
                 modifier =
-                    Modifier.padding(
-                        start = GlideDialogDefaults.ContentPadding,
-                        top = GlideDialogDefaults.ContentPadding,
-                        end = GlideDialogDefaults.ContentPadding,
-                        bottom = GlideDialogDefaults.BottomPadding,
-                    ),
+                    Modifier
+                        // On a 360dp screen the footer sits below the fold: the column
+                        // scrolls, so focus can always bring Cancel/Download into view.
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = GlideDialogDefaults.ContentPadding,
+                            top = GlideDialogDefaults.ContentPadding,
+                            end = GlideDialogDefaults.ContentPadding,
+                            bottom = GlideDialogDefaults.BottomPadding,
+                        ),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

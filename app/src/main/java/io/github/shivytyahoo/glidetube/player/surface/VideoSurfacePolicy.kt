@@ -97,4 +97,41 @@ object VideoSurfacePolicy {
             2 -> FirstFrameEscalation.RELOAD
             else -> FirstFrameEscalation.GIVE_UP
         }
+
+    /** What the first-frame watchdog does at a check. */
+    enum class FirstFrameWatchAction {
+        /** Not drawing yet for a reason that explains it; rearm and check again. */
+        WAIT,
+
+        /** Playing, ready, surface valid, still no frame: escalate. */
+        ESCALATE,
+
+        /** This watch no longer owns the surface, or its deadline passed. */
+        STOP,
+    }
+
+    /** How long a watch may wait through buffering/paused before giving up. */
+    const val FIRST_FRAME_WATCH_DEADLINE_MS = 60_000L
+
+    /**
+     * A surface that attaches while the player is buffering or paused has not failed to
+     * draw — it has not been given a frame yet. The watch waits through those states
+     * (rearming each check) while this attach is still current and the surface is still
+     * valid, bounded by [FIRST_FRAME_WATCH_DEADLINE_MS] so a paused-forever watch does
+     * not leak. Detach and a normal first frame cancel the watch outright; a stale
+     * attach or an invalid surface stops it here.
+     */
+    fun firstFrameWatchAction(
+        attachCurrent: Boolean,
+        surfaceValid: Boolean,
+        playbackState: Int,
+        playWhenReady: Boolean,
+        elapsedMs: Long,
+    ): FirstFrameWatchAction =
+        when {
+            !attachCurrent || !surfaceValid -> FirstFrameWatchAction.STOP
+            elapsedMs > FIRST_FRAME_WATCH_DEADLINE_MS -> FirstFrameWatchAction.STOP
+            playbackState == Player.STATE_READY && playWhenReady -> FirstFrameWatchAction.ESCALATE
+            else -> FirstFrameWatchAction.WAIT
+        }
 }

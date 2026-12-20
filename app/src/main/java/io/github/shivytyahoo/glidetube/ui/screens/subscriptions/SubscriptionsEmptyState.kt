@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.subscriptions
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -23,7 +22,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.innertube.YouTube
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
+import io.github.shivytyahoo.glidetube.ui.screens.settings.account.launchGoogleSignIn
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
 private const val ICON_TINT_ALPHA = 0.5f
@@ -65,7 +64,7 @@ internal fun SubscriptionsEmptyState(modifier: Modifier = Modifier) {
         if (!YouTube.isSignedIn()) {
             Spacer(modifier = Modifier.height(TitleBodySpacing * 2))
             Button(
-                onClick = { context.startActivity(Intent(context, GoogleLoginActivity::class.java)) },
+                onClick = { launchGoogleSignIn(context) },
             ) {
                 Text(text = stringResource(R.string.account_sign_in))
             }

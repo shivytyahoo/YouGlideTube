@@ -59,7 +59,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.focusSafeTextWidthFr
 import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 import io.github.shivytyahoo.glidetube.ui.components.shared.pressScale
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.VideoQuickActionsBottomSheet
-import io.github.shivytyahoo.glidetube.ui.components.shared.skipDpadFocus
 import io.github.shivytyahoo.glidetube.ui.components.shared.thumbnailGradientOverlay
 
 object ContinueWatchingShelfDefaults {
@@ -227,7 +226,7 @@ private fun ContinueWatchingCard(
         onClick = onClick,
         onLongClick = { showMenu = true },
         trailingContent = {
-            IconButton(onClick = onRemove, modifier = Modifier.skipDpadFocus()) {
+            IconButton(onClick = onRemove, modifier = Modifier.dpadFocusHighlight()) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = removeLabel,

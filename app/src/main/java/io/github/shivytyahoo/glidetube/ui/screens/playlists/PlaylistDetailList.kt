@@ -13,7 +13,9 @@ import androidx.compose.material.icons.filled.WatchLater
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -48,14 +50,27 @@ internal fun PlaylistDetailList(
     videos: List<Video>,
     mode: PlaylistListMode,
     isLoadingMore: Boolean,
+    hasMorePages: Boolean = false,
+    onLoadMore: () -> Unit = {},
     listState: LazyListState,
     reorderState: ReorderableLazyListState,
     onVideoClick: (index: Int, video: Video) -> Unit,
     onRemove: (Video) -> Unit,
+    onMove: (fromIndex: Int, toIndex: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(bottom = flowBottomContentPadding()),
     header: (@Composable () -> Unit)? = null,
 ) {
+    // Page-on-scroll: ask for the next page a few rows before the end. Keyed by the
+    // last video so a landed page re-arms the trigger while the viewer stays near it.
+    LaunchedEffect(listState, videos.lastOrNull()?.id, hasMorePages) {
+        if (!hasMorePages) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - LOAD_MORE_AHEAD_ITEMS
+        }.collect { nearEnd -> if (nearEnd) onLoadMore() }
+    }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val thumbnailWidth = remember(maxWidth) { libraryListThumbnailWidth(maxWidth) }
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
@@ -111,14 +126,22 @@ internal fun PlaylistDetailList(
                     isLikes = mode.isLikes,
                     onRemove = { onRemove(video) },
                     onClick = { onVideoClick(index, video) },
+                    canMoveUp = index > 0,
+                    canMoveDown = index < videos.lastIndex,
+                    onMoveUp = if (mode.canReorder) ({ onMove(index, index - 1) }) else null,
+                    onMoveDown = if (mode.canReorder) ({ onMove(index, index + 1) }) else null,
                     thumbnailWidth = thumbnailWidth,
                 )
             }
-            if (isLoadingMore) {
+            if (isLoadingMore || hasMorePages) {
                 item(key = "playlist-loading-more", contentType = "loading") {
-                    GlideLoadingIndicator(modifier = Modifier.padding(vertical = 24.dp))
+                    if (isLoadingMore) {
+                        GlideLoadingIndicator(modifier = Modifier.padding(vertical = 24.dp))
+                    }
                 }
             }
         }
     }
 }
+
+private const val LOAD_MORE_AHEAD_ITEMS = 6

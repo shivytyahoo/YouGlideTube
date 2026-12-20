@@ -67,7 +67,6 @@ import io.github.shivytyahoo.glidetube.ui.theme.ThemeMode
 import io.github.shivytyahoo.glidetube.ui.theme.ThemeVariant
 import io.github.shivytyahoo.glidetube.ui.utils.LocalWindowSizeClass
 import io.github.shivytyahoo.glidetube.ui.utils.isMediumWidth
-import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 @UnstableApi
@@ -145,14 +144,25 @@ fun GlideApp(
     // Offline Monitoring
     val currentRoute = remember { mutableStateOf(defaultStartRoute) }
 
-    // Onboarding check
-    var needsOnboarding by remember { mutableStateOf<Boolean?>(null) }
+    // Onboarding check. The stored answer stays live so completing setup also
+    // releases the update check in this session; the graph's first destination
+    // is latched below so that change cannot rebuild the back stack.
+    val bypassOnboarding =
+        remember(activity) {
+            activity?.intent?.getBooleanExtra(MainActivity.EXTRA_BENCHMARK_BYPASS_ONBOARDING, false) == true
+        }
+    val onboardingDone by preferences.onboardingDone.collectAsStateWithLifecycle(initialValue = null)
+    val needsOnboarding = onboardingDone?.let { !(bypassOnboarding || it) }
+    var initialNeedsOnboarding by remember { mutableStateOf<Boolean?>(null) }
 
     LaunchedEffect(Unit) {
         DeepGlideManager.initialize(context)
-        val bypass = activity?.intent?.getBooleanExtra(MainActivity.EXTRA_BENCHMARK_BYPASS_ONBOARDING, false) == true
-        needsOnboarding = !(bypass || preferences.onboardingDone.first())
-        onStartDestinationKnown()
+    }
+    LaunchedEffect(needsOnboarding) {
+        if (needsOnboarding != null && initialNeedsOnboarding == null) {
+            initialNeedsOnboarding = needsOnboarding
+            onStartDestinationKnown()
+        }
     }
 
     GlideAppSideEffects(
@@ -516,7 +526,7 @@ fun GlideApp(
                                         playerSheetState.currentValue != PlayerSheetValue.Expanded &&
                                         !musicPlayerSheetState.isExpanded,
                             )
-                            if (needsOnboarding != null) {
+                            if (initialNeedsOnboarding != null) {
                                 val homeViewModel: HomeViewModel = hiltViewModel(activity!!)
                                 LaunchedEffect(homeViewModel) {
                                     homeViewModel.initialize(context.applicationContext)
@@ -537,7 +547,7 @@ fun GlideApp(
                                     ) {
                                         NavHost(
                                             navController = navController,
-                                            startDestination = if (needsOnboarding == true) "onboarding" else defaultStartRoute,
+                                            startDestination = if (initialNeedsOnboarding == true) "onboarding" else defaultStartRoute,
                                             enterTransition = GlideNavTransitions.enter,
                                             exitTransition = GlideNavTransitions.exit,
                                             popEnterTransition = GlideNavTransitions.popEnter,

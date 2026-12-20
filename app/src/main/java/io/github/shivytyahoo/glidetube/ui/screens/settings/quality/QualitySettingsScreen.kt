@@ -71,6 +71,10 @@ internal fun QualitySettingsScreen(
     val thumbnailsWifi by viewModel.thumbnailsWifi.collectAsStateWithLifecycle()
     val thumbnailsMobile by viewModel.thumbnailsMobile.collectAsStateWithLifecycle()
     var selectedTab by rememberSaveable { mutableStateOf(tab ?: SettingsTabs.QUALITY_VIDEO) }
+    // A search result naming a tab switches to it every time it is opened, not only first.
+    androidx.compose.runtime.LaunchedEffect(tab, highlight) {
+        if (tab != null) selectedTab = tab
+    }
     var picker by rememberSaveable { mutableStateOf<QualityPicker?>(null) }
 
     val tabs =

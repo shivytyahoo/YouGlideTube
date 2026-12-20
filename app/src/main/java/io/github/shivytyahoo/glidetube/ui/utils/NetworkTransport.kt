@@ -12,21 +12,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import io.github.shivytyahoo.glidetube.utils.NetworkState
+import io.github.shivytyahoo.glidetube.utils.isUnmeteredClass
 
 /**
- * Wifi or not, kept current by the platform callback. Seeded synchronously rather than defaulting
+ * Unmetered-class (Wi-Fi/Ethernet) or not, kept current by the platform callback. Seeded synchronously rather than defaulting
  * to false: the Shorts prefetch reads the transport synchronously too, and the two must agree or
  * they key the playback-stream cache differently and the prefetch is wasted.
  */
 @Composable
-fun rememberIsOnWifi(): Boolean {
+fun rememberIsOnUnmeteredNetwork(): Boolean {
     val context = LocalContext.current
-    var isWifi by remember { mutableStateOf(NetworkState.isOnWifi(context)) }
+    var isWifi by remember { mutableStateOf(NetworkState.isOnUnmeteredNetwork(context)) }
     DisposableEffect(context) {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
         fun update() {
-            isWifi = manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            isWifi = manager.getNetworkCapabilities(manager.activeNetwork).isUnmeteredClass()
         }
         update()
         val callback =

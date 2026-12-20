@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.ui.components.shared.DpadMoveButtons
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnail
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaThumbnailDefaults
@@ -40,6 +41,10 @@ internal fun PlaylistVideoRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     thumbnailWidth: Dp = MediaThumbnailDefaults.VideoWidth,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
 ) {
     var showQuickActions by remember { mutableStateOf(false) }
 
@@ -70,6 +75,19 @@ internal fun PlaylistVideoRow(
                 else -> {
                     null
                 }
+            },
+        trailing =
+            if (showDragHandle && onMoveUp != null && onMoveDown != null) {
+                {
+                    DpadMoveButtons(
+                        canMoveUp = canMoveUp,
+                        canMoveDown = canMoveDown,
+                        onMoveUp = onMoveUp,
+                        onMoveDown = onMoveDown,
+                    )
+                }
+            } else {
+                null
             },
     ) {
         MediaThumbnail(

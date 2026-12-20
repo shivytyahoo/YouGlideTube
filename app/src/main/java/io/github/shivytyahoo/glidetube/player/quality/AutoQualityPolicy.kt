@@ -25,17 +25,18 @@ internal object AutoQualityPolicy {
         return streams
             .filter { height(it) == height }
             .minWithOrNull(
-                compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodec, weakDevice, familyOrder) }
-                    .thenBy { if (it.bitrate <= budget) 0 else 1 }
-                    .thenByDescending { it.bitrate },
+                // Lightest first: a variant that fits the budget, in the best-ranked
+                // family, at the lowest bitrate that family offers at this height.
+                compareBy<VideoStream> { if (it.bitrate in 1..budget) 0 else 1 }
+                    .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodec, weakDevice, familyOrder) }
+                    .thenBy { it.bitrate },
             )
     }
 
     /**
      * The initial pick with the estimate capped at [PlayerConfig.INITIAL_PICK_BANDWIDTH_CAP_BPS]:
-     * a burst-inflated estimate starts slow links at the top rung. The capped pick stays in the
-     * uncapped pick's codec, so the ladder keeps its top rung on fast links — capping the pick
-     * alone would flip it to H264 (480p has one) and cap Auto at 1080p.
+     * a burst-inflated estimate starts slow links at the top rung. The ladder carries every
+     * height whatever the anchor, so capping the pick only lowers the start, never the top.
      */
     fun cappedInitialPick(
         streams: List<VideoStream>,
@@ -44,12 +45,8 @@ internal object AutoQualityPolicy {
         weakDevice: Boolean = false,
         familyOrder: List<String>? = null,
     ): VideoStream? {
-        val uncapped = initialPick(streams, estimateBps, preferredCodec, weakDevice, familyOrder) ?: return null
         val cappedEstimate = minOf(estimateBps, PlayerConfig.INITIAL_PICK_BANDWIDTH_CAP_BPS)
-        if (cappedEstimate >= estimateBps) return uncapped
-        val codec = VideoCodecUtils.codecKeyFromStream(uncapped)
-        val sameCodec = streams.filter { VideoCodecUtils.codecKeyFromStream(it) == codec }
-        return initialPick(sameCodec, cappedEstimate, preferredCodec, weakDevice, familyOrder)
+        return initialPick(streams, cappedEstimate, preferredCodec, weakDevice, familyOrder)
     }
 
     /** One quality up, when the estimate covers its bitrate with [PlayerConfig.QUALITY_UPGRADE_THRESHOLD] to spare. */
@@ -103,13 +100,12 @@ internal object AutoQualityPolicy {
     ): VideoStream? {
         val candidates = streams.filter(side).ifEmpty { return null }
         val height = if (nearestFirst) candidates.minOf(::height) else candidates.maxOf(::height)
-        val codec = VideoCodecUtils.codecKeyFromStream(current)
         return candidates
             .filter { height(it) == height }
             .minWithOrNull(
-                compareBy<VideoStream> { if (VideoCodecUtils.codecKeyFromStream(it) == codec) 0 else 1 }
-                    .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodec, weakDevice, familyOrder) }
-                    .thenByDescending { it.bitrate },
+                // The ladder's own variant at that height: lightest family, then bitrate.
+                compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodec, weakDevice, familyOrder) }
+                    .thenBy { it.bitrate },
             )
     }
 

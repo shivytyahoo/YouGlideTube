@@ -79,6 +79,45 @@ class GlideDpadRoutingTest {
     }
 
     @Test
+    fun downFallsThroughWhenTargetIsNotAttached() {
+        // Empty or loading content has no focus target yet: the key must not be
+        // swallowed, or Down from the bar would park the remote there.
+        rule.setContent {
+            CompositionLocalProvider(LocalDpadNavigation provides true) {
+                MaterialTheme {
+                    val chip = remember { FocusRequester() }
+                    val missing = remember { FocusRequester() }
+                    val below = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { chip.requestFocus() }
+                    Column {
+                        Row(modifier = Modifier.dpadDownKeyTo(missing)) {
+                            Box(
+                                Modifier
+                                    .size(120.dp, 40.dp)
+                                    .focusRequester(chip)
+                                    .focusable()
+                                    .testTag("chip"),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .size(200.dp, 120.dp)
+                                .focusRequester(below)
+                                .focusable()
+                                .testTag("below"),
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithTag("chip").assertIsFocused()
+        rule.onNodeWithTag("chip").performKeyInput { pressKey(Key.DirectionDown) }
+        rule.waitForIdle()
+        rule.onNodeWithTag("below").assertIsFocused()
+    }
+
+    @Test
     fun upOutOfContentGroupReturnsToBar() {
         rule.setContent {
             CompositionLocalProvider(LocalDpadNavigation provides true) {

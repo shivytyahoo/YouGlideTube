@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,8 @@ fun SponsorBlockSkipButton(
     modifier: Modifier = Modifier,
     /** On TV the button takes D-pad focus when a segment starts, or the remote cannot reach it. */
     autoFocusOnDpad: Boolean = false,
+    /** Reports focus so the host can restore it when the button leaves. */
+    onFocusChanged: (Boolean) -> Unit = {},
 ) {
     var skippedUuids by remember(sponsorSegments) { mutableStateOf(emptySet<String>()) }
 
@@ -129,6 +132,7 @@ fun SponsorBlockSkipButton(
                 Modifier
                     .graphicsLayer { alpha = buttonAlpha.value }
                     .focusRequester(skipFocusRequester)
+                    .onFocusChanged { onFocusChanged(it.isFocused) }
                     .dpadFocusHighlight(CircleShape),
         ) {
             Row(

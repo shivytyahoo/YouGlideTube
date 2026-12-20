@@ -45,6 +45,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Playlist
 import io.github.shivytyahoo.glidetube.data.model.PlaylistInfo
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaTextBadge
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.thumbnailUrlOrNull
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 
@@ -125,6 +126,7 @@ private fun PlaylistCardContent(
                 Modifier
                     .then(modifier)
                     .clickable(onClick = onClick)
+                    .dpadFocusHighlight(MaterialTheme.shapes.medium)
                     .padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -157,6 +159,7 @@ private fun PlaylistCardContent(
             modifier
                 .fillMaxWidth()
                 .clickable(onClick = onClick)
+                .dpadFocusHighlight(MaterialTheme.shapes.medium)
                 .padding(vertical = 4.dp)
                 .then(
                     if (useInternalPadding) {
@@ -198,7 +201,7 @@ private fun PlaylistCardMenu(
 ) {
     var showMenu by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { showMenu = true }) {
+        IconButton(onClick = { showMenu = true }, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
                 contentDescription = stringResource(R.string.more_options),
@@ -216,6 +219,7 @@ private fun PlaylistCardMenu(
                     onOpen()
                 },
                 leadingIcon = { Icon(Icons.AutoMirrored.Filled.OpenInNew, null) },
+                modifier = Modifier.dpadFocusHighlight(),
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_delete)) },
@@ -230,6 +234,7 @@ private fun PlaylistCardMenu(
                         tint = MaterialTheme.colorScheme.error,
                     )
                 },
+                modifier = Modifier.dpadFocusHighlight(),
             )
         }
     }

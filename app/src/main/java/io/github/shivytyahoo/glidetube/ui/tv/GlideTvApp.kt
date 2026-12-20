@@ -81,7 +81,6 @@ import io.github.shivytyahoo.glidetube.ui.tv.player.TvCommentComposer
 import io.github.shivytyahoo.glidetube.ui.tv.player.TvPlayerScreen
 import io.github.shivytyahoo.glidetube.ui.tv.player.TvVideoMiniBar
 import io.github.shivytyahoo.glidetube.ui.tv.theme.GlideTvTheme
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -123,10 +122,8 @@ fun GlideTvApp(
     val isLowRamTv = remember(context) { TvMemoryPolicy.isWeakTv(context) }
     val hazeEnabled = TvMemoryPolicy.hazeEnabled(isLowRamTv)
     val hazeState: HazeState? = if (hazeEnabled) backgroundHaze else null
-    var needsOnboarding by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(Unit) {
-        needsOnboarding = !preferences.onboardingDone.first()
-    }
+    val onboardingDone by preferences.onboardingDone.collectAsStateWithLifecycle(initialValue = null)
+    val needsOnboarding = onboardingDone?.not()
     // Refresh subscriptions on startup, as the phone does: warm the account feed once
     // when the setting is on, so the Subscriptions tab is fresh when first opened.
     val refreshSubscriptionsOnStartup by preferences.subscriptionRefreshOnStartup

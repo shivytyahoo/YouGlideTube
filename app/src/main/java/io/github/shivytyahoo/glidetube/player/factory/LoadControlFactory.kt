@@ -27,15 +27,15 @@ object LoadControlFactory {
     private const val SKIP_TAIL_SPARE_MS = 3_000
 
     /**
-     * Main video player: stored user preferences, re-capped against what this device's heap can
-     * afford. The caps are applied at read time because a combination saved as valid on one device
-     * can exceed the budget on another.
+     * Main video player: the stored profile mapped into the one buffer shape playback
+     * uses ([BufferDurations.liteShape]), with a byte budget by form factor. Weakness is
+     * Android's low-RAM flag only; a small memory class never shrinks the budget, because
+     * the third-of-heap cap already bounds what the buffer may hold.
      *
-     * @param longBuffer "Buffer further ahead": a much longer duration window and byte budget, so
-     *   8K bitrates (~45–100 Mbps) are not bound by the 96 MB default — about 8–17 s of video —
-     *   before the duration window. Ignored on low-memory devices, where the heap cannot afford
-     *   it. The duration window, not the byte budget, is what binds at lower qualities: the
-     *   loader still stops at the video's end.
+     * @param longBuffer "Buffer further ahead": an explicit opt-in to a much longer window
+     *   and byte budget, so 8K bitrates are not bound by the normal budget before the
+     *   duration window. Ignored on low-RAM devices and low-RAM TVs, where the heap cannot
+     *   afford it.
      */
     fun forVideo(
         context: Context,
@@ -47,47 +47,23 @@ object LoadControlFactory {
     ): DefaultLoadControl {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryClassMb = activityManager?.memoryClass ?: 256
-        val isLowMemoryDevice = activityManager?.isLowRamDevice == true || memoryClassMb <= 256
-        val isConstrainedHeap = isLowMemoryDevice || memoryClassMb <= 384
+        val isLowRamDevice = activityManager?.isLowRamDevice == true
         val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
-        // One low-RAM TV definition (TvMemoryPolicy's 512 MB class), so the buffer profile
-        // below is the same one the rest of the TV policy assumes.
+        // The low-RAM TV definition (the 512 MB class) is a TV memory policy, separate
+        // from the low-RAM-device weakness above: it keeps the safe 20 s/45 s durations
+        // and blocks the long buffer on a 2 GB box.
         val isLowRamTv = isTv && memoryClassMb <= 512
-        val longBufferActive = longBuffer && !isLowMemoryDevice && !isLowRamTv
-
-        // The long buffer's 400 MB budget is a wish, not a promise: on a device whose heap is
-        // smaller than three times the budget, a full buffer is an OOM, so the long-buffer
-        // budget is capped at a third of the heap. The normal 144 MB budget is untouched.
+        val longBufferActive = longBuffer && !isLowRamDevice && !isLowRamTv
         val heapThirdBytes =
             minOf(Runtime.getRuntime().maxMemory() / 3, Int.MAX_VALUE.toLong()).toInt()
         val targetBufferBytes =
-            when {
-                longBufferActive && isTv -> minOf(PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES_TV, heapThirdBytes)
-
-                longBufferActive -> minOf(PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES, heapThirdBytes)
-
-                // The coherent low-RAM TV profile (see PlayerConfig): a real byte budget, so
-                // the loader banks the duration window instead of stopping at ~8 s.
-                isLowRamTv -> minOf(PlayerConfig.LOW_RAM_TV_TARGET_BUFFER_BYTES, heapThirdBytes)
-
-                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAIN_TARGET_BUFFER_BYTES
-
-                // TV banks a full minute at 2160p VP9: 144 MB caps the buffer near 30 s at
-                // that bitrate, so the buffer drains before the ABR can react. Only when
-                // the heap allows it — the third-of-heap cap above still bounds it — and
-                // never on a low-memory device, which keeps the 4 MB budget.
-                isTv -> minOf(PlayerConfig.TV_TARGET_BUFFER_BYTES, heapThirdBytes)
-
-                isConstrainedHeap -> PlayerConfig.MID_MEMORY_MAIN_TARGET_BUFFER_BYTES
-
-                else -> PlayerConfig.MAIN_TARGET_BUFFER_BYTES
-            }
-        val backBufferMs =
-            if (isConstrainedHeap || isLowRamTv) {
-                PlayerConfig.LOW_MEMORY_BACK_BUFFER_DURATION_MS
-            } else {
-                PlayerConfig.BACK_BUFFER_DURATION_MS
-            }
+            targetBufferBytes(
+                isTv = isTv,
+                isLowRamDevice = isLowRamDevice,
+                longBufferActive = longBufferActive,
+                heapThirdBytes = heapThirdBytes,
+            )
+        val backBufferMs = backBufferMs(isTv = isTv, isLowRamDevice = isLowRamDevice)
 
         val buffers =
             effectiveVideoDurations(
@@ -104,7 +80,7 @@ object LoadControlFactory {
             "Buffer config: min=${buffers.minMs}ms, max=${buffers.maxMs}ms, playback=${buffers.playbackMs}ms, " +
                 "rebuffer=${buffers.rebufferMs}ms, target=${targetBufferBytes / 1024 / 1024}MB, " +
                 "back=${backBufferMs}ms, heap=${memoryClassMb}MB, tv=$isTv, lowRamTv=$isLowRamTv, " +
-                "lowRamDevice=${activityManager?.isLowRamDevice == true}, longBuffer=$longBufferActive",
+                "lowRamDevice=$isLowRamDevice, longBuffer=$longBufferActive",
         )
 
         return build(
@@ -119,9 +95,41 @@ object LoadControlFactory {
     }
 
     /**
-     * The durations [forVideo] will really use on this device: stored values after the
-     * heap caps, low-RAM TV floors and long-buffer raise. Settings shows these so the
-     * page never promises a buffer playback will not bank.
+     * The byte budget by form factor: 96 MB phone, 128 MB TV, 32 MB low-RAM, each capped
+     * at a third of the heap so a full buffer can never own the heap. The long buffer's
+     * larger budgets are wishes under the same cap.
+     */
+    internal fun targetBufferBytes(
+        isTv: Boolean,
+        isLowRamDevice: Boolean,
+        longBufferActive: Boolean,
+        heapThirdBytes: Int,
+    ): Int {
+        val budget =
+            when {
+                longBufferActive && isTv -> PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES_TV
+                longBufferActive -> PlayerConfig.LONG_BUFFER_TARGET_BUFFER_BYTES
+                isLowRamDevice -> PlayerConfig.LOW_MEMORY_MAIN_TARGET_BUFFER_BYTES
+                isTv -> PlayerConfig.TV_TARGET_BUFFER_BYTES
+                else -> PlayerConfig.MAIN_TARGET_BUFFER_BYTES
+            }
+        return minOf(budget, heapThirdBytes)
+    }
+
+    /** Back buffer by form factor: 30 s phone, 10 s TV, none on a low-RAM device. */
+    internal fun backBufferMs(
+        isTv: Boolean,
+        isLowRamDevice: Boolean,
+    ): Int =
+        when {
+            isLowRamDevice -> PlayerConfig.LOW_MEMORY_BACK_BUFFER_DURATION_MS
+            isTv -> PlayerConfig.TV_BACK_BUFFER_DURATION_MS
+            else -> PlayerConfig.BACK_BUFFER_DURATION_MS
+        }
+
+    /**
+     * The durations [forVideo] will really use on this device. Settings shows these so
+     * the page never promises a buffer playback will not bank.
      */
     fun effectiveVideoDurations(
         context: Context,
@@ -133,37 +141,62 @@ object LoadControlFactory {
     ): BufferDurations {
         val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         val memoryClassMb = activityManager?.memoryClass ?: 256
-        val isLowMemoryDevice = activityManager?.isLowRamDevice == true || memoryClassMb <= 256
+        val isLowRamDevice = activityManager?.isLowRamDevice == true
         val isTv = DeviceFormFactorDetector.detect(context) == DeviceFormFactor.TV
         val isLowRamTv = isTv && memoryClassMb <= 512
-        val longBufferActive = longBuffer && !isLowMemoryDevice && !isLowRamTv
-        val maxSafeMinBufferMs =
-            when {
-                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS
-                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_MIN_BUFFER_MS
-                else -> PlayerConfig.MAX_SAFE_MAIN_MIN_BUFFER_MS
-            }
-        val maxSafeBufferMs =
-            when {
-                longBufferActive -> PlayerConfig.LONG_BUFFER_MAX_MS
-                isLowRamTv -> PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS
-                isLowMemoryDevice -> PlayerConfig.LOW_MEMORY_MAX_SAFE_MAIN_BUFFER_MS
-                else -> PlayerConfig.MAX_SAFE_MAIN_BUFFER_MS
-            }
-        return BufferDurations.sanitize(
-            minMs = if (isLowRamTv) maxOf(minMs, PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS) else minMs,
-            maxMs =
-                when {
-                    longBufferActive -> maxOf(maxMs, PlayerConfig.LONG_BUFFER_MAX_MS)
-                    isLowRamTv -> maxOf(maxMs, PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS)
-                    else -> maxMs
-                },
+        val longBufferActive = longBuffer && !isLowRamDevice && !isLowRamTv
+        return effectiveDurations(
+            maxMs = maxMs,
             playbackMs = playbackMs,
-            rebufferMs = if (isLowRamTv) minOf(rebufferMs, PlayerConfig.LOW_RAM_TV_REBUFFER_MS) else rebufferMs,
-            maxSafeMinMs = maxSafeMinBufferMs,
-            maxSafeMaxMs = maxSafeBufferMs,
+            isLowRamTv = isLowRamTv,
+            longBufferActive = longBufferActive,
         )
     }
+
+    /**
+     * Stored values mapped into the buffer shape. The stored min and rebuffer values are
+     * profile inputs, not honoured durations: the shape derives both, so a sub-floor
+     * profile cannot strand playback on a shallow window. A low-RAM TV keeps its safe
+     * 20 s/45 s durations instead of the full window; the long buffer is the one explicit
+     * opt-in past the window ceiling.
+     */
+    internal fun effectiveDurations(
+        maxMs: Int,
+        playbackMs: Int,
+        isLowRamTv: Boolean,
+        longBufferActive: Boolean,
+    ): BufferDurations =
+        when {
+            longBufferActive -> {
+                BufferDurations(
+                    minMs = BufferDurations.MIN_BUFFER_CEILING_MS,
+                    maxMs = PlayerConfig.LONG_BUFFER_MAX_MS,
+                    playbackMs =
+                        playbackMs.coerceIn(
+                            BufferDurations.PLAYBACK_FLOOR_MS,
+                            BufferDurations.MIN_BUFFER_CEILING_MS,
+                        ),
+                    rebufferMs = BufferDurations.REBUFFER_MS,
+                )
+            }
+
+            isLowRamTv -> {
+                BufferDurations(
+                    minMs = PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS,
+                    maxMs = PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
+                    playbackMs =
+                        playbackMs.coerceIn(
+                            BufferDurations.PLAYBACK_FLOOR_MS,
+                            PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS,
+                        ),
+                    rebufferMs = PlayerConfig.LOW_RAM_TV_REBUFFER_MS,
+                )
+            }
+
+            else -> {
+                BufferDurations.liteShape(maxMs = maxMs, playbackMs = playbackMs)
+            }
+        }
 
     /**
      * Shorts pool: a deliberately small window so a swipe starts the next clip without a visible

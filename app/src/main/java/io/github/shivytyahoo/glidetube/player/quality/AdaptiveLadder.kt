@@ -5,15 +5,15 @@ import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
 import org.schabi.newpipe.extractor.stream.VideoStream
 
 /**
- * The qualities handed to Media3 as one source: every height in every codec family, the
- * lightest stream of each (height, family) pair — the manifest carries one AdaptationSet
- * per family, so the selector can move between families and heights without a reload.
- * Keeping only one rung per height made a manual pick in another family miss the loaded
- * ladder and reload, discarding the buffer (2026-12-18 report: 480p to 2160p via reload).
- * Auto stays capped by the track selector, a manual pin by its constraint. A weak device
- * keeps the old single-family ladder: it stutters on AV1/VP9 even where they claim hardware
- * decode. SDR and HDR never share a ladder: Media3 cannot switch between them without a
- * visible decoder change.
+ * The qualities handed to Media3 as one source: exactly one variant per height rung, the
+ * lightest codec family at that height (AV1, then VP9, then H.264; on TV the
+ * hardware-probed family order), lightest bitrate inside the family. The manifest carries
+ * them in one video AdaptationSet, so Media3 adapts between rungs without a reload and
+ * never juggles parallel family ladders. A manual pick in another family at a carried
+ * height resolves to the rung variant; only a height the ladder does not carry reloads.
+ * Auto stays capped by the track selector, a manual pin by its constraint. SDR and HDR
+ * never share a ladder: Media3 cannot switch between them without a visible decoder
+ * change, and on a display without HDR the HDR rungs drop when an SDR sibling exists.
  */
 internal object AdaptiveLadder {
     private const val MIN_RUNGS = 2
@@ -24,28 +24,33 @@ internal object AdaptiveLadder {
         streams: List<VideoStream>,
         decodes: ((VideoStream) -> Boolean)? = null,
         weakDevice: Boolean = false,
+        preferredCodec: String? = null,
+        familyOrder: List<String>? = null,
+        displaySupportsHdr: Boolean = true,
     ): List<VideoStream> {
         anchor ?: return emptyList()
-        val deep = isHighBitDepth(anchor)
-        val candidates =
+        val describable =
             streams.filter {
                 AdaptiveDashManifest.canDescribe(it) &&
-                    isHighBitDepth(it) == deep &&
                     (decodes == null || decodes(it))
             }
-        // A weak device plays H.264 only: the anchor's family is the whole ladder, as before.
-        val family =
-            if (weakDevice) {
-                val codec = VideoCodecUtils.codecKeyFromStream(anchor)
-                candidates.filter { VideoCodecUtils.codecKeyFromStream(it) == codec && it.format == anchor.format }
-            } else {
-                candidates
-            }
-        return family
-            .groupBy { VideoCodecUtils.qualityHeightFromStream(it) to VideoCodecUtils.codecKeyFromStream(it) }
+        // HDR on a display that cannot show it only costs decoder work and washed-out
+        // colour; when an SDR sibling exists the ladder is SDR whatever the anchor was.
+        // A video with no SDR rung keeps its HDR ladder rather than not playing.
+        val deep =
+            isHighBitDepth(anchor) &&
+                (displaySupportsHdr || describable.none { !isHighBitDepth(it) })
+        val candidates = describable.filter { isHighBitDepth(it) == deep }
+        return candidates
+            .groupBy { VideoCodecUtils.qualityHeightFromStream(it) }
             .values
-            .map { sameRung -> sameRung.minBy { it.bitrate } }
-            .sortedBy { it.bitrate }
+            .map { sameRung ->
+                sameRung.minWithOrNull(
+                    compareBy<VideoStream> {
+                        VideoCodecUtils.codecRankWithPreference(it, preferredCodec, weakDevice, familyOrder)
+                    }.thenBy { it.bitrate },
+                )!!
+            }.sortedBy { it.bitrate }
             .takeIf { it.size >= MIN_RUNGS }
             .orEmpty()
     }
@@ -64,13 +69,29 @@ internal object AdaptiveLadder {
         weakDevice: Boolean = false,
         familyOrder: List<String>? = null,
         decodes: ((VideoStream) -> Boolean)? = null,
+        displaySupportsHdr: Boolean = true,
     ): List<VideoStream> =
         if (pinned != null) {
             // A pinned quality is the viewer's explicit choice: it escapes the decoder gate
-            // the way it escapes the size cap, and plays alone if its ladder comes out empty.
-            rungs(pinned, streams, weakDevice = weakDevice)
+            // and the HDR drop the way it escapes the size cap, and plays alone if its
+            // ladder comes out empty.
+            rungs(
+                pinned,
+                streams,
+                weakDevice = weakDevice,
+                preferredCodec = preferredCodec,
+                familyOrder = familyOrder,
+            )
         } else {
-            rungs(anchorFor(streams, preferredCodec, bandwidthEstimateBps, weakDevice, familyOrder, decodes), streams, decodes, weakDevice)
+            rungs(
+                anchorFor(streams, preferredCodec, bandwidthEstimateBps, weakDevice, familyOrder, decodes),
+                streams,
+                decodes,
+                weakDevice,
+                preferredCodec,
+                familyOrder,
+                displaySupportsHdr,
+            )
         }
 
     /**

@@ -68,7 +68,8 @@ class SettingsIndexTest {
     @Test
     fun `a tv reaches the pages it used to leave out`() {
         val onTv = all.filter { DestinationIndex.isReachable(it, tv = true) }
-        assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.WIDGETS })
+        assertFalse(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.WIDGETS })
+        assertFalse(onTv.any { it.destination == SettingsDestination.WIDGETS })
         assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.LOCAL_MEDIA })
         assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.REMOTE_GUIDE })
         assertTrue(onTv.any { DestinationIndex.destinationOf(it) == SettingsDestination.DOWNLOADS })
@@ -92,6 +93,15 @@ class SettingsIndexTest {
         assertTrue(DestinationIndex.isReachable(DiagnosticsIndex.save, tv = false))
         val keys = DiagnosticsIndex.all.map { it.key }
         assertEquals(listOf("diagnostics.copy", "diagnostics.save", "diagnostics.share"), keys.subList(3, 6))
+    }
+
+    @Test
+    fun `related card style and title lines are phone-only and unreachable on tv`() {
+        assertFalse(DestinationIndex.isReachable(PlaybackIndex.relatedCardStyle, tv = true))
+        assertFalse(DestinationIndex.isReachable(PlaybackIndex.titleLines, tv = true))
+        assertTrue(DestinationIndex.isReachable(PlaybackIndex.relatedCardStyle, tv = false))
+        assertTrue(DestinationIndex.isReachable(PlaybackIndex.titleLines, tv = false))
+        assertFalse(DestinationIndex.isReachable(NotificationsIndex.restricted, tv = true))
     }
 
     @Test

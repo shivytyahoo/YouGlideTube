@@ -39,6 +39,8 @@ import coil3.compose.AsyncImage
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 import io.github.shivytyahoo.glidetube.utils.formatRichText
@@ -78,6 +80,7 @@ fun CommunityPostCard(
                 Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onAuthorClick)
+                    .dpadFocusHighlight()
                     .padding(horizontal = PostHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -126,10 +129,11 @@ fun CommunityPostCard(
                         onTextLayout = { textOverflows = it.hasVisualOverflow },
                     )
                 }
-                // A shelf card sits in a horizontal row, where a selection drag would fight the scroll.
-                if (compact) postText() else SelectionContainer { postText() }
+                // A shelf card sits in a horizontal row, where a selection drag would fight
+                // the scroll; on TV selection is a touch affordance the remote cannot use.
+                if (compact || LocalDpadNavigation.current) postText() else SelectionContainer { postText() }
                 if (!compact && !textExpanded && textOverflows) {
-                    TextButton(onClick = { textExpanded = true }) {
+                    TextButton(onClick = { textExpanded = true }, modifier = Modifier.dpadFocusHighlight()) {
                         Text(stringResource(R.string.read_more))
                     }
                 }
@@ -148,7 +152,7 @@ fun CommunityPostCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier.clickable(onClick = onLikeClick),
+                modifier = Modifier.clickable(onClick = onLikeClick).dpadFocusHighlight().padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -175,14 +179,18 @@ fun CommunityPostCard(
                 )
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onShareClick) {
-                Icon(
-                    imageVector = Icons.Outlined.Share,
-                    contentDescription = stringResource(R.string.share),
-                    modifier = Modifier.size(ActionIconSize),
-                )
+            // The system share chooser is a touch surface; on TV it strands the remote,
+            // so the post keeps like and comments there and drops share.
+            if (!LocalDpadNavigation.current) {
+                TextButton(onClick = onShareClick) {
+                    Icon(
+                        imageVector = Icons.Outlined.Share,
+                        contentDescription = stringResource(R.string.share),
+                        modifier = Modifier.size(ActionIconSize),
+                    )
+                }
             }
-            TextButton(onClick = onCommentsClick) {
+            TextButton(onClick = onCommentsClick, modifier = Modifier.dpadFocusHighlight()) {
                 Icon(
                     imageVector = Icons.Outlined.ChatBubbleOutline,
                     contentDescription = null,

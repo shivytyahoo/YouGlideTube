@@ -76,7 +76,7 @@ fun QuickActionsHost(
                 snackbarHostState.showSnackbar(
                     message = text,
                     actionLabel = undo?.let { context.getString(R.string.undo) },
-                    duration = SnackbarDuration.Short,
+                    duration = SnackbarDuration.Long,
                 )
             if (undo != null && result == SnackbarResult.ActionPerformed) {
                 if (undo is QuickActionUndo.RestoreFromTrash) {

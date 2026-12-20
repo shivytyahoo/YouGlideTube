@@ -46,11 +46,9 @@ import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipContent
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipsState
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 
-private const val IMPRESSION_DEBOUNCE_MS = 500L
 private const val SKELETON_CARD_COUNT = 12
 
 /** The main feed's scroll position and one per chip, each kept for the session. */
@@ -125,13 +123,6 @@ internal fun HomeFeedEffects(
             .collect { (lastVisibleVideoIndex, _) ->
                 viewModel.onHomeViewportChanged(lastVisibleVideoIndex)
             }
-    }
-
-    // Viewport impressions: only items dwelt in view are recorded as "shown".
-    LaunchedEffect(gridState) {
-        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String } }
-            .debounce(IMPRESSION_DEBOUNCE_MS)
-            .collect { viewModel.recordImpressions(it) }
     }
 
     // A selected chip's grid pages the same way: near the end, the next page loads.
@@ -263,7 +254,7 @@ internal fun HomeFeedBody(
                 },
                 onSeeAllHistory = onNavigateToHistory,
                 onOpenShortsFeed = onOpenShortsFeed,
-                onShortsShown = viewModel::recordShelfImpressions,
+                onShortsShown = {},
                 onRefresh = { viewModel.refreshFeed() },
                 onRetryLoadMore = viewModel::retryLoadMore,
                 // Since v5 the feed can end at a few dozen cards; a list that just stops reads as broken (#1317).
@@ -328,6 +319,9 @@ private fun GuestEmptyState(
                             },
                         ),
                 onSearch = { if (query.isNotBlank()) onOpenSearch(query.trim()) },
+                // The wrapper above is the one TV focus stop; the text field inside
+                // must not take focus (and raise a keyboard) of its own.
+                fieldFocusable = !dpad,
             )
             Button(onClick = onSignIn, modifier = Modifier.dpadFocusHighlight()) {
                 Text(stringResource(R.string.home_guest_sign_in))

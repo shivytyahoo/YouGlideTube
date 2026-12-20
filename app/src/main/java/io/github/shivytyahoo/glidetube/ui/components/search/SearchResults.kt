@@ -8,8 +8,9 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -152,22 +153,7 @@ fun SearchShortsGrid(
     // shapes, or the tab stays empty while the server sent Shorts.
     val shorts =
         remember(pagingItems.itemSnapshotList) {
-            pagingItems.itemSnapshotList.items
-                .flatMap { item ->
-                    when (item) {
-                        is SearchResultItem.VideoResult -> {
-                            listOf(item.video)
-                        }
-
-                        is SearchResultItem.ShelfResult -> {
-                            if (item.kind == SearchShelfKind.SHORTS) item.videos else emptyList()
-                        }
-
-                        else -> {
-                            emptyList()
-                        }
-                    }
-                }.distinctBy { it.id }
+            searchShortsVideos(pagingItems.itemSnapshotList.items)
         }
     LazyVerticalGrid(
         columns = GridCells.Adaptive(ShortCardDefaults.MinWidth),
@@ -183,10 +169,17 @@ fun SearchShortsGrid(
         horizontalArrangement = Arrangement.spacedBy(ShortCardDefaults.Spacing),
         verticalArrangement = Arrangement.spacedBy(ShortCardDefaults.Spacing),
     ) {
-        items(
+        itemsIndexed(
             items = shorts,
-            key = { video -> video.id },
-        ) { video ->
+            key = { _, video -> video.id },
+        ) { index, video ->
+            // Reading the snapshot alone never tells the pager anyone reached the end:
+            // only indexing into the paging items triggers the next page. Near the tail
+            // of the flattened grid, touch the last paging item so appends keep coming
+            // instead of the Shorts tab ending at its first page.
+            if (index >= shorts.size - SHORTS_APPEND_TRIGGER_REMAINING && pagingItems.itemCount > 0) {
+                SideEffect { pagingItems[pagingItems.itemCount - 1] }
+            }
             MediaShortCard(
                 video = video,
                 onClick = { actions.onShortsClick(shorts, video) },
@@ -229,3 +222,17 @@ private fun SearchResultItem?.contentType(): Any =
         is SearchResultItem.ShelfResult -> "shelf:${kind.name}"
         null -> "placeholder"
     }
+
+/** How close to the flattened grid's tail the next page is asked for. */
+private const val SHORTS_APPEND_TRIGGER_REMAINING = 12
+
+/** The Shorts a search page carries, flattened out of its shelves and de-duplicated. */
+internal fun searchShortsVideos(items: List<SearchResultItem>): List<Video> =
+    items
+        .flatMap { item ->
+            when (item) {
+                is SearchResultItem.VideoResult -> listOf(item.video)
+                is SearchResultItem.ShelfResult -> if (item.kind == SearchShelfKind.SHORTS) item.videos else emptyList()
+                else -> emptyList()
+            }
+        }.distinctBy { it.id }

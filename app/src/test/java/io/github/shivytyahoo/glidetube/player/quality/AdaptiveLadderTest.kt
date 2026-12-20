@@ -52,26 +52,58 @@ class AdaptiveLadderTest {
     }
 
     @Test
-    fun `a pinned preload gets every family, lightest copy per height and family`() {
+    fun `one variant per rung, lightest family first`() {
         val streams = listOf(h264(720, 2_500_000), h264(360, 700_000), vp9(720, 2_000_000), vp9(360, 600_000))
 
         val pinned = AdaptiveLadder.forPreload(streams[0], streams, null)
-        assertThat(heights(pinned)).containsExactly(360, 360, 720, 720).inOrder()
-        assertThat(pinned.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("vp9", "h264")
+        assertThat(heights(pinned)).containsExactly(360, 720).inOrder()
+        assertThat(pinned.map(VideoCodecUtils::codecKeyFromStream)).containsExactly("vp9", "vp9").inOrder()
         val rungs = AdaptiveLadder.forPreload(null, streams, "vp9")
-        assertThat(heights(rungs)).containsExactly(360, 360, 720, 720).inOrder()
+        assertThat(heights(rungs)).containsExactly(360, 720).inOrder()
     }
 
     @Test
-    fun `a weak device anchors on H264 even with an AV1 preference`() {
-        val streams = listOf(av1(1080, 1_500_000), av1(720, 900_000), h264(1080, 4_500_000), h264(720, 2_500_000))
+    fun `the TV hardware family order picks the rung variant`() {
+        val streams = listOf(av1(720, 900_000), h264(720, 2_500_000), av1(360, 400_000), h264(360, 700_000))
+
+        val rungs =
+            AdaptiveLadder.rungs(
+                streams[1],
+                streams,
+                familyOrder = listOf("h264", "vp9", "av1"),
+            )
+
+        assertThat(rungs.map(VideoCodecUtils::codecKeyFromStream)).containsExactly("h264", "h264").inOrder()
+    }
+
+    @Test
+    fun `HDR drops to the SDR sibling on a display without HDR`() {
+        val anchor = vp9(720, 3_000_000, hdr = true)
+        val streams = listOf(anchor, vp9(1080, 5_000_000, hdr = true), vp9(720, 2_000_000), vp9(1080, 3_500_000))
+
+        val dropped = AdaptiveLadder.rungs(anchor, streams, displaySupportsHdr = false)
+        assertThat(dropped.none(AdaptiveLadder::isHighBitDepth)).isTrue()
+        assertThat(heights(dropped)).containsExactly(720, 1080).inOrder()
+
+        val kept = AdaptiveLadder.rungs(anchor, streams, displaySupportsHdr = true)
+        assertThat(kept.all(AdaptiveLadder::isHighBitDepth)).isTrue()
+
+        // No SDR sibling: the HDR ladder stays rather than leaving nothing to play.
+        val onlyHdr = AdaptiveLadder.rungs(anchor, listOf(anchor, vp9(1080, 5_000_000, hdr = true)), displaySupportsHdr = false)
+        assertThat(onlyHdr.all(AdaptiveLadder::isHighBitDepth)).isTrue()
+    }
+
+    @Test
+    fun `a weak device prefers H264 rungs but keeps heights only another family has`() {
+        val streams = listOf(av1(1080, 1_500_000), av1(720, 900_000), h264(720, 2_500_000), h264(360, 700_000))
 
         val rungs = AdaptiveLadder.forPreload(null, streams, "av1", weakDevice = true)
-        assertThat(rungs.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("h264")
+        // Rungs sort by bitrate for the manifest; every height survives.
+        assertThat(heights(rungs)).containsExactly(360, 1080, 720).inOrder()
+        assertThat(VideoCodecUtils.codecKeyFromStream(rungs[1])).isEqualTo("av1")
+        assertThat(VideoCodecUtils.codecKeyFromStream(rungs[2])).isEqualTo("h264")
 
-        // Without the override every family stays in the ladder; the selector's
-        // mime preference, not the ladder, decides what Auto renders.
         val preferred = AdaptiveLadder.forPreload(null, streams, "av1")
-        assertThat(preferred.map(VideoCodecUtils::codecKeyFromStream).distinct()).containsExactly("av1", "h264")
+        assertThat(preferred.map(VideoCodecUtils::codecKeyFromStream)).containsExactly("h264", "av1", "av1").inOrder()
     }
 }

@@ -57,6 +57,30 @@ class SustainedBandwidthTest {
     }
 
     @Test
+    fun `tiny and instant samples are ignored`() {
+        // A 100 KB segment and a 10 ms burst both read as huge throughput; neither
+        // may enter the estimate.
+        tracker.recordSample(100 * 1024L, 10L)
+        tracker.recordSample(10 * 1024 * 1024L, 10L)
+        tracker.recordSample(100 * 1024L, 1_000L)
+        assertThat(tracker.sampleCount).isEqualTo(0)
+
+        sample(2)
+        sample(2)
+        sample(2)
+        assertThat(tracker.sustainedBps).isEqualTo(2_000_000L)
+    }
+
+    @Test
+    fun `the estimate is capped at 60 Mbps`() {
+        sample(200)
+        sample(200)
+        sample(200)
+
+        assertThat(tracker.sustainedBps).isEqualTo(60_000_000L)
+    }
+
+    @Test
     fun `a TV tracker needs five samples before the median is trusted`() {
         val tvTracker = SustainedBandwidth(minSamples = 5)
         // One second at 2 Mbps is 250,000 bytes; the tracker turns bytes + time back into bps.

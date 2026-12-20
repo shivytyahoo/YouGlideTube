@@ -178,6 +178,9 @@ internal class ChannelTabController(
         val option = group.options.getOrNull(optionIndex) ?: return
         if (tabParams.isNullOrBlank()) return
 
+        // One choice across every group: each option carries its own params or
+        // continuation, so two groups cannot combine into one request. Picking the
+        // chosen option again clears back to the tab itself.
         val clearing = state.selected.getOrElse(groupIndex) { -1 } == optionIndex
         val selected =
             List(state.filters.size) { index ->

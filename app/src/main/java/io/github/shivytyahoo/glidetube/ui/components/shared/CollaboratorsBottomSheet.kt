@@ -19,7 +19,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickAc
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionsSheet
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 
 /** The channels behind a collaboration, each one openable and subscribable. */
 @Composable
@@ -87,7 +86,8 @@ internal fun collaboratorRows(
                         {
                             val toggle = {
                                 if (!YouTube.isSignedIn()) {
-                                    context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                                    io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                                        .launchGoogleSignIn(context)
                                 } else {
                                     viewModel.toggleSubscription(collaborator.channelId, collaborator.name, collaborator.thumbnailUrl)
                                 }

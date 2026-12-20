@@ -48,8 +48,17 @@ class LoadControlFactoryTest {
             PlayerConfig.TV_TOP_RUNG_MIN_BUFFERED_MS < PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
         )
         assertTrue(
-            "low-RAM TV byte target must bank a real cushion at 2160p",
-            PlayerConfig.LOW_RAM_TV_TARGET_BUFFER_BYTES >= 48 * 1024 * 1024,
+            "low-RAM TV byte budget must bank a real cushion at 2160p",
+            LoadControlFactory.targetBufferBytes(
+                isTv = true,
+                isLowRamDevice = false,
+                longBufferActive = false,
+                heapThirdBytes = Int.MAX_VALUE,
+            ) >= 48 * 1024 * 1024,
+        )
+        assertTrue(
+            "low-RAM TV rebuffer is the same 2 s as everywhere else",
+            PlayerConfig.LOW_RAM_TV_REBUFFER_MS == 2_000,
         )
     }
 
@@ -79,6 +88,41 @@ class LoadControlFactoryTest {
     fun `the load control still rejects a profile that inverts min and rebuffer`() {
         // Keeps the checks above from passing vacuously.
         DefaultLoadControl.Builder().setBufferDurationsMs(1_500, 8_000, 250, 5_000)
+    }
+
+    @Test
+    fun `byte budgets are phone 96 TV 128 low-RAM 32, capped at a third of the heap`() {
+        val mb = 1024 * 1024
+        assertTrue(LoadControlFactory.targetBufferBytes(false, false, false, Int.MAX_VALUE) == 96 * mb)
+        assertTrue(LoadControlFactory.targetBufferBytes(true, false, false, Int.MAX_VALUE) == 128 * mb)
+        assertTrue(LoadControlFactory.targetBufferBytes(false, true, false, Int.MAX_VALUE) == 32 * mb)
+        assertTrue(LoadControlFactory.targetBufferBytes(true, true, false, Int.MAX_VALUE) == 32 * mb)
+        assertTrue(LoadControlFactory.targetBufferBytes(false, false, false, 40 * mb) == 40 * mb)
+        assertTrue(LoadControlFactory.targetBufferBytes(true, false, true, 40 * mb) == 40 * mb)
+    }
+
+    @Test
+    fun `back buffer is phone 30 TV 10 low-RAM none`() {
+        assertTrue(LoadControlFactory.backBufferMs(isTv = false, isLowRamDevice = false) == 30_000)
+        assertTrue(LoadControlFactory.backBufferMs(isTv = true, isLowRamDevice = false) == 10_000)
+        assertTrue(LoadControlFactory.backBufferMs(isTv = true, isLowRamDevice = true) == 0)
+        assertTrue(LoadControlFactory.backBufferMs(isTv = false, isLowRamDevice = true) == 0)
+    }
+
+    @Test
+    fun `effective durations map profiles into the buffer shape`() {
+        // A sub-floor profile is raised, never honoured as stored.
+        val raised = LoadControlFactory.effectiveDurations(30_000, 1_000, isLowRamTv = false, longBufferActive = false)
+        assertTrue(raised.maxMs == 60_000 && raised.minMs == 30_000 && raised.rebufferMs == 2_000)
+
+        val tv = LoadControlFactory.effectiveDurations(90_000, 1_000, isLowRamTv = false, longBufferActive = false)
+        assertTrue(tv.maxMs == 90_000 && tv.minMs == 45_000 && tv.rebufferMs == 2_000)
+
+        val safe = LoadControlFactory.effectiveDurations(180_000, 1_000, isLowRamTv = true, longBufferActive = false)
+        assertTrue(safe.maxMs == 45_000 && safe.minMs == 20_000 && safe.rebufferMs == 2_000)
+
+        val long = LoadControlFactory.effectiveDurations(180_000, 1_000, isLowRamTv = false, longBufferActive = true)
+        assertTrue(long.maxMs > 180_000 && long.minMs == 60_000 && long.rebufferMs == 2_000)
     }
 
     /**

@@ -112,10 +112,9 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.SaveToCollectionSheet
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.sortCommentsByFilter
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvSidePanelSurface
-import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInUnavailableDialog
+import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInDialog
 import io.github.shivytyahoo.glidetube.ui.tv.player.ShortsTvCommentsPanel
 import io.github.shivytyahoo.glidetube.ui.youtubeChannelUrl
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
@@ -155,10 +154,13 @@ fun ChannelScreen(
     val subscribedChannelIds by viewModel.subscribedChannelIds.collectAsStateWithLifecycle()
     val showShortsTab by viewModel.showShortsTab.collectAsStateWithLifecycle()
 
-    // Shelves and posts have their own layout; only the item grids can switch.
+    // Shelves, posts, Shorts and About have their own layout; only the item grids can
+    // switch, and on TV the grid is forced, so the toggle would do nothing there.
     val showLayoutToggle =
-        uiState.selectedTab != null &&
-            uiState.selectedTab !in setOf(ChannelTabKind.Home, ChannelTabKind.Posts)
+        !dpad &&
+            uiState.selectedTab != null &&
+            uiState.selectedTab !in
+            setOf(ChannelTabKind.Home, ChannelTabKind.Posts, ChannelTabKind.Shorts, ChannelTabKind.Unknown)
 
     LaunchedEffect(channelUrl) { viewModel.loadChannel(channelUrl) }
 
@@ -187,59 +189,64 @@ fun ChannelScreen(
                     .fillMaxSize()
                     .background(Color.Transparent),
         ) {
-            GlideTopBar(
-                title = {
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = showCollapsedChannelTitle && collapsedChannelTitle.isNotBlank(),
-                    ) {
-                        Text(
-                            text = collapsedChannelTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                },
-                onBack = onBackClick,
-                actions = {
-                    if (showLayoutToggle) {
-                        IconButton(
-                            onClick = { coroutineScope.launch { preferences.setChannelIsGridView(!isGridView) } },
-                            modifier = Modifier.dpadFocusHighlight(),
+            // No phone top bar on TV: the compact channel header carries the identity,
+            // Back on the remote leaves, and the share chooser is a touch surface.
+            // Dropping it is part of guaranteeing content height on short panels.
+            if (!dpad) {
+                GlideTopBar(
+                    title = {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showCollapsedChannelTitle && collapsedChannelTitle.isNotBlank(),
                         ) {
-                            Icon(
-                                imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
-                                contentDescription =
-                                    if (isGridView) {
-                                        stringResource(R.string.ui_list_view)
-                                    } else {
-                                        stringResource(R.string.ui_grid_view)
-                                    },
+                            Text(
+                                text = collapsedChannelTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-                    IconButton(
-                        modifier = Modifier.dpadFocusHighlight(),
-                        onClick = {
-                            // channelUrl may already be a full URL, so it must be normalized rather than
-                            // pasted behind /channel/ — that produced a nested, unopenable share link.
-                            val shareUrl = youtubeChannelUrl(uiState.header?.id ?: channelUrl) ?: channelUrl
-                            val shareIntent =
-                                Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, shareUrl)
-                                }
-                            context.startActivity(Intent.createChooser(shareIntent, null))
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = stringResource(R.string.share),
-                        )
-                    }
-                },
-            )
+                    },
+                    onBack = onBackClick,
+                    actions = {
+                        if (showLayoutToggle) {
+                            IconButton(
+                                onClick = { coroutineScope.launch { preferences.setChannelIsGridView(!isGridView) } },
+                                modifier = Modifier.dpadFocusHighlight(),
+                            ) {
+                                Icon(
+                                    imageVector = if (isGridView) Icons.Default.ViewList else Icons.Default.GridView,
+                                    contentDescription =
+                                        if (isGridView) {
+                                            stringResource(R.string.ui_list_view)
+                                        } else {
+                                            stringResource(R.string.ui_grid_view)
+                                        },
+                                )
+                            }
+                        }
+                        IconButton(
+                            modifier = Modifier.dpadFocusHighlight(),
+                            onClick = {
+                                // channelUrl may already be a full URL, so it must be normalized rather than
+                                // pasted behind /channel/ — that produced a nested, unopenable share link.
+                                val shareUrl = youtubeChannelUrl(uiState.header?.id ?: channelUrl) ?: channelUrl
+                                val shareIntent =
+                                    Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                    }
+                                context.startActivity(Intent.createChooser(shareIntent, null))
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Share,
+                                contentDescription = stringResource(R.string.share),
+                            )
+                        }
+                    },
+                )
+            }
 
             Box(modifier = Modifier.fillMaxSize()) {
                 when {
@@ -392,8 +399,8 @@ fun ChannelScreen(
     }
 
     if (uiState.showSignInPrompt && dpad) {
-        // No TV sign-in flow exists; the phone login activity must never launch here.
-        TvSignInUnavailableDialog(onDismiss = viewModel::dismissSignInPrompt)
+        // TV sign-in is the same WebView flow as everywhere else.
+        TvSignInDialog(onDismiss = viewModel::dismissSignInPrompt)
     } else if (uiState.showSignInPrompt) {
         AlertDialog(
             onDismissRequest = viewModel::dismissSignInPrompt,
@@ -403,14 +410,16 @@ fun ChannelScreen(
                 TextButton(
                     onClick = {
                         viewModel.dismissSignInPrompt()
-                        context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                        io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                            .launchGoogleSignIn(context)
                     },
+                    modifier = Modifier.dpadFocusHighlight(),
                 ) {
                     Text(stringResource(R.string.sign_in))
                 }
             },
             dismissButton = {
-                TextButton(onClick = viewModel::dismissSignInPrompt) {
+                TextButton(onClick = viewModel::dismissSignInPrompt, modifier = Modifier.dpadFocusHighlight()) {
                     Text(stringResource(R.string.cancel))
                 }
             },

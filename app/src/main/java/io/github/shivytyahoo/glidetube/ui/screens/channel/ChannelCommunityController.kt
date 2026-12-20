@@ -5,6 +5,7 @@ import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.parsePostedReply
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.PerformanceDispatcher
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
@@ -22,6 +23,8 @@ internal data class ChannelCommunityUiState(
     val isLoadingPosts: Boolean = false,
     val isLoadingMorePosts: Boolean = false,
     val postsErrorLog: String? = null,
+    /** The last next-page load failed; the list keeps its posts and offers a retry. */
+    val postsAppendFailed: Boolean = false,
     val activePost: CommunityPost? = null,
     val comments: List<Comment> = emptyList(),
     val commentsContinuation: String? = null,
@@ -34,6 +37,8 @@ internal data class ChannelCommunityUiState(
 
 internal class ChannelCommunityController(
     private val scope: CoroutineScope,
+    /** Rows kept per list: about 120 on TV, a generous finite window on mobile. */
+    private val maxRetained: Int = TvMemoryPolicy.MOBILE_RETAINED_WINDOW,
 ) {
     private data class ChannelContext(
         val id: String,
@@ -151,7 +156,7 @@ internal class ChannelCommunityController(
         if (_state.value.isLoadingMorePosts) return
 
         scope.launch(PerformanceDispatcher.networkIO) {
-            _state.update { it.copy(isLoadingMorePosts = true) }
+            _state.update { it.copy(isLoadingMorePosts = true, postsAppendFailed = false) }
             YouTube
                 .communityPostsContinuation(
                     continuation,
@@ -162,15 +167,16 @@ internal class ChannelCommunityController(
                         if (channel?.id != channelSnapshot.id) return@fold
                         _state.update {
                             it.copy(
-                                posts = (it.posts + page.posts).distinctBy(CommunityPost::id),
+                                posts = TvMemoryPolicy.slideWindow((it.posts + page.posts).distinctBy(CommunityPost::id), maxRetained),
                                 postsContinuation = page.continuation,
                                 isLoadingMorePosts = false,
+                                postsAppendFailed = false,
                             )
                         }
                     },
                     onFailure = { error ->
                         Log.e(TAG, "Failed to load more community posts", error)
-                        _state.update { it.copy(isLoadingMorePosts = false) }
+                        _state.update { it.copy(isLoadingMorePosts = false, postsAppendFailed = true) }
                     },
                 )
         }
@@ -222,6 +228,14 @@ internal class ChannelCommunityController(
                     }
                 },
             )
+        }
+    }
+
+    /** Memory pressure: the open post's comments are re-fetchable; the visible post list stays. */
+    fun shedRetainedState(critical: Boolean) {
+        if (!critical) return
+        _state.update {
+            it.copy(comments = emptyList(), commentsContinuation = null, isLoadingMoreComments = false)
         }
     }
 
@@ -490,7 +504,7 @@ internal class ChannelCommunityController(
                     if (_state.value.activePost?.id != postId) return@fold
                     _state.update {
                         it.copy(
-                            comments = (it.comments + page.comments).distinctBy(Comment::id),
+                            comments = TvMemoryPolicy.slideWindow((it.comments + page.comments).distinctBy(Comment::id), maxRetained),
                             commentsContinuation = page.continuation,
                             isLoadingMoreComments = false,
                         )
@@ -518,11 +532,14 @@ internal class ChannelCommunityController(
                                 state.comments.map { current ->
                                     if (current.id != comment.id) return@map current
                                     val replies =
-                                        if (append) {
-                                            (current.replies + page.comments).distinctBy(Comment::id)
-                                        } else {
-                                            page.comments
-                                        }
+                                        TvMemoryPolicy.slideWindow(
+                                            if (append) {
+                                                (current.replies + page.comments).distinctBy(Comment::id)
+                                            } else {
+                                                page.comments
+                                            },
+                                            maxRetained,
+                                        )
                                     current.copy(
                                         replies = replies,
                                         continuationToken = page.continuation,

@@ -70,7 +70,7 @@ object MusicPlayerUtils {
             musicAudioQuality =
                 playerPreferences.musicAudioQuality
                     .first()
-                    .resolve(onWifi = NetworkState.isOnWifi(GlideApplication.appContext)),
+                    .resolve(onWifi = NetworkState.isOnUnmeteredNetwork(GlideApplication.appContext)),
         )
     }
 

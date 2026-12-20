@@ -61,7 +61,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.card.rememberCollabo
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.rememberWatchProgress
 import io.github.shivytyahoo.glidetube.ui.components.shared.collaboratorRows
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberVideoShareAction
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.utils.youtubeWatchUrl
 import kotlinx.coroutines.launch
 
@@ -297,7 +296,8 @@ private fun channelRow(
                     {
                         val toggle = {
                             if (!YouTube.isSignedIn()) {
-                                context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                                io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                                    .launchGoogleSignIn(context)
                             } else {
                                 viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl)
                             }

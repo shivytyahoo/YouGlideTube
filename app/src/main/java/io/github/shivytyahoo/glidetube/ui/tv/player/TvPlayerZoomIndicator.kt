@@ -43,7 +43,7 @@ internal fun BoxScope.TvPlayerZoomIndicator(screenState: PlayerScreenState) {
         when (screenState.resizeMode) {
             1 -> stringResource(R.string.resize_zoom_fill)
             2 -> stringResource(R.string.resize_zoom_2x)
-            3 -> stringResource(R.string.resize_fill)
+            3 -> stringResource(R.string.resize_stretch)
             else -> stringResource(R.string.resize_fit)
         }
     AnimatedVisibility(

@@ -48,6 +48,12 @@ internal class SubscriptionChannelLengthsStore {
     private val cache = mutableMapOf<String, Map<String, Int>>()
     private val attemptedAt = mutableMapOf<String, Long>()
 
+    /** Drops the re-fetchable lengths under memory pressure. */
+    fun clear() {
+        cache.clear()
+        attemptedAt.clear()
+    }
+
     suspend fun fetch(
         candidates: List<Video>,
         nowMillis: Long,

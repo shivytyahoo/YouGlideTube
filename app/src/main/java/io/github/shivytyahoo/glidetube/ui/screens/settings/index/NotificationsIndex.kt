@@ -39,6 +39,8 @@ internal object NotificationsIndex {
             R.string.notif_background_restricted_title,
             schedule,
             R.string.notif_background_restricted_subtitle,
+            // TV runs no background checks, so this row never exists there; search must not offer it.
+            availability = SettingAvailability.NotOnTv,
             revealVia = enabled.key,
         )
     val newVideos = entry("new_videos", R.string.notif_type_new_videos, types, R.string.notif_type_new_videos_subtitle)

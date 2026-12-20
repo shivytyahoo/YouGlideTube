@@ -333,13 +333,16 @@ class EnhancedPlayerManager private constructor() {
                             .toMedia3Metadata(),
                     adaptiveLadder =
                         AdaptiveLadder.forPreload(
-                            resolved.videoStream,
+                            // A standing manual request pins the preload ladder too, or the
+                            // decoder gate would drop the requested rung before promotion.
+                            resolved.videoStream ?: requestedPreloadPin(videoStreams),
                             videoStreams,
                             resolved.preferredCodec,
                             bandwidthMeter?.bitrateEstimate,
                             weakDevice = weakDevice,
                             familyOrder = tvCodecOrder,
                             decodes = decodesRung,
+                            displaySupportsHdr = qualityManager?.displaySupportsHdr ?: true,
                         ),
                     availableAudioStreams = resolved.audioStreams,
                 )
@@ -755,6 +758,9 @@ class EnhancedPlayerManager private constructor() {
         // that tops out at 1080p. Buffer/memory policy reads the heap separately.
         weakDevice = DeviceCapabilities.isWeakDevice(context) && !isTelevision()
         decodesRung = buildDecodesPredicate(context)
+        // The SABR warm/upgrade policy is decided here, once, from the real device: no
+        // later caller can bypass the low-RAM TV gate by omitting a context.
+        SabrPrewarm.initialize(context)
         if (isTelevision()) {
             // The TV codec order comes from hardware probes, not from the tallest height a
             // decoder merely claims: a family whose hardware decoder only manages 2160p30
@@ -763,10 +769,6 @@ class EnhancedPlayerManager private constructor() {
             tvCodecOrder = DeviceCapabilities.tvCodecOrder()
             tvMimeTypes = DeviceCapabilities.tvOrderedMimeTypes()
             io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor.tvPreferred = true
-            // On a low-RAM TV the background SABR upgrade after every direct extraction
-            // costs more than it saves; the ladder's explicit SABR fallback is untouched.
-            io.github.shivytyahoo.glidetube.player.stream.InnerTubeVideoStreamExtractor.backgroundSabrUpgradeAllowed =
-                SabrPrewarm.backgroundUpgradeAllowed(context)
         }
         trackSelector = playerFactory.createTrackSelector(context, videoSizeCap)
 
@@ -819,6 +821,7 @@ class EnhancedPlayerManager private constructor() {
         // A rung the hardware cannot decode is not a rung at all: Auto's ladder is filtered
         // to what a hardware decoder plays at the screen's size. Manual pins escape it.
         qualityManager?.decodesRung = decodesRung
+        qualityManager?.displaySupportsHdr = DeviceCapabilities.displaySupportsHdr(context)
 
         // Initialize error handler
         errorHandler =
@@ -1501,8 +1504,20 @@ class EnhancedPlayerManager private constructor() {
         // A switch before the load lands takes the reload path: nothing is multi-rung yet.
         qualityManager?.isMultiRungDashSource = false
 
-        // Quality selection: respect user preference
-        if (videoStream != null) {
+        // Quality selection: a standing viewer-tapped manual request wins over the
+        // preference, clamped to what this video offers; the request itself is kept
+        // for the next video. Otherwise the preference stream, else Auto.
+        val requestedStream =
+            if (!isLiveStream && localFilePath == null) {
+                qualityManager?.resolveRequestedManualStream()
+            } else {
+                null
+            }
+        if (requestedStream != null) {
+            currentVideoStream = requestedStream
+            qualityManager?.setCurrentStream(currentVideoStream)
+            qualityManager?.setManualMode(VideoCodecUtils.qualityHeightFromStream(requestedStream))
+        } else if (videoStream != null) {
             currentVideoStream = videoStream
             qualityManager?.setCurrentStream(currentVideoStream)
             qualityManager?.setManualMode(VideoCodecUtils.qualityHeightFromStream(videoStream))
@@ -1513,7 +1528,7 @@ class EnhancedPlayerManager private constructor() {
         }
         currentAudioStream = audioStream
 
-        val isAutoMode = (videoStream == null)
+        val isAutoMode = requestedStream == null && videoStream == null
 
         // Update state with available options
         _playerState.value =
@@ -2573,7 +2588,7 @@ class EnhancedPlayerManager private constructor() {
         val context = appContext ?: return false
         val prefs = PlayerPreferences(context)
         val preferredQuality =
-            if (NetworkState.isOnWifi(context)) {
+            if (NetworkState.isOnUnmeteredNetwork(context)) {
                 prefs.defaultQualityWifi.first()
             } else {
                 prefs.defaultQualityCellular.first()
@@ -2712,7 +2727,7 @@ class EnhancedPlayerManager private constructor() {
             val enrichedVideo = InnerTubeVideoMapper.videoFromResult(video.id, extraction, fallback = video)
             val prefs = PlayerPreferences(context)
             val preferredQuality =
-                if (NetworkState.isOnWifi(
+                if (NetworkState.isOnUnmeteredNetwork(
                         context,
                     )
                 ) {
@@ -2792,6 +2807,22 @@ class EnhancedPlayerManager private constructor() {
         return PreloadTarget(nextVideo, fromQueue)
     }
 
+    /**
+     * The stream a standing manual request pins a preload ladder around: the tallest rung
+     * at or below the request (lightest at that height), or the lowest above it. Null
+     * when no request stands, leaving the preload on Auto.
+     */
+    private fun requestedPreloadPin(streams: List<VideoStream>): VideoStream? {
+        val requested = qualityManager?.requestedManualHeight ?: return null
+        val heights = streams.map { QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) }
+        val target = heights.filter { it <= requested }.maxOrNull() ?: heights.minOrNull() ?: return null
+        return streams
+            .filter { QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) == target }
+            .minWithOrNull(
+                compareBy<VideoStream> { VideoCodecUtils.playbackCodecRank(it) }.thenBy { it.bitrate },
+            )
+    }
+
     private fun promotePreloadedItem() {
         val pre = preload.consume() ?: return
         autoNextLog("promotePreloadedItem ${pre.data.enrichedVideo.id} fromQueue=${pre.fromQueue}")
@@ -2831,13 +2862,14 @@ class EnhancedPlayerManager private constructor() {
         resetSubtitleDelayFor(data.enrichedVideo.id)
         val ladder =
             AdaptiveLadder.forPreload(
-                data.videoStream,
+                data.videoStream ?: requestedPreloadPin(availableVideoStreams),
                 availableVideoStreams,
                 data.preferredCodec,
                 bandwidthMeter?.bitrateEstimate,
                 weakDevice = weakDevice,
                 familyOrder = tvCodecOrder,
                 decodes = decodesRung,
+                displaySupportsHdr = qualityManager?.displaySupportsHdr ?: true,
             )
         currentVideoStream = data.videoStream ?: ladder.lastOrNull() ?: availableVideoStreams.firstOrNull()
         currentAudioStream = data.audioStream
@@ -2862,13 +2894,17 @@ class EnhancedPlayerManager private constructor() {
         qualityManager?.resetForNewVideo()
         qualityManager?.setAvailableStreams(availableVideoStreams)
         qualityManager?.preferredCodecKey = data.preferredCodec
+        // A standing manual request restores on the promoted video too, clamped to its
+        // rungs; the preload ladder was pinned around it so the rung is really loaded.
+        val requestedStream = qualityManager?.resolveRequestedManualStream()
+        if (requestedStream != null) currentVideoStream = requestedStream
         qualityManager?.setCurrentStream(currentVideoStream)
         qualityManager?.isAdaptiveLadderActive = AdaptiveDashManifest.build(ladder, data.durationSeconds) != null
         qualityManager?.isMultiRungDashSource = qualityManager?.isAdaptiveLadderActive == true
         qualityManager?.setLoadedLadder(if (qualityManager?.isAdaptiveLadderActive == true) ladder else emptyList())
         // Start-low, as in setStreams: the preloaded ladder's anchor is its top rung, so cap
         // the rendered rung at the capped pick before the promoted source plays.
-        if (data.videoStream == null && qualityManager?.isAdaptiveLadderActive == true) {
+        if (data.videoStream == null && requestedStream == null && qualityManager?.isAdaptiveLadderActive == true) {
             qualityManager?.selectSmartInitialQuality()?.let { capped ->
                 currentVideoStream = capped
                 qualityManager?.applyStartLowConstraint(capped)
@@ -2877,8 +2913,9 @@ class EnhancedPlayerManager private constructor() {
         if (qualityManager?.isAdaptiveLadderActive == true) {
             qualityManager?.logPlayStall(currentVideoId, currentVideoStream, -1L)
         }
-        if (data.videoStream != null) {
-            qualityManager?.setManualMode(VideoCodecUtils.qualityHeightFromStream(data.videoStream))
+        val pinnedStream = requestedStream ?: data.videoStream
+        if (pinnedStream != null) {
+            qualityManager?.setManualMode(VideoCodecUtils.qualityHeightFromStream(pinnedStream))
             // A pinned promotion plays the ladder too: pin the rendered rung, as in setStreams.
             qualityManager?.applyPinConstraint()
         }
@@ -2898,7 +2935,7 @@ class EnhancedPlayerManager private constructor() {
         )
         setAutoplayCandidates(data.enrichedVideo.id, data.relatedVideos, autoplayEnabled)
 
-        val isAutoMode = data.videoStream == null
+        val isAutoMode = data.videoStream == null && requestedStream == null
         _playerState.value =
             _playerState.value.copy(
                 currentVideoId = data.enrichedVideo.id,
@@ -3394,7 +3431,7 @@ class EnhancedPlayerManager private constructor() {
         // stall net still thinks this video is Auto and steps the rung down on a stall.
         // The anchor is the matching extracted stream when the ladder has one, so the
         // manager's current stream agrees with the rung actually playing.
-        qualityManager?.setManualMode(option.height)
+        qualityManager?.setManualMode(option.height, userRequested = true, codecKey = option.codecKey)
         availableVideoStreams
             .filter { QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) == option.height }
             .minWithOrNull(compareBy { if (VideoCodecUtils.codecKeyFromStream(it) == option.codecKey) 0 else 1 })
@@ -3530,7 +3567,11 @@ class EnhancedPlayerManager private constructor() {
                 .setForceHighestSupportedBitrate(true)
         }
         selector.setParameters(builder.build())
-        if (byUser) currentVideoId?.let { liveQualityPick = LiveQualityPick(it, height.coerceAtLeast(0)) }
+        if (byUser) {
+            currentVideoId?.let { liveQualityPick = LiveQualityPick(it, height.coerceAtLeast(0)) }
+            // A live tap is a manual request like any other; Auto clears the standing one.
+            if (height > 0) qualityManager?.recordManualRequest(height) else qualityManager?.clearManualRequest()
+        }
         _playerState.value =
             _playerState.value.copy(
                 currentQuality = if (height <= 0) 0 else height,
@@ -3688,7 +3729,8 @@ class EnhancedPlayerManager private constructor() {
             }
             if (resyncPausedVideo && p != null) {
                 resyncAfterSurfaceReattach(p)
-            } else if (
+            }
+            if (
                 p != null &&
                 VideoSurfacePolicy.shouldWatchFirstFrame(
                     wasSurfaceValid = wasSurfaceValid,
@@ -3698,6 +3740,8 @@ class EnhancedPlayerManager private constructor() {
                     surfaceChanged = surfaceChanged,
                 )
             ) {
+                // Armed even when paused: the watch waits through buffering/paused and
+                // only escalates once playback is ready and still has not drawn.
                 armSurfaceFirstFrameWatchdog(p)
             }
         }
@@ -3716,22 +3760,33 @@ class EnhancedPlayerManager private constructor() {
      */
     private fun armSurfaceFirstFrameWatchdog(p: ExoPlayer) {
         surfaceFirstFrameWatchdog?.cancel()
-        val attachStartedAtMs = pendingSurfaceFirstFrameStartedAtMs
+        val attachStartedAtMs = pendingSurfaceFirstFrameStartedAtMs.takeIf { it > 0L } ?: SystemClock.elapsedRealtime()
         surfaceFirstFrameWatchdog =
             scope.launch {
                 var attemptsSpent = 0
                 while (true) {
                     delay(SURFACE_FIRST_FRAME_TIMEOUT_MS)
                     // A first frame, a detach, or a newer attach all end this watch; only
-                    // the attach that armed it may be escalated by it.
-                    if (pendingSurfaceFirstFrameStartedAtMs == 0L ||
-                        pendingSurfaceFirstFrameStartedAtMs != attachStartedAtMs
-                    ) {
-                        return@launch
+                    // the attach that armed it may be escalated by it. Buffering or paused
+                    // is not a failure to draw: wait through it, rearming each check,
+                    // until the watch deadline — escalating there would flush a player
+                    // that simply has no frame to show yet.
+                    val action =
+                        VideoSurfacePolicy.firstFrameWatchAction(
+                            attachCurrent =
+                                pendingSurfaceFirstFrameStartedAtMs != 0L &&
+                                    pendingSurfaceFirstFrameStartedAtMs == attachStartedAtMs &&
+                                    player === p,
+                            surfaceValid = surfaceManager?.isSurfaceValid() == true,
+                            playbackState = p.playbackState,
+                            playWhenReady = p.playWhenReady,
+                            elapsedMs = SystemClock.elapsedRealtime() - attachStartedAtMs,
+                        )
+                    when (action) {
+                        VideoSurfacePolicy.FirstFrameWatchAction.STOP -> return@launch
+                        VideoSurfacePolicy.FirstFrameWatchAction.WAIT -> continue
+                        VideoSurfacePolicy.FirstFrameWatchAction.ESCALATE -> Unit
                     }
-                    if (player !== p) return@launch
-                    if (surfaceManager?.isSurfaceValid() != true) return@launch
-                    if (p.playbackState != Player.STATE_READY || !p.playWhenReady) return@launch
                     when (val escalation = VideoSurfacePolicy.firstFrameEscalation(attemptsSpent)) {
                         VideoSurfacePolicy.FirstFrameEscalation.FLUSH -> {
                             Log.w(

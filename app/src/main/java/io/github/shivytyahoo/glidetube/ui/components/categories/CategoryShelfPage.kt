@@ -29,6 +29,7 @@ internal fun CategoryShelfPage(
     onShortClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
     onShelfOpen: (FeedShelf) -> Unit,
+    focusShelfId: String? = null,
 ) {
     val actions =
         remember(onVideoClick, onShortClick, onPlaylistClick, onShelfOpen) {
@@ -50,5 +51,6 @@ internal fun CategoryShelfPage(
         topInset = 0.dp,
         actions = actions,
         showChannelInfo = true,
+        focusShelfId = focusShelfId,
     )
 }

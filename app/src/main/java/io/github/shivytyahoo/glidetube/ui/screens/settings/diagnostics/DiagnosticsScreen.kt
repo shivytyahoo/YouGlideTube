@@ -76,7 +76,7 @@ internal fun DiagnosticsScreen(
 
     // A search for clearing crashes lands on that row, which lives on the crashes tab.
     LaunchedEffect(highlight) {
-        if (highlight == DiagnosticsIndex.clearCrashes.key) tab = DiagnosticsTab.CRASHES
+        if (highlight?.split("|")?.contains(DiagnosticsIndex.clearCrashes.key) == true) tab = DiagnosticsTab.CRASHES
     }
     var dialog by rememberSaveable { mutableStateOf<DiagnosticsDialog?>(null) }
 
@@ -130,7 +130,8 @@ internal fun DiagnosticsScreen(
                             .setType("text/plain")
                             .putExtra(Intent.EXTRA_SUBJECT, subject)
                             .putExtra(Intent.EXTRA_TEXT, viewModel.report())
-                    context.startActivity(Intent.createChooser(send, shareTitle))
+                    io.github.shivytyahoo.glidetube.utils
+                        .launchExternalSafely(context, Intent.createChooser(send, shareTitle))
                 }
             })
             nav(

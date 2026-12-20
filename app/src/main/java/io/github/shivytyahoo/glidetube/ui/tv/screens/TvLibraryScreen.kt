@@ -30,6 +30,7 @@ import io.github.shivytyahoo.glidetube.ui.components.library.LibrarySection
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaKind
 import io.github.shivytyahoo.glidetube.ui.screens.library.LibrarySectionHeader
+import io.github.shivytyahoo.glidetube.ui.screens.library.LibrarySectionList
 import io.github.shivytyahoo.glidetube.ui.screens.library.LibrarySectionRow
 import io.github.shivytyahoo.glidetube.ui.screens.library.LibraryViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.library.libraryShelves
@@ -62,6 +63,7 @@ fun TvLibraryScreen(
     val separatePlaylistKinds by viewModel.separatePlaylistKinds.collectAsStateWithLifecycle()
     val isLibraryEmpty by viewModel.isLibraryEmpty.collectAsStateWithLifecycle()
     val hiddenSections by viewModel.hiddenSections.collectAsStateWithLifecycle()
+    val shelfPreviewsEnabled by viewModel.shelfPreviewsEnabled.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     // The phone Library reselected this way since 2026-11-12 (scroll up + force
     // refresh); TV Library is a separate screen and never had the listener, so a
@@ -80,7 +82,26 @@ fun TvLibraryScreen(
             verticalArrangement = Arrangement.spacedBy(ShelfSpacing),
         ) {
             val hidden = hiddenSections ?: return@LazyColumn
-            if (isLibraryEmpty) {
+            val contentSections = visibleContentSections(hidden, separatePlaylistKinds)
+            val settingsSections = visibleSettingsSections(hidden)
+            val openSection: (LibrarySection) -> Unit = { section ->
+                when (section) {
+                    LibrarySection.HISTORY -> onOpenHistory()
+                    LibrarySection.PLAYLISTS -> onOpenPlaylists(null)
+                    LibrarySection.VIDEO_PLAYLISTS -> onOpenPlaylists(MediaKind.Videos)
+                    LibrarySection.MUSIC_PLAYLISTS -> onOpenPlaylists(MediaKind.Music)
+                    LibrarySection.WATCH_LATER -> onOpenPlaylist(AccountPlaylistIds.WATCH_LATER)
+                    LibrarySection.LIKED_VIDEOS -> onOpenPlaylist(AccountPlaylistIds.LIKED_VIDEOS)
+                    LibrarySection.LIKED_MUSIC -> onOpenMusicPlaylist(AccountPlaylistIds.LIKED_MUSIC)
+                    LibrarySection.DOWNLOADS -> onOpenDownloads()
+                    LibrarySection.LOCAL_MEDIA -> onOpenLocalMedia()
+                    LibrarySection.SETTINGS -> onOpenSettings()
+                    else -> Unit
+                }
+            }
+            // The previews setting is honoured on TV too, and an empty library still
+            // shows its Local Media / Settings rows below instead of dropping them.
+            if (contentSections.isEmpty() && settingsSections.isEmpty()) {
                 item(key = "library-empty", contentType = "empty") {
                     GlideEmptyState(
                         title = stringResource(R.string.library_empty_title),
@@ -88,37 +109,36 @@ fun TvLibraryScreen(
                         icon = Icons.Outlined.VideoLibrary,
                     )
                 }
-                return@LazyColumn
+            } else if (shelfPreviewsEnabled && isLibraryEmpty) {
+                item(key = "library-empty", contentType = "empty") {
+                    GlideEmptyState(
+                        title = stringResource(R.string.library_empty_title),
+                        subtitle = stringResource(R.string.library_empty_body),
+                        icon = Icons.Outlined.VideoLibrary,
+                    )
+                }
+            } else if (shelfPreviewsEnabled) {
+                libraryShelves(
+                    viewModel = viewModel,
+                    sections = contentSections,
+                    onOpenSection = openSection,
+                    onVideoClick = onVideoClick,
+                    onMusicClick = onMusicClick,
+                    onPlaylistClick = onOpenPlaylist,
+                    onMusicPlaylistClick = onOpenMusicPlaylist,
+                    onDownloadedVideoClick = onDownloadedVideoClick,
+                    onDownloadedMusicClick = onDownloadedMusicClick,
+                )
+            } else if (contentSections.isNotEmpty()) {
+                item(key = "sections", contentType = "navigation-section") {
+                    val counts by viewModel.counts.collectAsStateWithLifecycle()
+                    LibrarySectionList(sections = contentSections, counts = counts, onOpenSection = openSection)
+                }
             }
-            libraryShelves(
-                viewModel = viewModel,
-                sections = visibleContentSections(hidden, separatePlaylistKinds),
-                onOpenSection = { section ->
-                    when (section) {
-                        LibrarySection.HISTORY -> onOpenHistory()
-                        LibrarySection.PLAYLISTS -> onOpenPlaylists(null)
-                        LibrarySection.VIDEO_PLAYLISTS -> onOpenPlaylists(MediaKind.Videos)
-                        LibrarySection.MUSIC_PLAYLISTS -> onOpenPlaylists(MediaKind.Music)
-                        LibrarySection.WATCH_LATER -> onOpenPlaylist(AccountPlaylistIds.WATCH_LATER)
-                        LibrarySection.LIKED_VIDEOS -> onOpenPlaylist(AccountPlaylistIds.LIKED_VIDEOS)
-                        LibrarySection.LIKED_MUSIC -> onOpenMusicPlaylist(AccountPlaylistIds.LIKED_MUSIC)
-                        LibrarySection.DOWNLOADS -> onOpenDownloads()
-                        LibrarySection.LOCAL_MEDIA -> onOpenLocalMedia()
-                        else -> Unit
-                    }
-                },
-                onVideoClick = onVideoClick,
-                onMusicClick = onMusicClick,
-                onPlaylistClick = onOpenPlaylist,
-                onMusicPlaylistClick = onOpenMusicPlaylist,
-                onDownloadedVideoClick = onDownloadedVideoClick,
-                onDownloadedMusicClick = onDownloadedMusicClick,
-            )
             // Local Media and Settings are settings sections, not content sections, so the
             // shelves above never list them — without these rows the TV Library has no way
             // into Local Media at all (2026-11-15), and the Library settings toggle for the
             // Settings section would do nothing on TV.
-            val settingsSections = visibleSettingsSections(hidden)
             if (settingsSections.isNotEmpty()) {
                 item(key = "library-settings", contentType = "settings") {
                     Column {

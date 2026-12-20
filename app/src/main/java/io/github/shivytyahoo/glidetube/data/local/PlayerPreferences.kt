@@ -1611,7 +1611,11 @@ class PlayerPreferences(
 
     /** The level for the network the device is on now, for work that has no composition to read it from. */
     suspend fun currentThumbnailQuality(): ThumbnailQuality =
-        ThumbnailQuality.effective(NetworkState.isOnWifi(context), thumbnailQualityWifi.first(), thumbnailQualityCellular.first())
+        ThumbnailQuality.effective(
+            NetworkState.isOnUnmeteredNetwork(context),
+            thumbnailQualityWifi.first(),
+            thumbnailQualityCellular.first(),
+        )
 
     val musicAudioQuality: Flow<MusicAudioQuality> =
         context.playerPreferencesDataStore.data

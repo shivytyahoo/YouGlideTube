@@ -104,6 +104,8 @@ fun GlideEmptyState(
     subtitle: String? = null,
     icon: ImageVector? = null,
     action: (@Composable () -> Unit)? = null,
+    /** A focusable way onward, so an empty state is never a dead end for the remote. */
+    onRetry: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -132,6 +134,11 @@ fun GlideEmptyState(
                 )
             }
             action?.invoke()
+            if (onRetry != null) {
+                Button(onClick = onRetry, modifier = Modifier.dpadFocusHighlight()) {
+                    Text(stringResource(R.string.action_retry))
+                }
+            }
         }
     }
 }

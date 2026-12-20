@@ -1,10 +1,14 @@
 # Changelog
 
-## 1.1.8 (Stable) — 2026-12-18
+## 1.1.8 (Stable) — 2026-12-20
 
+- Back from a video on TV now returns to Home with the mini player instead of reopening first-time setup after onboarding is complete
+- Full TV audit pass: Home shelves keep focus while scrolling endlessly and signed-in Home browses in rows, channel pages fit small TV screens, Search Shorts pages endlessly and focus lands on results, Watch error Retry and every utility button are reachable with the remote at every TV size, Shorts controls stay visible and on screen, playlists reorder with the remote, and Settings search lands on the row it found
+- Playback now follows the same method everywhere: the lightest stream at each quality, a real buffer cushion on phone and TV, Auto that can step down and climb back, refused streams recover at the same position, and a manually chosen quality stays locked — including 2160p and 4320p above the screen size
+- TV stays lighter in long sessions: playlist, channel and subscription lists keep a bounded window, previews stay small, and wired Ethernet TVs get full quality instead of being treated as mobile data
 - Home no longer stalls for minutes on a bad network moment: feed requests carry a short time budget with a single retry, name lookups are cached and time-bounded, duplicate requests share one call, guide and library preloads wait for Home, and returning to the app restarts a load that went stale in the background
 - Watch Later, Liked videos and Liked music load their videos again: the account session identity is captured and kept with the account, and an empty answer retries through the same views the site itself uses
-- Changing quality no longer throws the buffer away: every quality in every codec family stays in the loaded ladder, switches move inside it, and a manually chosen quality still stays locked — including 2160p and 4320p above the screen size
+- Changing quality no longer throws the buffer away: the lightest stream at each quality stays in one loaded ladder, switches move inside it, and a manually chosen quality still stays locked — including 2160p and 4320p above the screen size
 - Playback fetches segments the fast way, with the byte range in the request itself over keep-alive connections, and a refused segment retries the same range instead of breaking playback
 - Shorts no longer play sound over a frozen picture when the same Short loops (including inside a channel's Shorts) or auto-advances: the surface is rebound cleanly on every advance, a first-frame watchdog rebinds and then reloads a reel that plays without rendering, and the poster only lifts once a frame is actually on screen
 - Notifications come through the same inbox the site's bell uses, read and dismissed entries stay visible with the badge cleared, and the badge no longer re-posts on every change

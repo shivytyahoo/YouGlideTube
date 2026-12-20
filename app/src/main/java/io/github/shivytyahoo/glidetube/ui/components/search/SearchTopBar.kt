@@ -86,6 +86,7 @@ fun SearchTopBarActions(
     isGridMode: Boolean,
     onOpenFilters: () -> Unit,
     onToggleGridMode: () -> Unit,
+    showGridToggle: Boolean = true,
 ) {
     BadgedBox(
         badge = { if (activeFilterCount > 0) Badge { Text(activeFilterCount.toString()) } },
@@ -97,6 +98,7 @@ fun SearchTopBarActions(
             )
         }
     }
+    if (!showGridToggle) return
     IconButton(onClick = onToggleGridMode, modifier = Modifier.dpadFocusHighlight()) {
         Icon(
             imageVector = if (isGridMode) Icons.Rounded.ViewList else Icons.Rounded.GridView,

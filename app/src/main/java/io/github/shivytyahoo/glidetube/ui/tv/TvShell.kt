@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -106,7 +107,13 @@ fun TvShell(
         if (currentRoute != null && currentRoute in rootRoutes) lastRoot = currentRoute
     }
     val currentRoot = currentRoute?.takeIf { it in rootRoutes } ?: lastRoot
-    val isOnboarding = needsOnboarding && (currentRoute == null || currentRoute == "onboarding")
+    val backStack by navController.currentBackStack.collectAsStateWithLifecycle()
+    val isOnboarding =
+        tvOnboardingVisible(
+            needsOnboarding = needsOnboarding,
+            currentRoute = currentRoute,
+            backStackRoutes = backStack.map { it.destination.route?.substringBefore("?") },
+        )
     val miniPlayerShown = rememberUpdatedState(activeMusicTrack != null)
     // Phone pages pad their ends by these insets, so they scroll clear of the floating mini player here too.
     val bottomInsets =
@@ -347,6 +354,19 @@ fun TvShell(
         )
     }
 }
+
+/**
+ * Onboarding owns the shell only before browsing starts. A null current route while the
+ * shell is being restored over a browse back stack must not recreate the onboarding graph.
+ */
+internal fun tvOnboardingVisible(
+    needsOnboarding: Boolean,
+    currentRoute: String?,
+    backStackRoutes: List<String?>,
+): Boolean =
+    needsOnboarding &&
+        backStackRoutes.none { it != null && it != "onboarding" } &&
+        (currentRoute == null || currentRoute == "onboarding")
 
 private fun KeyEvent.isPress(key: Key): Boolean = this.key == key && type == KeyEventType.KeyDown
 

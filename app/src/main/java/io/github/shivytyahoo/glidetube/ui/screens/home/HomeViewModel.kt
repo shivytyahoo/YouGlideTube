@@ -209,8 +209,6 @@ class HomeViewModel
 
         private var subsBacklog: List<Video> = emptyList()
 
-        private var wave2Job: Job? = null
-
         @Volatile private var feedLoadStartedMs = 0L
         private var feedJob: Job? = null
         private var subsTopUpJob: Job? = null
@@ -469,7 +467,6 @@ class HomeViewModel
                 homePrefetchJob?.cancel()
             }
 
-            wave2Job?.cancel()
             savedInterestJob?.cancel()
             _uiState.update { it.copy(isLoadingMore = false) }
         }
@@ -548,7 +545,6 @@ class HomeViewModel
             var held: HeldPage? = null
             var allowRestart = true
             try {
-                wave2Job?.takeIf { it.isActive }?.join()
                 while (pagesLoaded < HOME_PREFETCH_MAX_PAGES_PER_RUN) {
                     val state = _uiState.value
                     val request = homePrefetchQueue.currentRequest(state.videos.size) ?: break
@@ -757,7 +753,6 @@ class HomeViewModel
         fun loadFlowFeed(forceRefresh: Boolean = false) {
             if (_uiState.value.isLoading && !forceRefresh) return
 
-            wave2Job?.cancel()
             feedJob?.cancel()
             subsTopUpJob?.cancel()
             visibleMetadataJob?.cancel()
@@ -1285,7 +1280,6 @@ class HomeViewModel
         /** Starts over, replacing a load already running: a changed setting must apply to the next feed. */
         private fun reloadFeed() {
             resetHomePrefetch()
-            wave2Job?.cancel()
             HomeFeedCache.clear()
             _uiState.update { it.copy(isRefreshing = true) }
             loadFlowFeed(forceRefresh = true)
@@ -1293,19 +1287,6 @@ class HomeViewModel
 
         fun retry() {
             resetHomePrefetch()
-            wave2Job?.cancel()
             loadFlowFeed(forceRefresh = true)
         }
-
-        private fun addUnique(
-            video: Video?,
-            targetList: MutableList<Video>,
-            channelCounts: MutableMap<String, Int>,
-            usedVideoIds: MutableSet<String>,
-            maxPerChannel: Int = 2,
-        ): Boolean = addUniqueVideo(video, targetList, channelCounts, usedVideoIds, maxPerChannel)
-
-        fun recordShelfImpressions(visibleIds: List<String>) = Unit
-
-        fun recordImpressions(visibleKeys: List<String>) = Unit
     }

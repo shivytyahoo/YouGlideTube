@@ -239,7 +239,7 @@ class VideoPlayerViewModel
          * Detect whether the device is currently on Wi-Fi.
          * Used to select the correct quality preference (Wi-Fi vs cellular).
          */
-        private fun detectIsWifi(): Boolean = NetworkState.isOnWifi(context)
+        private fun detectIsWifi(): Boolean = NetworkState.isOnUnmeteredNetwork(context)
 
         init {
             loads.start()

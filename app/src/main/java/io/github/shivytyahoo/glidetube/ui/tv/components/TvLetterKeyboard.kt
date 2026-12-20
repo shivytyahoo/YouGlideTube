@@ -62,6 +62,18 @@ internal fun tvLetterKeyHeight(
         .coerceIn(TvLetterKeyMinHeight, TvLetterKeyHeight)
 }
 
+/** The key width that fits six keys into [availableWidth], never wider than [preferred]. */
+internal fun tvLetterKeyWidth(
+    availableWidth: Dp,
+    preferred: Dp,
+    spacing: Dp,
+): Dp {
+    if (availableWidth == Dp.Infinity) return preferred
+    return ((availableWidth - spacing * 5) / 6).coerceIn(TvLetterKeyMinWidth, preferred)
+}
+
+private val TvLetterKeyMinWidth = 36.dp
+
 internal fun tvLetterKeySpacing(
     availableHeight: Dp,
     rowCount: Int,
@@ -105,6 +117,9 @@ internal fun TvLetterKeyboard(
     BoxWithConstraints(modifier = modifier) {
         val keyHeight = tvLetterKeyHeight(maxHeight, rowCount)
         val spacing = tvLetterKeySpacing(maxHeight, rowCount)
+        // Six keys and their gaps share the width on offer: at 640 dp the fixed 60 dp
+        // keys crowded out the suggestions beside them.
+        val scaledKeyWidth = tvLetterKeyWidth(maxWidth, keyWidth, spacing)
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(spacing),
@@ -117,7 +132,7 @@ internal fun TvLetterKeyboard(
                             label = shown.toString(),
                             modifier =
                                 Modifier
-                                    .width(keyWidth)
+                                    .width(scaledKeyWidth)
                                     .then(
                                         if (rowIndex == 0 && index == 0 && initialFocusRequester != null) {
                                             Modifier.focusRequester(initialFocusRequester)
@@ -136,7 +151,7 @@ internal fun TvLetterKeyboard(
                     punctuation.forEach { ch ->
                         TvLetterKey(
                             label = ch.toString(),
-                            modifier = Modifier.width(keyWidth),
+                            modifier = Modifier.width(scaledKeyWidth),
                             onClick = { onKey(ch) },
                             keyHeight = keyHeight,
                         )
@@ -146,7 +161,7 @@ internal fun TvLetterKeyboard(
             Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 TvLetterKey(
                     label = stringResource(R.string.search_key_space),
-                    modifier = Modifier.width(keyWidth * 2 + spacing),
+                    modifier = Modifier.width(scaledKeyWidth * 2 + spacing),
                     onClick = onSpace,
                     keyHeight = keyHeight,
                 )
@@ -158,13 +173,13 @@ internal fun TvLetterKeyboard(
                             modifier = Modifier.size(22.dp),
                         )
                     },
-                    modifier = Modifier.width(keyWidth * 2 + spacing),
+                    modifier = Modifier.width(scaledKeyWidth * 2 + spacing),
                     onClick = onBackspace,
                     keyHeight = keyHeight,
                 )
                 TvLetterKey(
                     label = stringResource(R.string.clear),
-                    modifier = Modifier.width(keyWidth * 2 + spacing),
+                    modifier = Modifier.width(scaledKeyWidth * 2 + spacing),
                     onClick = onClear,
                     keyHeight = keyHeight,
                 )
@@ -176,7 +191,7 @@ internal fun TvLetterKeyboard(
                             stringResource(
                                 if (uppercase) R.string.tv_keyboard_lowercase else R.string.tv_keyboard_uppercase,
                             ),
-                        modifier = Modifier.width(keyWidth * 2 + spacing),
+                        modifier = Modifier.width(scaledKeyWidth * 2 + spacing),
                         onClick = { uppercase = !uppercase },
                         keyHeight = keyHeight,
                     )
@@ -186,9 +201,9 @@ internal fun TvLetterKeyboard(
                     modifier =
                         Modifier.width(
                             if (allowCaseToggle) {
-                                keyWidth * 4 + spacing * 3
+                                scaledKeyWidth * 4 + spacing * 3
                             } else {
-                                keyWidth * 6 + spacing * 5
+                                scaledKeyWidth * 6 + spacing * 5
                             },
                         ),
                     onClick = onSubmit,

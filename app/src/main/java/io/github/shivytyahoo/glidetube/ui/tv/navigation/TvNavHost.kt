@@ -116,6 +116,7 @@ fun TvNavHost(
                 ) {
                     OnboardingScreen(
                         onComplete = {
+                            navController.graph.setStartDestination(onboardingTargetRoute)
                             navController.navigate(onboardingTargetRoute) {
                                 popUpTo("onboarding") { inclusive = true }
                             }

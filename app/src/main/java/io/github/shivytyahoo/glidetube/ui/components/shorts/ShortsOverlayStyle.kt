@@ -18,7 +18,15 @@ internal data class ShortsOverlayStyle(
     val toastOnSave: Boolean,
 ) {
     companion object {
-        fun from(mode: ShortsPlayerUiMode): ShortsOverlayStyle =
+        /**
+         * On a D-pad surface the chrome is always visible and remote-reachable: the
+         * on-demand style waits for a centre tap a remote cannot make, which would
+         * leave every rail and metadata action unreachable.
+         */
+        fun from(
+            mode: ShortsPlayerUiMode,
+            dpadEnabled: Boolean = false,
+        ): ShortsOverlayStyle =
             when (mode) {
                 ShortsPlayerUiMode.DEFAULT -> {
                     ShortsOverlayStyle(
@@ -42,7 +50,7 @@ internal data class ShortsOverlayStyle(
                     ShortsOverlayStyle(
                         showRailLabels = true,
                         subscribeControl = ShortsSubscribeControl.Button,
-                        controlsOnDemand = true,
+                        controlsOnDemand = !dpadEnabled,
                         toastOnSave = false,
                     )
                 }

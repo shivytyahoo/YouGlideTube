@@ -69,3 +69,21 @@ internal data class HomeChipsState(
 ) {
     val isAll: Boolean get() = selected == HomeChip.All.key
 }
+
+/**
+ * Whether a restored chip selection survives publishing the chip row. On a cold start
+ * the saved selection is restored before the server chips arrive, so a topic selection
+ * is not in the row yet: resetting it to All there lost the restore every launch. The
+ * selection is kept while the server chips are still outstanding, and once they land
+ * it is kept only if it resolves — a topic the server no longer offers falls back.
+ */
+internal fun keepRestoredChipSelection(
+    selectedKey: String,
+    rowKeys: Set<String>,
+    resolvable: Boolean,
+    serverChipsArrived: Boolean,
+): Boolean =
+    selectedKey == HomeChip.All.key ||
+        selectedKey in rowKeys ||
+        resolvable ||
+        !serverChipsArrived

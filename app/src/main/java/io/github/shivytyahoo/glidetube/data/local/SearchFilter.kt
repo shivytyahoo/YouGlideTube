@@ -19,16 +19,48 @@ data class SearchFilter(
     val isDefault: Boolean
         get() = this == DEFAULT
 
-    /** How many narrowing choices are active, for the badge on the filter button. */
+    /** True while the type carries videos, so the video-only choices below can apply. */
+    val supportsVideoFilters: Boolean
+        get() = contentType != ContentType.CHANNELS && contentType != ContentType.PLAYLISTS
+
+    /**
+     * How many narrowing choices are active, for the badge on the filter button. The
+     * video-only choices count only while they can apply: a Channels or Playlists search
+     * must not badge duration, date, watched or feature picks it is ignoring.
+     */
     val activeCount: Int
         get() =
             listOf(
                 contentType != ContentType.ALL,
-                duration != Duration.ANY,
-                uploadDate != UploadDate.ANY,
                 sortType != SortType.RELEVANCE,
-                watchState != WatchState.ANY,
-            ).count { it } + features.size
+            ).count { it } +
+                if (supportsVideoFilters) {
+                    listOf(
+                        duration != Duration.ANY,
+                        uploadDate != UploadDate.ANY,
+                        watchState != WatchState.ANY,
+                    ).count { it } + features.size
+                } else {
+                    0
+                }
+
+    /**
+     * The same filter under a new type. Switching to Channels or Playlists clears the
+     * video-only choices instead of carrying them invisibly: they neither apply there
+     * nor come back when the type changes again.
+     */
+    fun withContentType(type: ContentType): SearchFilter =
+        if (type == ContentType.CHANNELS || type == ContentType.PLAYLISTS) {
+            copy(
+                contentType = type,
+                duration = Duration.ANY,
+                uploadDate = UploadDate.ANY,
+                features = emptySet(),
+                watchState = WatchState.ANY,
+            )
+        } else {
+            copy(contentType = type)
+        }
 
     companion object {
         val DEFAULT = SearchFilter()

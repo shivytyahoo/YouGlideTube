@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
@@ -34,7 +35,6 @@ import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerCommentsUiS
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerScreenState
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerSheet
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import io.github.shivytyahoo.glidetube.utils.youtubeWatchUrl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -122,7 +122,8 @@ internal fun VideoInfoContent(
         dislikeCount = uiState.dislikeCount?.plus(uiState.dislikeCountDelta)?.coerceAtLeast(0),
         onLikeClick = {
             if (!YouTube.isSignedIn()) {
-                context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                    .launchGoogleSignIn(context)
             } else {
                 val thumbnailUrl = video.thumbnailUrl
 
@@ -144,7 +145,8 @@ internal fun VideoInfoContent(
         },
         onDislikeClick = {
             if (!YouTube.isSignedIn()) {
-                context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                    .launchGoogleSignIn(context)
             } else {
                 when (uiState.likeState) {
                     "DISLIKED" -> viewModel.removeLikeState(video.id)
@@ -154,7 +156,8 @@ internal fun VideoInfoContent(
         },
         onSubscribeClick = {
             if (!YouTube.isSignedIn()) {
-                context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                    .launchGoogleSignIn(context)
             } else {
                 val channelThumbSafe =
                     uiState.channelAvatarUrl?.takeIf { it.isNotEmpty() }
@@ -175,6 +178,7 @@ internal fun VideoInfoContent(
                         snackbarHostState.showSnackbar(
                             message,
                             actionLabel = if (uiState.isSubscribed) context.getString(R.string.undo) else null,
+                            duration = SnackbarDuration.Long,
                         )
 
                     if (result == SnackbarResult.ActionPerformed && uiState.isSubscribed) {
@@ -185,7 +189,8 @@ internal fun VideoInfoContent(
         },
         onUnsubscribeClick = {
             if (!YouTube.isSignedIn()) {
-                context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                    .launchGoogleSignIn(context)
             } else {
                 val channelThumbSafe =
                     uiState.channelAvatarUrl?.takeIf { it.isNotEmpty() }

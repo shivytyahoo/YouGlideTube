@@ -154,7 +154,9 @@ private fun SignInPromptCard() {
     ) {
         androidx.compose.foundation.layout.Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            verticalArrangement =
+                androidx.compose.foundation.layout.Arrangement
+                    .spacedBy(8.dp),
         ) {
             Text(
                 text = stringResource(R.string.onboarding_channels_signin_prompt),
@@ -162,12 +164,8 @@ private fun SignInPromptCard() {
             )
             androidx.compose.material3.TextButton(
                 onClick = {
-                    context.startActivity(
-                        android.content.Intent(
-                            context,
-                            io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity::class.java,
-                        ),
-                    )
+                    io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                        .launchGoogleSignIn(context)
                 },
             ) {
                 Text(stringResource(R.string.sign_in))

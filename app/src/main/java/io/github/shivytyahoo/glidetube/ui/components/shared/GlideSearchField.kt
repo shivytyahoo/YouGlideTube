@@ -39,6 +39,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -79,6 +80,8 @@ fun GlideSearchField(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
     releaseFocusWithKeyboard: Boolean = false,
+    /** False where the field is only a doorway to another search surface (TV guest home). */
+    fieldFocusable: Boolean = true,
 ) {
     if (releaseFocusWithKeyboard) ReleaseFocusWhenKeyboardCloses()
     val dpad = LocalDpadNavigation.current
@@ -122,6 +125,7 @@ fun GlideSearchField(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .then(if (fieldFocusable) Modifier else Modifier.focusProperties { canFocus = false })
                             .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                             .onFocusChanged { if (it.isFocused) onFieldFocused() }
                             // A tap raises the keyboard on its own; a remote's OK has to ask the platform for it, as
@@ -199,6 +203,7 @@ fun GlideSearchField(
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
     releaseFocusWithKeyboard: Boolean = false,
+    fieldFocusable: Boolean = true,
 ) {
     val state = remember { TextFieldState(initialText = query) }
     val echoes = remember { QueryEchoFilter() }
@@ -230,6 +235,7 @@ fun GlideSearchField(
         leadingIcon = leadingIcon,
         trailingContent = trailingContent,
         releaseFocusWithKeyboard = releaseFocusWithKeyboard,
+        fieldFocusable = fieldFocusable,
     )
 }
 

@@ -180,4 +180,60 @@ class VideoSurfacePolicyTest {
         assertThat(VideoSurfacePolicy.firstFrameEscalation(3))
             .isEqualTo(VideoSurfacePolicy.FirstFrameEscalation.GIVE_UP)
     }
+
+    @Test
+    fun `the first-frame watch waits through buffering and paused`() {
+        for (state in listOf(Player.STATE_BUFFERING, Player.STATE_IDLE, Player.STATE_ENDED)) {
+            assertThat(
+                VideoSurfacePolicy.firstFrameWatchAction(
+                    attachCurrent = true,
+                    surfaceValid = true,
+                    playbackState = state,
+                    playWhenReady = true,
+                    elapsedMs = 5_000L,
+                ),
+            ).isEqualTo(VideoSurfacePolicy.FirstFrameWatchAction.WAIT)
+        }
+        assertThat(
+            VideoSurfacePolicy.firstFrameWatchAction(
+                attachCurrent = true,
+                surfaceValid = true,
+                playbackState = Player.STATE_READY,
+                playWhenReady = false,
+                elapsedMs = 5_000L,
+            ),
+        ).isEqualTo(VideoSurfacePolicy.FirstFrameWatchAction.WAIT)
+    }
+
+    @Test
+    fun `the first-frame watch escalates only when ready and playing`() {
+        assertThat(
+            VideoSurfacePolicy.firstFrameWatchAction(
+                attachCurrent = true,
+                surfaceValid = true,
+                playbackState = Player.STATE_READY,
+                playWhenReady = true,
+                elapsedMs = 5_000L,
+            ),
+        ).isEqualTo(VideoSurfacePolicy.FirstFrameWatchAction.ESCALATE)
+    }
+
+    @Test
+    fun `the first-frame watch stops on a stale attach, invalid surface, or deadline`() {
+        assertThat(
+            VideoSurfacePolicy.firstFrameWatchAction(false, true, Player.STATE_READY, true, 5_000L),
+        ).isEqualTo(VideoSurfacePolicy.FirstFrameWatchAction.STOP)
+        assertThat(
+            VideoSurfacePolicy.firstFrameWatchAction(true, false, Player.STATE_READY, true, 5_000L),
+        ).isEqualTo(VideoSurfacePolicy.FirstFrameWatchAction.STOP)
+        assertThat(
+            VideoSurfacePolicy.firstFrameWatchAction(
+                true,
+                true,
+                Player.STATE_BUFFERING,
+                true,
+                VideoSurfacePolicy.FIRST_FRAME_WATCH_DEADLINE_MS + 1,
+            ),
+        ).isEqualTo(VideoSurfacePolicy.FirstFrameWatchAction.STOP)
+    }
 }

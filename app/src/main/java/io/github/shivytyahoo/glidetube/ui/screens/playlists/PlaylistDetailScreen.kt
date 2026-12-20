@@ -39,6 +39,7 @@ import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistHeaderPane
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistSearchBar
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistSortChip
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistSortOrder
+import io.github.shivytyahoo.glidetube.ui.components.library.sortedForPlaylist
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSelectionAction
@@ -77,10 +78,6 @@ fun PlaylistDetailScreen(
     val isSearching = searchQuery != null
     val shownVideos =
         remember(displayVideos, searchQuery) { displayVideos.filterBySearch(searchQuery.orEmpty()) { "${it.title} ${it.channelName}" } }
-    val positions =
-        remember(displayVideos, isSearching) {
-            if (isSearching) displayVideos.withIndex().associate { (index, video) -> video.id to index + 1 } else emptyMap()
-        }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val panes = rememberFlowPaneState()
@@ -135,19 +132,30 @@ fun PlaylistDetailScreen(
             downloadBatch,
             isDownloaded = downloadedCollection?.isComplete == true,
         )
+
+    // Play-all, shuffle and the queue need the whole list: on TV the remaining
+    // pages are fetched now, when the user asks, not when the page opened.
+    fun playWholePlaylist(
+        startVideoId: String?,
+        shuffle: Boolean,
+    ) {
+        if (displayVideos.isEmpty()) return
+        scope.launch {
+            val videos = viewModel.ensureCompleteVideos().sortedForPlaylist(sortOrder)
+            if (videos.isEmpty()) return@launch
+            val startIndex =
+                when {
+                    shuffle -> videos.indices.random()
+                    startVideoId != null -> videos.indexOfFirst { it.id == startVideoId }.coerceAtLeast(0)
+                    else -> 0
+                }
+            onPlayPlaylist(videos, startIndex, shuffle, uiState.playlistName)
+        }
+    }
     val headerActions =
         PlaylistHeaderActions(
-            onPlayAll = { if (displayVideos.isNotEmpty()) onPlayPlaylist(displayVideos, 0, false, uiState.playlistName) },
-            onShuffle = {
-                if (displayVideos.isNotEmpty()) {
-                    onPlayPlaylist(
-                        displayVideos,
-                        displayVideos.indices.random(),
-                        true,
-                        uiState.playlistName,
-                    )
-                }
-            },
+            onPlayAll = { playWholePlaylist(startVideoId = null, shuffle = false) },
+            onShuffle = { playWholePlaylist(startVideoId = null, shuffle = true) },
             onSaveToggle = { if (uiState.isSaved) viewModel.unsaveFromLibrary() else viewModel.saveToLibrary() },
             onAddAll = { dialog = PlaylistDialog.AddAll },
             onShare = {
@@ -221,16 +229,25 @@ fun PlaylistDetailScreen(
                                     searchQuery = searchQuery.orEmpty(),
                                 ),
                             isLoadingMore = uiState.isLoadingMore,
+                            hasMorePages = uiState.hasMorePages,
+                            onLoadMore = viewModel::loadMore,
                             listState = listState,
                             reorderState = reorderState,
                             onVideoClick = { index, video ->
                                 if (selectionMode) {
                                     selectedIds = if (video.id in selectedIds) selectedIds - video.id else selectedIds + video.id
                                 } else {
-                                    onPlayPlaylist(displayVideos, positions[video.id]?.minus(1) ?: index, false, uiState.playlistName)
+                                    playWholePlaylist(startVideoId = video.id, shuffle = false)
                                 }
                             },
                             onRemove = { viewModel.removeVideo(it.id) },
+                            onMove = { from, to ->
+                                if (to in displayVideos.indices) {
+                                    val moved = displayVideos.toMutableList().apply { add(to, removeAt(from)) }
+                                    displayVideos = moved
+                                    viewModel.reorderVideos(moved.map { it.id })
+                                }
+                            },
                             header = header,
                         )
                     }

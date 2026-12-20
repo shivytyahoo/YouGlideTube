@@ -29,7 +29,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalThumbnailQuality
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionsViewModel
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.sharedQuickActionsViewModel
-import io.github.shivytyahoo.glidetube.ui.utils.rememberIsOnWifi
+import io.github.shivytyahoo.glidetube.ui.utils.rememberIsOnUnmeteredNetwork
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -164,7 +164,7 @@ fun ProvideVideoCardState(
                 .distinctUntilChanged()
         }
     val thumbnailQualities by thumbnailQualitiesFlow.collectAsStateWithLifecycle(null)
-    val isWifi = rememberIsOnWifi()
+    val isWifi = rememberIsOnUnmeteredNetwork()
     val thumbnailQuality = thumbnailQualities?.let { (wifi, cellular) -> ThumbnailQuality.effective(isWifi, wifi, cellular) }
 
     val progressFlow =

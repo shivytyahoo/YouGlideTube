@@ -107,6 +107,10 @@ internal fun NotificationsScreen(
                         items =
                             listOf(
                                 GlideTopBarMenuItem(
+                                    label = stringResource(R.string.action_refresh),
+                                    onClick = { viewModel.refresh() },
+                                ),
+                                GlideTopBarMenuItem(
                                     label = stringResource(R.string.notifications_mark_all_read),
                                     enabled = entries.any { !it.read },
                                     onClick = { viewModel.markAllRead() },

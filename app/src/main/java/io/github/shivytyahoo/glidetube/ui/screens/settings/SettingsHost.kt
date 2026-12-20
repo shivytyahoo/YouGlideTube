@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import io.github.shivytyahoo.glidetube.ui.components.layout.rememberFlowPaneScaffoldDirective
+import io.github.shivytyahoo.glidetube.ui.components.settings.SettingEntry
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsDestination
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsTarget
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
@@ -65,7 +66,16 @@ fun SettingsHost(
             navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded
     val current = stack.lastOrNull()?.let(SettingsTarget::decode) ?: SettingsTarget(SettingsDestination.APPEARANCE)
 
-    fun open(target: SettingsTarget) {
+    fun open(rawTarget: SettingsTarget) {
+        // Stamp each opening so repeating the same search result lands again: without
+        // it the highlight string is unchanged and the page never re-scrolls or re-focuses.
+        val target =
+            rawTarget.copy(
+                highlight =
+                    rawTarget.highlight?.let {
+                        "$it${SettingEntry.REVEAL_SEPARATOR}open${System.nanoTime()}"
+                    },
+            )
         // A new page takes focus as it enters; the one already open beside the list has to be asked.
         if (dpad && twoPane && target.destination == current.destination) pageFocus.requestFocus()
         stack = target.destination.path

@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -96,6 +97,17 @@ fun GlideTopBarOverflow(
 ) {
     if (items.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
+    val firstItemFocus =
+        remember {
+            androidx.compose.ui.focus
+                .FocusRequester()
+        }
+    androidx.compose.runtime.LaunchedEffect(expanded) {
+        if (expanded) {
+            androidx.compose.runtime.withFrameNanos {}
+            runCatching { firstItemFocus.requestFocus() }
+        }
+    }
 
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }, modifier = Modifier.dpadFocusHighlight()) {
@@ -108,6 +120,7 @@ fun GlideTopBarOverflow(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
+            val firstEnabled = items.firstOrNull { it.enabled }
             items.forEach { item ->
                 DropdownMenuItem(
                     text = { Text(item.label) },
@@ -120,7 +133,15 @@ fun GlideTopBarOverflow(
                         expanded = false
                         item.onClick()
                     },
-                    modifier = Modifier.dpadFocusHighlight(),
+                    modifier =
+                        Modifier
+                            .then(
+                                if (item === firstEnabled) {
+                                    Modifier.focusRequester(firstItemFocus)
+                                } else {
+                                    Modifier
+                                },
+                            ).dpadFocusHighlight(),
                 )
             }
         }

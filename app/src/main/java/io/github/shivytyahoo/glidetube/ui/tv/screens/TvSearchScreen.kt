@@ -13,6 +13,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -53,6 +54,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.paging.compose.collectAsLazyPagingItems
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
+import io.github.shivytyahoo.glidetube.data.local.SearchFilter
 import io.github.shivytyahoo.glidetube.data.local.availableWith
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.model.Playlist
@@ -85,9 +88,11 @@ import kotlinx.coroutines.flow.drop
 private val KindSelectorWidth = 320.dp
 
 /**
- * TV search: the query, voice search and the Videos and Music switch across the top, the phone's
- * suggestions and results under them. OK on the field raises the system keyboard, which types in
- * every language. Both kinds read the one query, so switching kind keeps what was typed.
+ * TV search: the query, voice search and the Videos and Music switch across the top, the
+ * letter keyboard and suggestions while typing, and the results under them. The system
+ * keyboard is opt-in only — OK on the field raises it — and never appears on entry, on
+ * submit, or on returning from a result. Both kinds read the one query, so switching
+ * kind keeps what was typed.
  */
 @Composable
 fun TvSearchScreen(
@@ -133,6 +138,10 @@ fun TvSearchScreen(
         mutableStateOf(initialKind == MediaKind.Music && initialQuery.isBlank())
     }
     var showFilters by remember { mutableStateOf(false) }
+    // Submitting (typed, suggestion, history or voice) lands the remote on the results'
+    // first stop, the filter bar, instead of leaving it on the field or the keyboard.
+    val resultsFocus = remember { FocusRequester() }
+    var focusResultsPending by remember { mutableStateOf(false) }
 
     // As on the phone: a query edited over finished results goes back to those results first.
     BackHandler(enabled = kind != MediaKind.Music && state.isTyping && uiState.query.isNotBlank()) { state.stopTyping() }
@@ -155,7 +164,17 @@ fun TvSearchScreen(
             musicViewModel.performSearch(query)
         } else {
             submitVideo(query, uiState.filters)
+            if (query.isNotBlank()) focusResultsPending = true
         }
+    }
+
+    fun submitPicked(
+        query: String,
+        filters: SearchFilter,
+    ) {
+        softwareKeyboard?.hide()
+        submitVideo(query, filters)
+        if (query.isNotBlank()) focusResultsPending = true
     }
 
     fun clearQuery() {
@@ -177,19 +196,28 @@ fun TvSearchScreen(
         softwareKeyboard?.hide()
     }
 
-    // The phone's search page focuses its field on entry and marks typing when the field
-    // takes focus; this page never wired either, so on TV the remote's focus started on
-    // the rail, the field never asked the system for the keyboard, and the suggestions
-    // state never flipped. Wire both, and raise the keyboard as the screen opens — on a
-    // TV the keyboard is how you type, so it should be there waiting. A query carried in
-    // already has its results, so the keyboard stays down for that arrival.
     val fieldFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
-        runCatching { fieldFocus.requestFocus() }
-        if (initialQuery.isBlank()) {
-            delay(250)
-            runCatching { softwareKeyboard?.show() }
+        // Entry and return-from-a-result share this effect: with results already up,
+        // focus goes back to them; with none, to the field. The system keyboard is
+        // never raised here — typing is the letter keyboard, and OK on the field is
+        // the deliberate way to ask for the system one.
+        if (uiState.query.isNotBlank() && !state.isTyping) {
+            focusResultsPending = true
+        } else {
+            runCatching { fieldFocus.requestFocus() }
         }
+    }
+    LaunchedEffect(focusResultsPending, state.isTyping, uiState.query) {
+        if (!focusResultsPending || state.isTyping || uiState.query.isBlank()) return@LaunchedEffect
+        repeat(RESULTS_FOCUS_ATTEMPTS) {
+            if (runCatching { resultsFocus.requestFocus() }.getOrDefault(false)) {
+                focusResultsPending = false
+                return@LaunchedEffect
+            }
+            delay(RESULTS_FOCUS_RETRY_MS)
+        }
+        focusResultsPending = false
     }
 
     // A query carried in from elsewhere (a hashtag tap, a search link) runs once, exactly
@@ -320,70 +348,76 @@ fun TvSearchScreen(
 
     TvScreenFrame(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = SearchBarHorizontalPadding),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                GlideSearchField(
-                    state = text,
-                    placeholder = stringResource(R.string.search_videos_channels_placeholder),
-                    onSearch = { submit() },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .onPreviewKeyEvent { event ->
-                                // Focus alone must not reopen typing on TV: the shell hands
-                                // focus back to this field whenever the content under it
-                                // loses focus (a submitted search included), and reading that
-                                // as "start typing" bounced every attempt to open a result
-                                // straight back to the keyboard. OK on the field is the
-                                // deliberate way back into typing.
-                                if (
-                                    event.key == Key.DirectionCenter &&
-                                    event.type == KeyEventType.KeyUp &&
-                                    !(if (kind == MediaKind.Music) musicTyping else state.isTyping)
-                                ) {
-                                    if (kind == MediaKind.Music) musicTyping = true else state.startTyping()
-                                    true
-                                } else {
-                                    false
-                                }
-                            },
-                    focusRequester = fieldFocus,
-                )
-                TvIconButton(
-                    icon = Icons.Rounded.Mic,
-                    contentDescription = stringResource(R.string.voice_search_cd),
-                    active = listening,
-                    onClick = { onMicClick() },
-                )
-                if (kind != MediaKind.Music && uiState.query.isNotBlank() && !state.isTyping) {
-                    SearchTopBarActions(
-                        activeFilterCount = uiState.filters.activeCount,
-                        isGridMode = state.isGridMode,
-                        onOpenFilters = { showFilters = true },
-                        onToggleGridMode = state::toggleGridMode,
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                // At 640 dp wide the fixed 320 dp kind switch starved the field; it shrinks
+                // with the panel so the query stays readable.
+                val kindSelectorWidth = if (maxWidth < 760.dp) 216.dp else KindSelectorWidth
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SearchBarHorizontalPadding),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    GlideSearchField(
+                        state = text,
+                        placeholder = stringResource(R.string.search_videos_channels_placeholder),
+                        onSearch = { submit() },
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .onPreviewKeyEvent { event ->
+                                    // Focus alone must not reopen typing on TV: the shell hands
+                                    // focus back to this field whenever the content under it
+                                    // loses focus (a submitted search included), and reading that
+                                    // as "start typing" bounced every attempt to open a result
+                                    // straight back to the keyboard. OK on the field is the
+                                    // deliberate way back into typing.
+                                    if (
+                                        event.key == Key.DirectionCenter &&
+                                        event.type == KeyEventType.KeyUp &&
+                                        !(if (kind == MediaKind.Music) musicTyping else state.isTyping)
+                                    ) {
+                                        if (kind == MediaKind.Music) musicTyping = true else state.startTyping()
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                },
+                        focusRequester = fieldFocus,
+                    )
+                    TvIconButton(
+                        icon = Icons.Rounded.Mic,
+                        contentDescription = stringResource(R.string.voice_search_cd),
+                        active = listening,
+                        onClick = { onMicClick() },
+                    )
+                    if (kind != MediaKind.Music && uiState.query.isNotBlank() && !state.isTyping) {
+                        SearchTopBarActions(
+                            activeFilterCount = uiState.filters.activeCount,
+                            isGridMode = false,
+                            onOpenFilters = { showFilters = true },
+                            onToggleGridMode = {},
+                            showGridToggle = false,
+                        )
+                    }
+                    GlideConnectedToggleGroup(
+                        options = kinds,
+                        selected = kind,
+                        onSelected = { picked ->
+                            kind = picked
+                            if (picked == MediaKind.Music) {
+                                // Keep what was typed: hand the field to music, and show the
+                                // keyboard unless those exact results are already up.
+                                musicViewModel.onQueryChange(text.text.toString())
+                                musicTyping =
+                                    !musicUiState.isSearching ||
+                                    text.text.toString() != musicViewModel.query.value
+                            } else if (text.text.toString() != uiState.query) {
+                                state.startTyping()
+                            }
+                        },
+                        modifier = Modifier.width(kindSelectorWidth),
                     )
                 }
-                GlideConnectedToggleGroup(
-                    options = kinds,
-                    selected = kind,
-                    onSelected = { picked ->
-                        kind = picked
-                        if (picked == MediaKind.Music) {
-                            // Keep what was typed: hand the field to music, and show the
-                            // keyboard unless those exact results are already up.
-                            musicViewModel.onQueryChange(text.text.toString())
-                            musicTyping =
-                                !musicUiState.isSearching ||
-                                text.text.toString() != musicViewModel.query.value
-                        } else if (text.text.toString() != uiState.query) {
-                            state.startTyping()
-                        }
-                    },
-                    modifier = Modifier.width(KindSelectorWidth),
-                )
             }
             // Typing on a TV cannot rest on the system keyboard: some TVs never raise it for
             // a remote-focused field (this one included — two builds of focus fixes did not
@@ -398,6 +432,7 @@ fun TvSearchScreen(
                         horizontalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
                         TvLetterKeyboard(
+                            modifier = Modifier.fillMaxWidth(0.52f),
                             onKey = { ch -> text.setTextAndPlaceCursorAtEnd(text.text.toString() + ch) },
                             onSpace = { text.setTextAndPlaceCursorAtEnd(text.text.toString() + " ") },
                             onBackspace = {
@@ -444,6 +479,7 @@ fun TvSearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     TvLetterKeyboard(
+                        modifier = Modifier.fillMaxWidth(0.52f),
                         onKey = { ch -> text.setTextAndPlaceCursorAtEnd(text.text.toString() + ch) },
                         onSpace = { text.setTextAndPlaceCursorAtEnd(text.text.toString() + " ") },
                         onBackspace = {
@@ -461,11 +497,11 @@ fun TvSearchScreen(
                         suggestions = state.suggestions,
                         onSubmit = { suggestion ->
                             text.setTextAndPlaceCursorAtEnd(suggestion)
-                            submitVideo(suggestion, uiState.filters)
+                            submitPicked(suggestion, uiState.filters)
                         },
                         onHistorySelect = { item ->
                             text.setTextAndPlaceCursorAtEnd(item.query)
-                            submitVideo(item.query, item.filters?.availableWith(shortsEnabled) ?: uiState.filters)
+                            submitPicked(item.query, item.filters?.availableWith(shortsEnabled) ?: uiState.filters)
                         },
                         onFill = text::setTextAndPlaceCursorAtEnd,
                         onDeleteHistoryItem = state::deleteHistoryItem,
@@ -480,8 +516,10 @@ fun TvSearchScreen(
                     viewModel = viewModel,
                     filters = uiState.filters,
                     shortsEnabled = shortsEnabled,
-                    isGridMode = state.isGridMode,
-                    feedColumns = state.feedColumns,
+                    // TV results are always the grid; the phone's list mode and column
+                    // count do not leak onto the panel.
+                    isGridMode = false,
+                    feedColumns = HomeFeedColumns.AUTO,
                     pagingItems = pagingItems,
                     gridState = gridState,
                     quickActions = quickActions,
@@ -492,6 +530,7 @@ fun TvSearchScreen(
                     dismissKeyboard = state::stopTyping,
                     maxAutoColumns = dimens.feedMaxColumns,
                     minCellWidth = dimens.feedCardMinWidth,
+                    resultsFocusRequester = resultsFocus,
                 )
             }
         }
@@ -511,3 +550,6 @@ fun TvSearchScreen(
 
 /** The phone pages under the bar keep a 16 dp margin; the bar lines up with them. */
 private val SearchBarHorizontalPadding = 16.dp
+
+private const val RESULTS_FOCUS_ATTEMPTS = 30
+private const val RESULTS_FOCUS_RETRY_MS = 50L

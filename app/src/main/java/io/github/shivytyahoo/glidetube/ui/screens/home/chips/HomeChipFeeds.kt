@@ -115,6 +115,10 @@ class HomeChipFeeds
         @Volatile
         private var topics: List<HomeChip.Topic> = emptyList()
 
+        /** False until the first server home page hands over its chips. */
+        @Volatile
+        private var serverChipsArrived = false
+
         /** Chips that need no server feed: Discover, then the topic channels kept in the row. */
         private val localChips: List<HomeChip> =
             listOf(HomeChip.Discover) +
@@ -148,6 +152,7 @@ class HomeChipFeeds
 
         /** The chips the latest server home page carried; called by the Home feed load. */
         fun onServerChips(chips: List<ServerChip>) {
+            serverChipsArrived = true
             topics =
                 chips
                     .filter { it.params != null && !it.label.equals("All", ignoreCase = true) }
@@ -206,7 +211,14 @@ class HomeChipFeeds
             val local = if (localFeaturesEnabled) localChips else emptyList()
             val all = listOf<HomeChip>(HomeChip.All) + local + topics
             chipsState.update { state ->
-                if (all.none { it.key == state.selected }) {
+                val keep =
+                    keepRestoredChipSelection(
+                        selectedKey = state.selected,
+                        rowKeys = all.mapTo(HashSet()) { it.key },
+                        resolvable = chipFor(state.selected) != null,
+                        serverChipsArrived = serverChipsArrived,
+                    )
+                if (!keep) {
                     state.copy(chips = all, selected = HomeChip.All.key, feed = null)
                 } else {
                     state.copy(chips = all)

@@ -25,7 +25,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideActionButton
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 
 private val CardPadding = 20.dp
 private val SectionSpacing = 16.dp
@@ -87,7 +86,8 @@ internal fun SignInStep(
                 GlideActionButton(
                     text = stringResource(R.string.onboarding_signin_google),
                     onClick = {
-                        context.startActivity(Intent(context, GoogleLoginActivity::class.java))
+                        io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                            .launchGoogleSignIn(context)
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )

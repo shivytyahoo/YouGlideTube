@@ -1,1 +1,1 @@
-Home load stalls, empty Watch Later, quality-switch buffer loss and notifications are fixed. Channel pages scroll fully on TV with the remote.
+Back from a video on TV returns to Home instead of reopening setup. Full TV audit fixes for Home, Search, Channel, Watch, Shorts, playlists and Settings, playback matched to the lightest-stream method with a real buffer cushion, and channel pages scroll fully on TV.

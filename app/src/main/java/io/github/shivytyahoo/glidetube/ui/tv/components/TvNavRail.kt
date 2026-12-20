@@ -104,6 +104,11 @@ fun TvNavRail(
     }
     val expanded = state.targetValue == WideNavigationRailValue.Expanded
     val selectedRequester = remember { FocusRequester() }
+    // Explicit foot routes: geometric search cannot see a tab scrolled out of the
+    // rail's tab column, so Down from the last tab and Up from the foot are wired.
+    val lastTabRequester = remember { FocusRequester() }
+    val notificationsRequester = remember { FocusRequester() }
+    val settingsRequester = remember { FocusRequester() }
     val towardRail = railFocusDirection(LocalLayoutDirection.current)
     val colors = MaterialTheme.colorScheme
     // The mobile nav pill's glass, thinned the same way: the rail blurs the frozen
@@ -166,10 +171,32 @@ fun TvNavRail(
                         label = stringResource(tab.labelRes),
                         expanded = expanded,
                         onClick = { onSelect(tab.route) },
-                        modifier = if (selected) Modifier.focusRequester(selectedRequester) else Modifier,
+                        modifier =
+                            (if (selected) Modifier.focusRequester(selectedRequester) else Modifier)
+                                .then(
+                                    if (tab == tabs.lastOrNull()) {
+                                        Modifier
+                                            .focusRequester(lastTabRequester)
+                                            .focusProperties { down = notificationsRequester }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                     )
                     if (tab == nowPlayingAfter && nowPlayingTitle != null) {
-                        TvRailNowPlayingItem(title = nowPlayingTitle, expanded = expanded, onClick = onOpenNowPlaying)
+                        TvRailNowPlayingItem(
+                            title = nowPlayingTitle,
+                            expanded = expanded,
+                            onClick = onOpenNowPlaying,
+                            modifier =
+                                if (tab == tabs.lastOrNull()) {
+                                    Modifier
+                                        .focusRequester(lastTabRequester)
+                                        .focusProperties { down = notificationsRequester }
+                                } else {
+                                    Modifier
+                                },
+                        )
                     }
                 }
             }
@@ -183,7 +210,13 @@ fun TvNavRail(
                     label = stringResource(R.string.notifications),
                     expanded = expanded,
                     onClick = { onSelect(TV_NOTIFICATIONS_ROUTE) },
-                    modifier = if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+                    modifier =
+                        (if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier)
+                            .focusRequester(notificationsRequester)
+                            .focusProperties {
+                                up = lastTabRequester
+                                down = settingsRequester
+                            },
                 )
                 val settingsSelected = selectedRoute == TV_SETTINGS_ROUTE
                 TvRailItem(
@@ -192,7 +225,10 @@ fun TvNavRail(
                     label = stringResource(R.string.settings),
                     expanded = expanded,
                     onClick = { onSelect(TV_SETTINGS_ROUTE) },
-                    modifier = if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier,
+                    modifier =
+                        (if (settingsSelected) Modifier.focusRequester(selectedRequester) else Modifier)
+                            .focusRequester(settingsRequester)
+                            .focusProperties { up = notificationsRequester },
                 )
             }
         }
@@ -240,8 +276,10 @@ private fun TvRailNowPlayingItem(
     title: String,
     expanded: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     TvRailSessionItem(
+        modifier = modifier,
         heading = stringResource(R.string.tv_rail_now_playing),
         title = title,
         description = stringResource(R.string.tv_rail_now_playing_description, title),
@@ -257,6 +295,7 @@ private fun TvRailNowPlayingItem(
 /** A rail entry for something playing: [icon] in the icons' box, then [heading] in the accent colour over [title]. */
 @Composable
 private fun TvRailSessionItem(
+    modifier: Modifier = Modifier,
     heading: String,
     title: String,
     description: String,
@@ -268,7 +307,7 @@ private fun TvRailSessionItem(
         selected = false,
         expanded = expanded,
         onClick = onClick,
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = description },
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = description },
         icon = {
             Box(modifier = Modifier.size(NowPlayingIconSize), contentAlignment = Alignment.Center) { icon() }
         },
@@ -303,16 +342,20 @@ private fun TvRailItemLayout(
 ) {
     val colors = WideNavigationRailItemDefaults.colors()
     val motion = MaterialTheme.motionScheme
+    val dimens = LocalTvDimens.current
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp).dpadFocusHighlight(CircleShape),
+        modifier =
+            modifier
+                .padding(horizontal = dimens.railItemHorizontalMargin, vertical = 4.dp)
+                .dpadFocusHighlight(CircleShape),
         shape = CircleShape,
         color = if (selected) colors.selectedIndicatorColor else Color.Transparent,
         contentColor = if (selected) colors.selectedIconColor else colors.unselectedIconColor,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = dimens.railItemHorizontalPadding, vertical = dimens.railItemVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             icon()
@@ -344,12 +387,13 @@ private fun TvRailLogo() {
     val showLogo by preferences.showAppLogoIcon
         .collectAsStateWithLifecycle(initialValue = true)
     if (!showLogo) return
-    Box(modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 8.dp)) {
+    val dimens = LocalTvDimens.current
+    Box(modifier = Modifier.padding(start = dimens.railItemHorizontalMargin, top = 8.dp, bottom = 8.dp)) {
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),
             contentDescription = stringResource(R.string.app_name),
             contentScale = ContentScale.Fit,
-            modifier = Modifier.size(width = 40.dp, height = 30.dp),
+            modifier = Modifier.size(width = dimens.railLogoWidth, height = dimens.railLogoHeight),
         )
     }
 }

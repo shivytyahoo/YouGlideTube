@@ -376,7 +376,7 @@ class ShortsViewModel
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
                 val targetHeight =
                     shortsTargetHeight(
-                        isWifi = isOnWifi(context),
+                        isWifi = isOnUnmeteredNetwork(context),
                         wifiQuality = playerPreferences.shortsQualityWifi.first(),
                         cellularQuality = playerPreferences.shortsQualityCellular.first(),
                     )

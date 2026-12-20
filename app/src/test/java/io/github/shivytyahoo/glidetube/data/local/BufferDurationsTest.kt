@@ -138,6 +138,33 @@ class BufferDurationsTest {
         assertTrue("durations must stay positive: $durations", durations.playbackMs > 0)
     }
 
+    @Test
+    fun `the buffer shape raises a sub-floor profile to the window floor`() {
+        val durations = BufferDurations.liteShape(maxMs = 30_000, playbackMs = 1_000)
+        assertTrue(durations.maxMs == 60_000)
+        assertTrue(durations.minMs == 30_000)
+        assertTrue(durations.rebufferMs == 2_000)
+        assertAcceptedByLoadControl(durations)
+    }
+
+    @Test
+    fun `the buffer shape clamps a long profile to the window ceiling`() {
+        val durations = BufferDurations.liteShape(maxMs = 300_000, playbackMs = 1_000)
+        assertTrue(durations.maxMs == 180_000)
+        assertTrue(durations.minMs == 60_000)
+        assertTrue(durations.rebufferMs == 2_000)
+        assertAcceptedByLoadControl(durations)
+    }
+
+    @Test
+    fun `the buffer shape halves a TV window into the min buffer`() {
+        val durations = BufferDurations.liteShape(maxMs = 90_000, playbackMs = 90_000)
+        assertTrue(durations.maxMs == 90_000)
+        assertTrue(durations.minMs == 45_000)
+        assertTrue(durations.playbackMs == 45_000)
+        assertAcceptedByLoadControl(durations)
+    }
+
     private companion object {
         /** Mirrors PlayerConfig's low-heap budgets, which PlayerFactory passes in on Pixel-class devices. */
         const val LOW_HEAP_MIN_CAP_MS = 8_000

@@ -26,12 +26,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContentSecondary
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimPanel
@@ -58,6 +62,9 @@ internal fun UpcomingVideoOverlay(
             nowMs = System.currentTimeMillis()
         }
     }
+
+    val reminderFocusRequester = remember { FocusRequester() }
+    val dpad = LocalDpadNavigation.current
 
     Surface(
         modifier =
@@ -118,9 +125,15 @@ internal fun UpcomingVideoOverlay(
             )
 
             if (releaseTimeMs != null) {
+                // On a D-pad the reminder takes focus itself, or OK would toggle
+                // playback under it and the reminder could never be set.
+                LaunchedEffect(dpad) {
+                    if (dpad) runCatching { reminderFocusRequester.requestFocus() }
+                }
                 FilledTonalButton(
                     onClick = onToggleReminder,
                     contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                    modifier = Modifier.focusRequester(reminderFocusRequester).dpadFocusHighlight(),
                 ) {
                     Icon(
                         imageVector = if (isReminderSet) Icons.Rounded.NotificationsActive else Icons.Rounded.Notifications,

@@ -1539,7 +1539,7 @@
     <!-- Video and Music Quality Settings -->
     <string name="video_quality_title">Video Quality</string>
     <string name="video_quality_warning">Higher quality uses more data</string>
-    <string name="video_quality_wifi_header">Wi-Fi Quality</string>
+    <string name="video_quality_wifi_header">Wi-Fi / Ethernet Quality</string>
     <string name="video_quality_cellular_header">Cellular Quality</string>
     <string name="music_quality_header">Music Audio Quality</string>
     <string name="music_quality_auto">Auto</string>
@@ -1891,7 +1891,7 @@
     <string name="default_video_quality_label">Default Video Quality</string>
     <string name="default_download_codec_label">Default Download Codec</string>
     <string name="default_download_codec_auto_subtitle">Uses your last choice or the current video\'s codec</string>
-    <string name="download_over_wifi_only">Download over Wi-Fi only</string>
+    <string name="download_over_wifi_only">Download on unmetered networks only</string>
     <string name="reduce_data_usage_subtitle">Reduce data usage</string>
     <string name="performance_header">Performance</string>
     <string name="parallel_downloading_title">Parallel Downloading</string>
@@ -2038,6 +2038,8 @@
     <string name="onboarding_channels_signin_prompt">Sign in to subscribe — subscriptions live on your Google account.</string>
     <string name="onboarding_ready_account_signed_in">Signed in with Google</string>
     <string name="onboarding_ready_account_guest">Continuing as guest</string>
+    <string name="tv_signin_title">Sign in</string>
+    <string name="tv_signin_text">Sign in with your Google account, or keep watching as a guest.</string>
     <string name="tv_signin_unavailable_title">Sign-in isn\'t available on TV right now</string>
     <string name="tv_signin_unavailable_text">TV sign-in is coming back in a later update. For now, you can keep watching without signing in.</string>
     <string name="onboarding_step_channels">Channels</string>
@@ -2245,7 +2247,7 @@
     <string name="music_watch_video_desc">Open the music video in the video player</string>
     <string name="player_appearance_animated_artwork_title">Animated artwork</string>
     <string name="player_appearance_animated_artwork_subtitle">Loop an album\'s motion artwork when it has one</string>
-    <string name="player_appearance_animated_artwork_wifi_title">Animated artwork on Wi-Fi only</string>
+    <string name="player_appearance_animated_artwork_wifi_title">Animated artwork on unmetered networks only</string>
     <string name="player_appearance_animated_artwork_wifi_subtitle">Keep artwork still on mobile data</string>
     <string name="music_content_language_title">Content language</string>
     <string name="music_content_language_follow_app">Follow app language</string>
@@ -2509,6 +2511,7 @@
     <string name="resize_to">Resize: %1$s</string>
     <string name="resize_fit">Fit</string>
     <string name="resize_fill">Fill</string>
+    <string name="resize_stretch">Stretch</string>
     <string name="resize_zoom_fill">Zoom to fill</string>
     <string name="resize_zoom_2x">2x zoom</string>
     <!-- Shorts Player Features -->
@@ -2523,7 +2526,7 @@
     <string name="shorts_quality_settings_title">Shorts Video Quality</string>
     <string name="shorts_quality_settings_subtitle">Quality when watching Shorts</string>
     <string name="shorts_quality_warning">Higher quality uses more data.</string>
-    <string name="shorts_quality_wifi_header">Shorts Wi-Fi Quality</string>
+    <string name="shorts_quality_wifi_header">Shorts Wi-Fi / Ethernet Quality</string>
     <string name="shorts_quality_cellular_header">Shorts Cellular Quality</string>
     <!-- Video Queue / Play Next -->
     <string name="play_next_video">Play next</string>
@@ -3576,7 +3579,7 @@
     <string name="error_playback_retry_hint">Try again later or check your network connection.</string>
     <string name="error_video_decoder_failed">The video decoder stopped working</string>
     <string name="error_video_decoder_failed_hint">Tap Retry to load the video again.</string>
-    <string name="download_waiting_for_wifi">Waiting for WiFi</string>
+    <string name="download_waiting_for_wifi">Waiting for an unmetered network</string>
     <string name="notification_download_saved_elsewhere">Saved to %1$s. The chosen folder can\'t be used.</string>
     <string name="download_failed_try_again">Download failed. Please try again.</string>
     <string name="download_failed_unavailable">This video can\'t be downloaded right now</string>
@@ -3779,14 +3782,14 @@
     <string name="thumbnail_quality_off_desc">Loads none, except for downloads and device files</string>
     <string name="thumbnail_quality_notice">Lower quality or Off saves data on every feed and on Shorts. Downloads and device files keep their covers.</string>
     <string name="settings_keywords_thumbnails">thumbnail, images, data saver, data usage, hide thumbnails, no images</string>
-    <string name="settings_quality_wifi">On Wi-Fi</string>
+    <string name="settings_quality_wifi">On Wi-Fi / Ethernet</string>
     <string name="settings_quality_mobile">On mobile data</string>
     <string name="settings_section_resolution">Resolution</string>
     <string name="settings_section_feed_previews">Feed previews</string>
     <string name="settings_section_feed_previews_shorts">Feed previews (Shorts)</string>
     <string name="settings_keywords_preview">preview, feed preview, home feed, data usage</string>
     <string name="settings_section_codec">Codec</string>
-    <string name="settings_music_quality_auto_summary">High on Wi-Fi, medium on mobile data</string>
+    <string name="settings_music_quality_auto_summary">High on Wi-Fi / Ethernet, medium on mobile data</string>
     <string name="settings_keywords_quality">resolution, 1080p, 4k, hd, data usage</string>
     <string name="settings_keywords_codec">h264, avc, vp9, av1, hardware decoding</string>
     <string name="settings_quality_preferred_codec">Preferred codec</string>
@@ -4335,7 +4338,7 @@
     <string name="settings_auto_download_likes_summary">Songs you like are saved for offline</string>
     <string name="settings_auto_download_opened_title">Download videos you open</string>
     <string name="settings_auto_download_opened_summary">Uses your default quality and codec</string>
-    <string name="auto_download_wifi">On Wi-Fi</string>
+    <string name="auto_download_wifi">On Wi-Fi / Ethernet</string>
     <string name="auto_download_always">Always</string>
     <string name="auto_download_queued">Saving for offline</string>
     <string name="recap_top_albums">Top albums</string>
@@ -4661,4 +4664,7 @@
     <string name="profiles_shared_note">Downloads, history and library stay shared between people in this version.</string>
     <string name="profiles_pin_hint">4-digit PIN</string>
     <string name="profiles_enter_name">Enter a name</string>
+    <string name="no_app_for_action">No app on this device can do that</string>
+    <string name="no_file_picker">No file picker on this device</string>
+    <string name="sign_in_to_create_playlist">Sign in to create playlists</string>
 </resources>

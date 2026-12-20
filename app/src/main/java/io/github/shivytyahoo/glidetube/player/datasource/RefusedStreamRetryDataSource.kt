@@ -6,11 +6,14 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 
 /**
- * Opens a stream again, once, when the stream host refuses the url it was resolved to. [onRefused]
- * gets the refused request and the url GVS turned down, arranges for the second open to reach a
- * fresh one, and says whether that is worth trying. The media keeps playing instead of failing: a
- * failed player releases its decoder, and on some vendor builds releasing a decoder right after a
- * flush aborts the whole process inside the platform.
+ * Opens a stream again, once, when the stream host refuses the url it was resolved to
+ * (403) or reports it gone (410). [onRefused] gets the refused request and the url GVS
+ * turned down, arranges for the second open to reach a fresh one at the same byte range,
+ * and says whether that is worth trying. When it is not, the refusal surfaces at once and
+ * recovery reloads fresh URLs at the same position. The media keeps playing instead of
+ * failing where a swap exists: a failed player releases its decoder, and on some vendor
+ * builds releasing a decoder right after a flush aborts the whole process inside the
+ * platform.
  */
 @UnstableApi
 internal class RefusedStreamRetryDataSource(
@@ -21,7 +24,7 @@ internal class RefusedStreamRetryDataSource(
         try {
             upstream.open(dataSpec)
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode != HTTP_FORBIDDEN) throw e
+            if (e.responseCode != HTTP_FORBIDDEN && e.responseCode != HTTP_GONE) throw e
             upstream.close()
             if (!onRefused(dataSpec, e.dataSpec.uri.toString())) throw e
             upstream.open(dataSpec)
@@ -36,5 +39,6 @@ internal class RefusedStreamRetryDataSource(
 
     private companion object {
         const val HTTP_FORBIDDEN = 403
+        const val HTTP_GONE = 410
     }
 }

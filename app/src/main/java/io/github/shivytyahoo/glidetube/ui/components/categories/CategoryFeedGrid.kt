@@ -33,6 +33,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideErrorState
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 
 /** A destination shelf's "see all", paged. */
@@ -74,6 +75,7 @@ internal fun CategoryPagedGrid(
                 GlideEmptyState(
                     title = stringResource(R.string.error_no_videos_for_category),
                     modifier = modifier,
+                    onRetry = pagingItems::refresh,
                 )
             }
         }
@@ -94,7 +96,7 @@ internal fun CategoryPagedGrid(
     LazyVerticalGrid(
         columns = plan.cells,
         state = gridState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().dpadFocusGroup(),
         contentPadding = plan.contentPadding(top = FeedGridTopPadding, bottom = flowBottomContentPadding()),
         verticalArrangement = Arrangement.spacedBy(plan.rowSpacing),
     ) {
@@ -165,7 +167,7 @@ internal fun CategoryChartGrid(
     LazyVerticalGrid(
         columns = plan.cells,
         state = gridState,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().dpadFocusGroup(),
         contentPadding = plan.contentPadding(top = FeedGridTopPadding, bottom = flowBottomContentPadding()),
         verticalArrangement = Arrangement.spacedBy(plan.rowSpacing),
     ) {

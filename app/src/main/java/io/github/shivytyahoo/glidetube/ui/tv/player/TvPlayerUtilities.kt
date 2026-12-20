@@ -1,7 +1,12 @@
 package io.github.shivytyahoo.glidetube.ui.tv.player
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Comment
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
@@ -15,6 +20,7 @@ import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.theme.PlayerScrimContent
@@ -77,9 +84,43 @@ internal fun tvPlayerUtilityKeys(
         add(TvPlayerUtilityKey.RESIZE)
     }
 
+/** How the utility row fits the width it is given: button size, gap, and whether it scrolls. */
+internal data class TvUtilityRowLayout(
+    val buttonSize: Dp,
+    val spacing: Dp,
+    val scrollable: Boolean,
+    val contentWidth: Dp,
+)
+
+/**
+ * The full row (ten actions plus the Like count) is wider than a 960dp screen once the
+ * transport and overscan take their share, and far wider than 853dp or 640dp. Buttons
+ * shrink to fit down to a floor; below that the row scrolls, so Settings and Resize at
+ * the end stay reachable and focus scrolls them into view instead of landing offscreen.
+ */
+internal fun tvUtilityRowLayout(
+    availableWidth: Dp,
+    utilityCount: Int,
+    likeCountWidth: Dp = 0.dp,
+): TvUtilityRowLayout {
+    if (utilityCount <= 0) return TvUtilityRowLayout(56.dp, UtilityButtonSpacing, false, 0.dp)
+    val spacing = if (availableWidth < 420.dp) 8.dp else UtilityButtonSpacing
+    val gaps = spacing * (utilityCount - 1)
+    val fitted = (availableWidth - gaps - likeCountWidth) / utilityCount
+    val buttonSize = fitted.coerceIn(38.dp, 56.dp)
+    val contentWidth = buttonSize * utilityCount + gaps + likeCountWidth
+    return TvUtilityRowLayout(
+        buttonSize = buttonSize,
+        spacing = spacing,
+        scrollable = contentWidth > availableWidth + 0.5.dp,
+        contentWidth = contentWidth,
+    )
+}
+
 /**
  * The player bar's actions as separate round buttons, like the official TV player's: each one
- * keeps its full size however many there are, so no button is ever squeezed off the right edge.
+ * shrinks to fit its width and scrolls when even the smallest buttons cannot, so no
+ * button is ever pushed off the right edge with invisible focus.
  * A latched action (liked, captions on) fills with the primary colour. The focused button's name
  * is reported to the shared readout under the bar.
  */
@@ -103,7 +144,7 @@ internal fun TvPlayerUtilities(
             stringResource(R.string.resize_fit),
             stringResource(R.string.resize_zoom_fill),
             stringResource(R.string.resize_zoom_2x),
-            stringResource(R.string.resize_fill),
+            stringResource(R.string.resize_stretch),
         )
     val utilities =
         tvPlayerUtilityKeys(isLive, subtitlesAvailable, captionsButton, commentsButton).map { key ->
@@ -161,11 +202,14 @@ internal fun TvPlayerUtilities(
 
                 TvPlayerUtilityKey.RESIZE -> {
                     TvPlayerUtility(
+                        // One icon per mode, so the readout and the glyph agree: fit keeps the
+                        // whole picture, crop fills by cutting, 2x magnifies, stretch distorts.
                         icon =
                             when (actions.resizeMode) {
                                 0 -> Icons.Rounded.AspectRatio
                                 1 -> Icons.Rounded.Crop
-                                else -> Icons.Rounded.ZoomIn
+                                2 -> Icons.Rounded.ZoomIn
+                                else -> Icons.Rounded.Fullscreen
                             },
                         label = stringResource(R.string.resize_to, resizeModes[actions.resizeMode]),
                         onClick = actions.onResize,
@@ -173,16 +217,44 @@ internal fun TvPlayerUtilities(
                 }
             }
         }
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(UtilityButtonSpacing),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        utilities.forEach { utility ->
-            TvPlayerUtilityButton(
-                utility = utility,
-                onFocusChanged = onFocusChanged,
+    BoxWithConstraints(modifier = modifier) {
+        // The Like count sits beside its button; reserve room for it so the row's own
+        // arithmetic matches what is drawn.
+        val layout =
+            tvUtilityRowLayout(
+                availableWidth = maxWidth,
+                utilityCount = utilities.size,
+                likeCountWidth = if (likeCountText != null) 48.dp else 0.dp,
             )
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    // Room for the focus lift, so a focused button is never clipped by
+                    // the scroll viewport it was brought into.
+                    .padding(vertical = 4.dp)
+                    .then(
+                        if (layout.scrollable) {
+                            Modifier.horizontalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        },
+                    ),
+            horizontalArrangement =
+                if (layout.scrollable) {
+                    Arrangement.spacedBy(layout.spacing)
+                } else {
+                    Arrangement.spacedBy(layout.spacing, Alignment.End)
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            utilities.forEach { utility ->
+                TvPlayerUtilityButton(
+                    utility = utility,
+                    buttonSize = layout.buttonSize,
+                    onFocusChanged = onFocusChanged,
+                )
+            }
         }
     }
 }
@@ -191,6 +263,7 @@ internal fun TvPlayerUtilities(
 @Composable
 private fun TvPlayerUtilityButton(
     utility: TvPlayerUtility,
+    buttonSize: Dp,
     onFocusChanged: (String, Boolean) -> Unit,
 ) {
     Row(
@@ -202,6 +275,8 @@ private fun TvPlayerUtilityButton(
             contentDescription = utility.label,
             onClick = utility.onClick,
             active = utility.checked,
+            buttonSize = buttonSize,
+            iconSize = buttonSize / 2,
             onFocusChanged = { focused -> onFocusChanged(utility.label, focused) },
         )
         utility.countText?.let {

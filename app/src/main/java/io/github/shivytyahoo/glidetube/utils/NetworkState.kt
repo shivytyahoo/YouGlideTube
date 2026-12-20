@@ -15,6 +15,21 @@ internal fun NetworkCapabilities?.hasInternet(): Boolean =
         hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
         hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
 
+/** The unmetered class: Wi-Fi or Ethernet that the system does not meter. */
+internal fun isUnmeteredClass(
+    hasWifi: Boolean,
+    hasEthernet: Boolean,
+    notMetered: Boolean,
+): Boolean = (hasWifi || hasEthernet) && notMetered
+
+internal fun NetworkCapabilities?.isUnmeteredClass(): Boolean =
+    this != null &&
+        isUnmeteredClass(
+            hasWifi = hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            hasEthernet = hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            notMetered = hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+        )
+
 /**
  * Point-in-time answers to "what network am I on?".
  *
@@ -24,13 +39,13 @@ internal fun NetworkCapabilities?.hasInternet(): Boolean =
  */
 object NetworkState {
     /**
-     * Whether the active transport is wifi.
+     * Whether the active network is in the unmetered class (Wi-Fi or Ethernet,
+     * not metered) — the class every "Wi-Fi quality" choice applies to. A wired
+     * TV is not mobile data, and a metered hotspot is not unmetered.
      *
-     * Returns `false` when connectivity cannot be read. The player copies of this check used to
-     * assume wifi in that case, which only differs when there is no active network at all — i.e.
-     * when nothing is going to stream anyway — so the data-conservative answer wins.
+     * Returns `false` when connectivity cannot be read: the data-conservative answer.
      */
-    fun isOnWifi(context: Context): Boolean = capabilities(context)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    fun isOnUnmeteredNetwork(context: Context): Boolean = capabilities(context).isUnmeteredClass()
 
     /** Whether the active network can actually reach the internet. */
     fun isOnline(context: Context): Boolean = capabilities(context).hasInternet()

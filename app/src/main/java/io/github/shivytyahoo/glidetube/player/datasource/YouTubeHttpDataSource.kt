@@ -27,10 +27,10 @@ import java.util.concurrent.TimeUnit
  * Segment fetches carry the byte range in the URL itself (the method proven in
  * the Lite app): the stream host throttles header-range requests far below
  * playback bitrate, so the buffer could never bank, while a query-string range
- * is served at full speed over the pooled keep-alive connection. A refused
- * segment (403/410/429/5xx) retries the same byte range here first, alternating
- * the range form, so one refused chunk never discards the buffer or throws
- * playback onto a reload; only a range refused on every attempt surfaces.
+ * is served at full speed over the pooled keep-alive connection. A 403/410 refusal
+ * surfaces immediately: the URL itself is refused, so retrying it only delays the
+ * same-byte swap and the recovery reload behind it. A 429/5xx gets exactly one
+ * same-range retry (alternating the range form), because those are usually transient.
  */
 @UnstableApi
 class YouTubeHttpDataSource private constructor(
@@ -59,7 +59,7 @@ class YouTubeHttpDataSource private constructor(
 
     companion object {
         private const val TAG = "YouTubeHttpDataSource"
-        private const val MAX_SEGMENT_ATTEMPTS = 3
+        private const val MAX_SEGMENT_ATTEMPTS = 2
         private val clientLock = Any()
 
         @Volatile
@@ -120,10 +120,11 @@ class YouTubeHttpDataSource private constructor(
                 return openOnce(dataSpec, attempt)
             } catch (e: HttpDataSource.InvalidResponseCodeException) {
                 if (e.responseCode == 403) logForbidden(dataSpec)
-                val refused =
-                    e.responseCode == 403 || e.responseCode == 410 ||
-                        e.responseCode == 429 || e.responseCode >= 500
-                if (!refused || attempt == MAX_SEGMENT_ATTEMPTS - 1) throw e
+                // 403/410: the URL is refused or gone. Throw at once so the swapper can
+                // reopen the same byte on a replacement, or recovery can reload fresh
+                // URLs at the same position, without burning retries on a dead URL.
+                val transient = e.responseCode == 429 || e.responseCode >= 500
+                if (!transient || attempt == MAX_SEGMENT_ATTEMPTS - 1) throw e
                 lastError = e
                 runCatching { dataSource?.close() }
                 dataSource = null

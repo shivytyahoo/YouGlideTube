@@ -31,6 +31,7 @@ internal fun SettingsBackupScreen(
     highlight: String?,
     viewModel: SettingsBackupViewModel = hiltViewModel(),
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val covered by viewModel.coveredStores.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pendingExport by remember { mutableStateOf<String?>(null) }
@@ -71,7 +72,9 @@ internal fun SettingsBackupScreen(
                             exportOutcome = SettingsBackupViewModel.ExportOutcome.Failed
                         } else {
                             pendingExport = text
-                            exportLauncher.launch("youglidetube-settings-${LocalDate.now()}.json")
+                            io.github.shivytyahoo.glidetube.utils.launchSafSafely(context) {
+                                exportLauncher.launch("youglidetube-settings-${LocalDate.now()}.json")
+                            }
                         }
                     }
                 },
@@ -82,7 +85,11 @@ internal fun SettingsBackupScreen(
             nav(
                 BackupIndex.import,
                 value = preservedText,
-                onClick = { importLauncher.launch(arrayOf("application/json")) },
+                onClick = {
+                    io.github.shivytyahoo.glidetube.utils.launchSafSafely(
+                        context,
+                    ) { importLauncher.launch(arrayOf("application/json")) }
+                },
             )
         }
     }

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelHeader
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
@@ -41,6 +42,11 @@ import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 @Composable
 internal fun ChannelAboutSection(header: ChannelHeader) {
     val uriHandler = LocalUriHandler.current
+    // On TV the About page is one focusable reading pane the remote scrolls; links
+    // inside it could never be reached (Down scrolls the pane), so they render as
+    // plain text there instead of focus stops that do nothing. Text selection is
+    // likewise a touch affordance and stays off the TV.
+    val dpad = LocalDpadNavigation.current
     val moreInfo =
         remember(header) {
             listOfNotNull(
@@ -64,11 +70,18 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
         if (!header.description.isNullOrBlank()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 ChannelAboutHeading(stringResource(R.string.about))
-                SelectionContainer {
+                if (dpad) {
                     Text(
                         text = header.description,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                } else {
+                    SelectionContainer {
+                        Text(
+                            text = header.description,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
                 }
             }
         }
@@ -82,8 +95,13 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { uriHandler.openUri(link.url) }
-                                .dpadFocusHighlight(),
+                                .then(
+                                    if (dpad) {
+                                        Modifier
+                                    } else {
+                                        Modifier.clickable { uriHandler.openUri(link.url) }.dpadFocusHighlight()
+                                    },
+                                ),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -125,7 +143,7 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant, thickness = 0.5.dp)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 ChannelAboutHeading(stringResource(R.string.channel_about_more_info))
-                SelectionContainer {
+                val moreInfoRows: @Composable () -> Unit = {
                     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         moreInfo.forEach { (icon, value) ->
                             Row(
@@ -144,6 +162,7 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
                         }
                     }
                 }
+                if (dpad) moreInfoRows() else SelectionContainer { moreInfoRows() }
             }
         }
     }

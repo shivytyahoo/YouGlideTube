@@ -34,6 +34,11 @@ internal fun ShortsTopBar(
     showBackButton: Boolean,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * On TV the back pill is hidden: the remote's Back key already leaves, and a
+     * focusable pill up here would sit outside the pager's focus route.
+     */
+    dpadEnabled: Boolean = false,
 ) {
     if (!visible) return
 
@@ -46,7 +51,7 @@ internal fun ShortsTopBar(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (showBackButton) {
+        if (showBackButton && !dpadEnabled) {
             PlayerPillIconButton(
                 onClick = onBack,
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,

@@ -171,8 +171,10 @@ fun Modifier.dpadDownKeyTo(target: FocusRequester): Modifier =
     if (LocalDpadNavigation.current) {
         onPreviewKeyEvent { event ->
             if (event.key == Key.DirectionDown && event.type == KeyEventType.KeyDown) {
-                target.requestFocus()
-                true
+                // Only swallow the key when focus actually moved: a target that is not
+                // attached yet (empty or loading content) must leave Down to the
+                // geometric search instead of parking the remote on the bar.
+                runCatching { target.requestFocus() }.getOrDefault(false)
             } else {
                 false
             }
@@ -355,13 +357,15 @@ fun DpadMoveButtons(
 ) {
     if (!LocalDpadNavigation.current) return
     Row {
-        IconButton(onClick = onMoveUp, enabled = canMoveUp) {
+        // Kept enabled at the edge (the click is a no-op there) so focus stays on
+        // the moved row instead of being dropped when the button disables itself.
+        IconButton(onClick = { if (canMoveUp) onMoveUp() }) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowUp,
                 contentDescription = stringResource(R.string.move_up),
             )
         }
-        IconButton(onClick = onMoveDown, enabled = canMoveDown) {
+        IconButton(onClick = { if (canMoveDown) onMoveDown() }) {
             Icon(
                 imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = stringResource(R.string.move_down),

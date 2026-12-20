@@ -42,6 +42,7 @@ import io.github.shivytyahoo.glidetube.player.cache.PlayerCacheManager
 import io.github.shivytyahoo.glidetube.player.cache.SharedPlayerCacheProvider
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
+import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamLoadErrorPolicy
 import io.github.shivytyahoo.glidetube.player.datasource.RefusedStreamRecovery
 import io.github.shivytyahoo.glidetube.player.datasource.YouTubeHttpDataSource
 import io.github.shivytyahoo.glidetube.player.factory.LoadControlFactory
@@ -408,6 +409,8 @@ class ShortsPlayerPool private constructor() {
                     buildUponParameters()
                         .setPreferredVideoMimeTypes(*PlayerConfig.PREFERRED_VIDEO_MIME_TYPES)
                         .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                        .setAllowMultipleAdaptiveSelections(false)
+                        .setPreferredAudioMimeTypes(androidx.media3.common.MimeTypes.AUDIO_AAC)
                         .setForceHighestSupportedBitrate(false)
                         .setViewportSizeToPhysicalDisplaySize(context, true)
                         .setMaxVideoSize(maxVideoWidth, maxVideoHeight)
@@ -983,6 +986,7 @@ class ShortsPlayerPool private constructor() {
         }
         return ProgressiveMediaSource
             .Factory(factory)
+            .setLoadErrorHandlingPolicy(RefusedStreamLoadErrorPolicy())
             .createMediaSource(MediaItem.fromUri(url))
     }
 

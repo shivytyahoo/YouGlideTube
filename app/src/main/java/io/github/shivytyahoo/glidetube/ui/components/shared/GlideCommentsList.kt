@@ -132,7 +132,7 @@ fun GlideCommentsList(
             }
             if (hasMore) {
                 item(key = "load_more_trigger") {
-                    LaunchedEffect(comments.size) {
+                    LaunchedEffect(comments.lastOrNull()?.id) {
                         latestOnLoadMore()
                     }
                     Box(

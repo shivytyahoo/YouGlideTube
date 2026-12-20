@@ -50,7 +50,7 @@ fun SearchFilterBar(
             GlideFilterChip(
                 label = stringResource(type.labelRes()),
                 selected = filter.contentType == type,
-                onClick = { onFilterChange(filter.copy(contentType = type)) },
+                onClick = { onFilterChange(filter.withContentType(type)) },
             )
         }
         if (videoFilters) {

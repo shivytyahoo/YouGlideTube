@@ -56,6 +56,8 @@ internal fun BoxScope.TvPlayerSheets(
     prefs: VideoPlayerPreferencesState,
     commentsUiState: PlayerCommentsUiState,
     onNavigateToChannel: (String) -> Unit,
+    /** Opens a sheet from inside another sheet, remembering the parent for Back. */
+    onOpenSheet: (PlayerSheet) -> Unit = { screenState.open(it) },
     onClose: () -> Unit,
     onRequireSignIn: (() -> Unit)? = null,
     onBackgroundPlay: (() -> Unit)? = null,
@@ -123,8 +125,8 @@ internal fun BoxScope.TvPlayerSheets(
                             asSidePanel = true,
                             expandedHeight = panelHeight,
                             onDismiss = onClose,
-                            onChaptersClick = { screenState.open(PlayerSheet.Chapters) },
-                            onTranscriptClick = { screenState.open(PlayerSheet.Transcript) },
+                            onChaptersClick = { onOpenSheet(PlayerSheet.Chapters) },
+                            onTranscriptClick = { onOpenSheet(PlayerSheet.Transcript) },
                             onChannelClick = onNavigateToChannel,
                             hasTranscriptTrack = transcriptTrackUrl(playerState, screenState) != null,
                         )
@@ -209,7 +211,7 @@ internal fun BoxScope.TvPlayerSheets(
                             isLive = playerState.isLive,
                             hasChapters = uiState.chapters.isNotEmpty(),
                             sbSubmitEnabled = prefs.sbSubmitEnabled,
-                            onOpenSheet = { screenState.open(it) },
+                            onOpenSheet = onOpenSheet,
                             onClose = onClose,
                             onBackgroundPlay =
                                 onBackgroundPlay?.let { minimize ->

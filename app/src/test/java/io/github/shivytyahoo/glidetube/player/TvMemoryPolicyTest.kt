@@ -180,7 +180,7 @@ class TvMemoryPolicyTest {
         assertThat(TvMemoryPolicy.commentsPrefetchPages(isTv = true, memoryClassMb = 256)).isEqualTo(1)
         assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = true, memoryClassMb = 256)).isEqualTo(120)
         assertThat(TvMemoryPolicy.commentsPrefetchPages(isTv = true, memoryClassMb = 1024)).isEqualTo(2)
-        assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = true, memoryClassMb = 1024)).isEqualTo(200)
+        assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = true, memoryClassMb = 1024)).isEqualTo(120)
         assertThat(TvMemoryPolicy.commentsPrefetchPages(isTv = false, memoryClassMb = 256)).isEqualTo(3)
         assertThat(TvMemoryPolicy.commentsMaxRetained(isTv = false, memoryClassMb = 256)).isEqualTo(400)
     }
@@ -193,5 +193,18 @@ class TvMemoryPolicyTest {
         assertThat(TvMemoryPolicy.shortsQueueMax(isTv = true)).isEqualTo(60)
         assertThat(TvMemoryPolicy.shortsSeenMax(isTv = true)).isEqualTo(600)
         assertThat(TvMemoryPolicy.shortsQueueMax(isTv = false)).isEqualTo(300)
+    }
+
+    @Test
+    fun `retained window slides instead of stopping at the cap`() {
+        assertThat(TvMemoryPolicy.retainedWindow(isTv = true)).isEqualTo(120)
+        assertThat(TvMemoryPolicy.retainedWindow(isTv = false)).isEqualTo(400)
+        val page = (1..150).toList()
+        assertThat(TvMemoryPolicy.slideWindow(page, max = 120)).isEqualTo((31..150).toList())
+        // A later page still lands whole at the tail: paging is endless, memory is not.
+        val next = TvMemoryPolicy.slideWindow(TvMemoryPolicy.slideWindow(page, 120) + (151..180), max = 120)
+        assertThat(next).hasSize(120)
+        assertThat(next.last()).isEqualTo(180)
+        assertThat(TvMemoryPolicy.slideWindow(listOf(1, 2), max = 120)).containsExactly(1, 2)
     }
 }

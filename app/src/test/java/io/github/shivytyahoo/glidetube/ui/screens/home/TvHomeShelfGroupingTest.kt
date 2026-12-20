@@ -26,11 +26,35 @@ class TvHomeShelfGroupingTest {
     }
 
     @Test
-    fun `a shelf key names its first video, so appending a page keeps it stable`() {
+    fun `a shelf key names its ordinal, so appending a page keeps it stable`() {
         val before = tvHomeShelfItems(rows(videos(5))).map { it.key }
         val after = tvHomeShelfItems(rows(videos(8))).map { it.key }
 
         assertThat(after).containsExactlyElementsIn(before)
+    }
+
+    @Test
+    fun `a bare feed chunks into shelves the remote can move down through`() {
+        val items = tvHomeShelfItems(rows(videos(60)))
+
+        val shelves = items.filterIsInstance<TvHomeShelfItem.Videos>()
+        assertThat(shelves.map { it.videos.size })
+            .containsExactly(TV_SHELF_CHUNK_VIDEOS, TV_SHELF_CHUNK_VIDEOS, 60 - 2 * TV_SHELF_CHUNK_VIDEOS)
+            .inOrder()
+        assertThat(items.map { it.key }).containsExactly("tv_shelf:0", "tv_shelf:1", "tv_shelf:2").inOrder()
+        assertThat(shelves.flatMap { it.videos.map { video -> video.id } })
+            .containsExactlyElementsIn((0 until 60).map { it.toString() })
+    }
+
+    @Test
+    fun `trimming the head past the retained cap keeps every shelf key`() {
+        // The TV trim drops the head once the retained window passes its cap; the videos
+        // in each chunk shift, but no shelf may be rebuilt around a new head video.
+        val before = tvHomeShelfItems(rows(videos(140))).map { it.key }
+        val after = tvHomeShelfItems(rows(videos(140).drop(30))).map { it.key }
+
+        assertThat(after).containsExactlyElementsIn(before.take(after.size))
+        assertThat(after.first()).isEqualTo("tv_shelf:0")
     }
 
     @Test
@@ -42,7 +66,7 @@ class TvHomeShelfGroupingTest {
 
         val items = tvHomeShelfItems(rows)
 
-        assertThat(items.map { it.key }).containsExactly("tv_shelf:0", "continue_watching_shelf", "tv_shelf:x0").inOrder()
+        assertThat(items.map { it.key }).containsExactly("tv_shelf:0", "continue_watching_shelf", "tv_shelf:1").inOrder()
         assertThat(items.filterIsInstance<TvHomeShelfItem.Videos>().map { it.isFirst })
             .containsExactly(true, false)
             .inOrder()
@@ -60,7 +84,7 @@ class TvHomeShelfGroupingTest {
                 "tv_shelf:0",
                 "continue_watching_shelf",
                 "shorts_shelf",
-                "tv_shelf:$TV_FIRST_RUN_VIDEOS",
+                "tv_shelf:1",
             ).inOrder()
         val shelves = items.filterIsInstance<TvHomeShelfItem.Videos>()
         assertThat(shelves.map { it.isFirst }).containsExactly(true, false).inOrder()
@@ -76,7 +100,7 @@ class TvHomeShelfGroupingTest {
             )
         assertThat(grown.first().key).isEqualTo("tv_shelf:0")
         assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().last().key)
-            .isEqualTo("tv_shelf:$TV_FIRST_RUN_VIDEOS")
+            .isEqualTo("tv_shelf:1")
         assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().last().videos)
             .hasSize(44 - TV_FIRST_RUN_VIDEOS)
     }

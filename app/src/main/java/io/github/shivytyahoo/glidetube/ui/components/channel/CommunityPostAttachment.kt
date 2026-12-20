@@ -32,6 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -156,7 +161,29 @@ private fun PostImages(
                         .clip(MaterialTheme.shapes.medium)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                         .dpadFocusHighlight()
-                        .clickable { fullSizeIndex = page },
+                        .then(
+                            if (dpad) {
+                                Modifier.onPreviewKeyEvent { event ->
+                                    // Left/Right page the gallery itself; at either end
+                                    // the key falls through so focus can leave the post.
+                                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                                    val target =
+                                        when (event.key) {
+                                            Key.DirectionRight -> page + 1
+                                            Key.DirectionLeft -> page - 1
+                                            else -> return@onPreviewKeyEvent false
+                                        }
+                                    if (target !in resolved.indices) {
+                                        false
+                                    } else {
+                                        scope.launch { pagerState.animateScrollToPage(target) }
+                                        true
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ).clickable { fullSizeIndex = page },
                 contentScale = ContentScale.Crop,
             )
         }

@@ -70,7 +70,7 @@ class AutoDownloadTrigger
                 val candidate =
                     AutoDownloadCandidate(
                         mode = preferences.autoDownloadOpenedVideos.first(),
-                        onWifi = NetworkState.isOnWifi(context),
+                        onWifi = NetworkState.isOnUnmeteredNetwork(context),
                         userOpened = true,
                         isVod = true,
                         isShort = video.isShort || opened.isShort,

@@ -56,7 +56,6 @@ import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerQueueSheetHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -224,7 +223,10 @@ internal fun GlidePlayerOverlays(
                 scope = scope,
                 removedFromQueue = removedFromQueue,
                 onClose = closeVideo,
-                onRequireSignIn = { context.startActivity(Intent(context, GoogleLoginActivity::class.java)) },
+                onRequireSignIn = {
+                    io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                        .launchGoogleSignIn(context)
+                },
             )
         }
 

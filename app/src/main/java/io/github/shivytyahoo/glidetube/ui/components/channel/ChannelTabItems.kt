@@ -116,7 +116,7 @@ internal fun ChannelTabItems(
                     .dpadUpExitTo(upFocus)
                     .dpadFocusGroup(),
             contentAlignment = Alignment.Center,
-        ) { GlideEmptyState(title = stringResource(kind.emptyLabel())) }
+        ) { GlideEmptyState(title = stringResource(kind.emptyLabel()), onRetry = pagingItems::refresh) }
         return
     }
 

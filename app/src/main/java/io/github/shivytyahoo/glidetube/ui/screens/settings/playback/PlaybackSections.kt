@@ -180,7 +180,7 @@ private fun SettingsListScope.watchPageSection(
     state: PlaybackStructure,
 ) = group(key = "playback.watch_page", header = R.string.settings_section_watch_page) {
     switch(PlaybackIndex.relatedVideos, viewModel.relatedVideos, viewModel::setRelatedVideos)
-    row(PlaybackIndex.relatedCardStyle.key) { shape ->
+    entryRow(PlaybackIndex.relatedCardStyle) { shape ->
         val selected by viewModel.relatedCardStyle.collectAsStateWithLifecycle()
         SettingsToggleGroupRow(
             title = stringResource(PlaybackIndex.relatedCardStyle.title),
@@ -195,7 +195,7 @@ private fun SettingsListScope.watchPageSection(
             shape = shape,
         )
     }
-    row(PlaybackIndex.titleLines.key) { shape ->
+    entryRow(PlaybackIndex.titleLines) { shape ->
         val selected by viewModel.titleLines.collectAsStateWithLifecycle()
         SettingsToggleGroupRow(
             title = stringResource(PlaybackIndex.titleLines.title),

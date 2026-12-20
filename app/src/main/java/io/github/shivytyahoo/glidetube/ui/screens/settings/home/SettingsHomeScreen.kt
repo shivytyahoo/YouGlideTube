@@ -88,7 +88,7 @@ internal fun SettingsHomeScreen(
         when {
             entry.key == HomeIndex.checkForUpdates.key -> viewModel.checkForUpdates()
             page != null -> onOpen(SettingsTarget(page))
-            entry.destination == SettingsDestination.HOME -> highlight = entry.key
+            entry.destination == SettingsDestination.HOME -> highlight = entry.key + "|" + "open" + System.nanoTime()
             else -> onOpen(entry.target)
         }
     }

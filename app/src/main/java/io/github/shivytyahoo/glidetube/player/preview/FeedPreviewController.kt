@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -63,10 +64,36 @@ object FeedPreviewController {
     // work ahead of the video the viewer actually clicked.
     private const val TV_PREVIEW_EXTRACT_TIMEOUT_MS = 6_000L
 
+    /** Hard ceiling for a TV preview rung; above it the card keeps its thumbnail. */
+    private const val TV_PREVIEW_MAX_HEIGHT = 720
+
+    /** A TV preview rung at or below this is preferred over anything taller. */
+    private const val TV_PREVIEW_PREFERRED_MAX_HEIGHT = 480
+
+    /** A settled TV preview stops itself after this long instead of looping forever. */
+    private const val TV_PREVIEW_MAX_MS = 45_000L
+
+    /**
+     * The TV preview rung index from candidate [heights], or null when no rung is at or
+     * below the hard cap — the card then keeps its thumbnail rather than decoding a
+     * full-size stream for a glimpse. Rungs at or below the preferred cap win over
+     * taller ones; inside the pool the rung closest to the target height is picked.
+     */
+    internal fun tvPreviewRungIndex(heights: List<Int>): Int? {
+        val capped = heights.withIndex().filter { it.value in 1..TV_PREVIEW_MAX_HEIGHT }
+        if (capped.isEmpty()) return null
+        val preferred = capped.filter { it.value <= TV_PREVIEW_PREFERRED_MAX_HEIGHT }
+        return (preferred.ifEmpty { capped })
+            .minByOrNull { kotlin.math.abs(it.value - TV_PREVIEW_HEIGHT) }
+            ?.index
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var player: ExoPlayer? = null
     private var mediaSourceFactory: ProgressiveMediaSource.Factory? = null
+    private var tvMediaSourceFactory: ProgressiveMediaSource.Factory? = null
     private var playJob: Job? = null
+    private var idleStopJob: Job? = null
     private var playGeneration = 0
 
     private val _previewVideoId = MutableStateFlow<String?>(null)
@@ -111,7 +138,7 @@ object FeedPreviewController {
         isShort: Boolean,
     ): Int {
         val preferences = PlayerPreferences(context.applicationContext)
-        val onWifi = NetworkState.isOnWifi(context.applicationContext)
+        val onWifi = NetworkState.isOnUnmeteredNetwork(context.applicationContext)
         val quality =
             when {
                 isShort && onWifi -> preferences.shortsPreviewQualityWifi.first()
@@ -192,15 +219,26 @@ object FeedPreviewController {
                         candidates
                     }
                 val format =
-                    pool
-                        .filter { (it.height ?: 0) in minOf(360, targetHeight)..maxOf(720, targetHeight) }
-                        .minByOrNull { kotlin.math.abs((it.height ?: 0) - targetHeight) }
-                        ?: pool.filter { (it.height ?: 0) >= 360 }.minByOrNull { it.height ?: Int.MAX_VALUE }
-                        ?: pool.minByOrNull { it.height ?: Int.MAX_VALUE }
+                    if (tvLight) {
+                        // Hard cap: no rung at or below it, no preview — the thumbnail stays.
+                        tvPreviewRungIndex(pool.map { it.height ?: 0 })?.let { pool[it] }
+                    } else {
+                        pool
+                            .filter { (it.height ?: 0) in minOf(360, targetHeight)..maxOf(720, targetHeight) }
+                            .minByOrNull { kotlin.math.abs((it.height ?: 0) - targetHeight) }
+                            ?: pool.filter { (it.height ?: 0) >= 360 }.minByOrNull { it.height ?: Int.MAX_VALUE }
+                            ?: pool.minByOrNull { it.height ?: Int.MAX_VALUE }
+                    }
                 val url = format?.url ?: return@launch
                 val factory =
-                    mediaSourceFactory ?: withContext(Dispatchers.IO) { buildFactory(context) }.also {
-                        mediaSourceFactory = it
+                    if (tvLight) {
+                        // TV previews bypass the disk cache: a muted glimpse must not evict
+                        // the main player's banked segments or compete for disk on a 2 GB box.
+                        tvMediaSourceFactory ?: buildTvFactory(context).also { tvMediaSourceFactory = it }
+                    } else {
+                        mediaSourceFactory ?: withContext(Dispatchers.IO) { buildFactory(context) }.also {
+                            mediaSourceFactory = it
+                        }
                     }
                 val current =
                     player ?: ExoPlayer
@@ -242,6 +280,16 @@ object FeedPreviewController {
                 current.setMediaSource(source)
                 current.prepare()
                 current.playWhenReady = true
+                if (tvLight) {
+                    // Idle bound: a card left settled stops its preview instead of
+                    // looping a decode for as long as the feed sits untouched.
+                    idleStopJob?.cancel()
+                    idleStopJob =
+                        scope.launch {
+                            delay(TV_PREVIEW_MAX_MS)
+                            if (generation == playGeneration) stop()
+                        }
+                }
             }
     }
 
@@ -255,6 +303,8 @@ object FeedPreviewController {
 
     fun stop() {
         playJob?.cancel()
+        idleStopJob?.cancel()
+        idleStopJob = null
         // A load in flight checks only the generation after extraction, so a
         // stop during extraction must invalidate it — otherwise the preview
         // starts playing under the player that was just opened.
@@ -277,6 +327,12 @@ object FeedPreviewController {
         player?.release()
         player = null
     }
+
+    /** The TV preview factory: direct upstream, no disk cache. */
+    private fun buildTvFactory(context: Context): ProgressiveMediaSource.Factory =
+        ProgressiveMediaSource.Factory(
+            DefaultDataSource.Factory(context.applicationContext, YouTubeHttpDataSource.Factory()),
+        )
 
     private fun buildFactory(context: Context): ProgressiveMediaSource.Factory {
         val cache = SharedPlayerCacheProvider.getOrCreate(context.applicationContext)

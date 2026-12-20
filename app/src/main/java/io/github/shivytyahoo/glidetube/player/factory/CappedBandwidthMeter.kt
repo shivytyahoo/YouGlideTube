@@ -7,6 +7,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
+import io.github.shivytyahoo.glidetube.player.quality.MAX_ESTIMATE_BPS
 import io.github.shivytyahoo.glidetube.player.quality.SustainedBandwidth
 import io.github.shivytyahoo.glidetube.player.quality.SustainedEvidenceSource
 
@@ -59,14 +60,16 @@ internal class CappedBandwidthMeter(
     }
 
     override fun getBitrateEstimate(): Long {
-        val raw = delegate.bitrateEstimate
+        // No estimate above the ceiling is trusted: a burst phase reads far past the
+        // sustained link, and no rung decision needs more than the ceiling.
+        val raw = minOf(delegate.bitrateEstimate, MAX_ESTIMATE_BPS)
         val cap =
             sustained.sustainedBps?.let {
                 (it * PlayerConfig.SUSTAINED_BANDWIDTH_HEADROOM)
                     .toLong()
                     .coerceAtLeast(PlayerConfig.SUSTAINED_BANDWIDTH_FLOOR_BPS)
             } ?: return raw
-        return minOf(raw, cap)
+        return minOf(raw, cap, MAX_ESTIMATE_BPS)
     }
 
     override fun getTimeToFirstByteEstimateUs(): Long = delegate.timeToFirstByteEstimateUs

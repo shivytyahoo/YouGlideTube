@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 import io.github.shivytyahoo.glidetube.player.config.PlayerConfig
 import io.github.shivytyahoo.glidetube.player.config.VideoSizeCap
 import io.github.shivytyahoo.glidetube.player.config.adaptiveTrackSelectorDefaults
+import io.github.shivytyahoo.glidetube.player.config.resetVideoSizeTo
 import io.github.shivytyahoo.glidetube.player.state.EnhancedPlayerState
 import io.github.shivytyahoo.glidetube.player.state.QualityOption
 import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
@@ -55,8 +56,25 @@ class QualityManager(
     // Quality mode tracking
     var isAdaptiveQualityEnabled = true
         private set
+
+    /** The rung actually playing under a manual pin, after clamping to what this video offers. */
     var manualQualityHeight: Int? = null
         private set
+
+    /**
+     * The height the viewer actually asked for, preserved separately from the effective
+     * clamp above: a 4320p pin on a video that tops out at 2160p plays 2160p here and
+     * asks for 4320p again on the next video. Cleared only by choosing Auto.
+     */
+    var requestedManualHeight: Int? = null
+        private set
+
+    /** The codec family the viewer tapped, when the tap named one. */
+    var requestedManualCodec: String? = null
+        private set
+
+    /** Whether the display shows HDR; Auto ladders drop HDR rungs when it does not. */
+    var displaySupportsHdr: Boolean = true
 
     // Adaptive quality monitoring
     var lastBandwidthCheckTime = 0L
@@ -135,6 +153,8 @@ class QualityManager(
     /**
      * Reset quality state for a new video.
      * Defaults to adaptive mode; call setManualMode() after if user has non-AUTO preference.
+     * A viewer-tapped manual request survives: it is restored on the new video, clamped
+     * to what that video offers, until the viewer chooses Auto.
      */
     fun resetForNewVideo() {
         failedStreamUrls.clear()
@@ -153,13 +173,45 @@ class QualityManager(
     }
 
     /**
-     * Set manual (fixed) quality mode. Called when user has a non-AUTO quality preference.
-     * Disables adaptive quality switching.
+     * Set manual (fixed) quality mode at the effective [height] this video can serve.
+     * Called when user has a non-AUTO quality preference, and with [userRequested] when
+     * the viewer tapped the rung themselves: only a tap records the request that later
+     * videos restore, so a preference change is never overridden by an old preference.
      */
-    fun setManualMode(height: Int) {
+    fun setManualMode(
+        height: Int,
+        userRequested: Boolean = false,
+        codecKey: String? = null,
+    ) {
         isAdaptiveQualityEnabled = false
         manualQualityHeight = normalizeQualityHeight(height)
+        if (userRequested) {
+            requestedManualHeight = normalizeQualityHeight(height)
+            requestedManualCodec = codecKey
+        }
         Log.d(TAG, "Manual quality mode set: ${manualQualityHeight}p (adaptive disabled)")
+    }
+
+    /**
+     * The stream the preserved manual request resolves to on this video, or null when no
+     * request is standing. The effective rung clamps to the tallest at or below the
+     * request; the request itself is untouched.
+     */
+    fun resolveRequestedManualStream(): VideoStream? = requestedManualHeight?.let { pickManualStream(it, requestedManualCodec) }
+
+    /** Records a viewer-tapped manual request from a path that constrains the selector itself (live, SABR). */
+    fun recordManualRequest(
+        height: Int,
+        codecKey: String? = null,
+    ) {
+        requestedManualHeight = normalizeQualityHeight(height)
+        requestedManualCodec = codecKey
+    }
+
+    /** Choosing Auto anywhere clears the standing manual request. */
+    fun clearManualRequest() {
+        requestedManualHeight = null
+        requestedManualCodec = null
     }
 
     /**
@@ -234,10 +286,12 @@ class QualityManager(
         // burst-inflated estimate would otherwise start every video at a 4K rung the link
         // and the decoder have not proven they can hold.
         val capped = if (isTelevision) tvInitialCap(stream) else stream
-        if (adaptiveLadder(capped).size < 2) return
+        if (!isMultiRungDashSource && adaptiveLadder(capped).size < 2) return
         currentVideoStream = capped
         lastAdaptiveQualityHeight = qualityHeight(capped)
-        switchDashQualitySeamlessly(capped.height, qualityHeight(capped))
+        // Ceiling only: Media3 may render any rung at or below the start-low pick, so a
+        // weak link steps down inside the ladder instead of being boxed at the ceiling.
+        switchDashQualitySeamlessly(capped.height, qualityHeight(capped), exactBox = false)
     }
 
     /**
@@ -251,7 +305,7 @@ class QualityManager(
             .minWithOrNull(
                 compareByDescending<VideoStream> { qualityHeight(it) }
                     .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
-                    .thenByDescending { it.bitrate },
+                    .thenBy { it.bitrate },
             ) ?: stream
     }
 
@@ -299,9 +353,12 @@ class QualityManager(
             anchor,
             getWorkingStreams(),
             // A pinned quality is the viewer's explicit choice: it escapes the decoder gate
-            // the way it escapes the size cap.
+            // and the HDR drop the way it escapes the size cap.
             decodes = if (manualQualityHeight == null) decodesRung else null,
             weakDevice = weakDevice,
+            preferredCodec = preferredCodecKey,
+            familyOrder = familyOrder,
+            displaySupportsHdr = displaySupportsHdr || manualQualityHeight != null,
         )
 
     /** The decoder gate for Auto ladders; null keeps every rung, which is also what tests see. */
@@ -319,16 +376,17 @@ class QualityManager(
         val pinHeight = manualQualityHeight ?: return
         if (isAdaptiveQualityEnabled) return
         val anchor = currentVideoStream ?: return
-        if (pinnedLadder(anchor).size < 2) return
-        switchDashQualitySeamlessly(anchor.height, pinHeight)
+        if (!isMultiRungDashSource && pinnedLadder(anchor).size < 2) return
+        // A manual pin is an exact box: the selector may not render above or below it.
+        switchDashQualitySeamlessly(anchor.height, pinHeight, anchor, exactBox = true)
     }
 
     /**
-     * Whether [targetStream] is a rung of the loaded multi-rung manifest. Call before adopting
-     * the target as the current stream: the check anchors on the loaded ladder, which the
-     * current stream still carries. A native manifest carries every format, so any available
-     * stream is a rung of it; a generated ladder carries one rung per height across families,
-     * so a target at a height the ladder carries — in any family — is a rung. A height the
+     * Whether [targetStream]'s height is a rung of the loaded multi-rung manifest. Call
+     * before adopting the target as the current stream. A native manifest carries every
+     * format, so any available stream is a rung of it; a generated ladder carries one
+     * variant per height, so a target at a carried height resolves to that variant
+     * ([loadedRungVariant]) instead of reloading for another family. Only a height the
      * loaded ladder does not carry still needs a reload.
      */
     fun isRungOfLoadedLadder(targetStream: VideoStream): Boolean {
@@ -336,14 +394,22 @@ class QualityManager(
         if (!isAdaptiveLadderActive) return true
         if (loadedLadderStreams.isNotEmpty()) {
             val targetHeight = qualityHeight(targetStream)
-            val targetFamily = VideoCodecUtils.codecKeyFromStream(targetStream)
-            return loadedLadderStreams.any {
-                streamKey(it) == streamKey(targetStream) ||
-                    (qualityHeight(it) == targetHeight && VideoCodecUtils.codecKeyFromStream(it) == targetFamily)
-            }
+            return loadedLadderStreams.any { qualityHeight(it) == targetHeight }
         }
         val anchor = currentVideoStream ?: return false
-        return pinnedLadder(anchor).any { streamKey(it) == streamKey(targetStream) }
+        return pinnedLadder(anchor).any { qualityHeight(it) == qualityHeight(targetStream) }
+    }
+
+    /**
+     * The loaded ladder's own variant at [targetStream]'s height, when the target is not
+     * itself in the ladder. Null on a native manifest (every family is really there) and
+     * when the height is not carried.
+     */
+    fun loadedRungVariant(targetStream: VideoStream): VideoStream? {
+        if (!isAdaptiveLadderActive || loadedLadderStreams.isEmpty()) return null
+        if (loadedLadderStreams.any { streamKey(it) == streamKey(targetStream) }) return null
+        val targetHeight = qualityHeight(targetStream)
+        return loadedLadderStreams.firstOrNull { qualityHeight(it) == targetHeight }
     }
 
     /**
@@ -378,21 +444,24 @@ class QualityManager(
     /**
      * The stream a manual pick resolves to: the exact rung when the ladder has it, else the
      * tallest working rung at or below the request — never a rung above it — or the lowest
-     * working rung when nothing sits at or below it. The pin is set to the rung actually
-     * playing, so the locked height and the rendered rung never disagree.
+     * working rung when nothing sits at or below it. The effective pin is the rung actually
+     * playing; the request itself is preserved separately for the next video.
      */
-    private fun pickManualStream(requestedHeight: Int): VideoStream? {
+    private fun pickManualStream(
+        requestedHeight: Int,
+        requestedCodec: String? = null,
+    ): VideoStream? {
         val working = getWorkingStreams()
-        preferredStream(working.filter { qualityHeight(it) == requestedHeight })?.let { return it }
+        preferredStream(working.filter { qualityHeight(it) == requestedHeight }, requestedCodec)?.let { return it }
         val below = working.filter { qualityHeight(it) < requestedHeight }
         if (below.isNotEmpty()) {
             val height = below.maxOf(::qualityHeight)
-            return preferredStream(below.filter { qualityHeight(it) == height })
+            return preferredStream(below.filter { qualityHeight(it) == height }, requestedCodec)
         }
         val above = working.filter { qualityHeight(it) > requestedHeight }
         if (above.isEmpty()) return null
         val height = above.minOf(::qualityHeight)
-        return preferredStream(above.filter { qualityHeight(it) == height })
+        return preferredStream(above.filter { qualityHeight(it) == height }, requestedCodec)
     }
 
     /**
@@ -401,9 +470,14 @@ class QualityManager(
      * banks buffer fastest. Picking the heaviest copy both missed the ladder and
      * made the switch fetch more bytes than the height needs.
      */
-    private fun preferredStream(streams: List<VideoStream>): VideoStream? =
+    private fun preferredStream(
+        streams: List<VideoStream>,
+        requestedCodec: String? = null,
+    ): VideoStream? =
         streams.minWithOrNull(
-            compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
+            compareBy<VideoStream> {
+                if (requestedCodec != null && VideoCodecUtils.codecKeyFromStream(it) == requestedCodec) 0 else 1
+            }.thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
                 .thenBy { it.bitrate },
         )
 
@@ -435,6 +509,11 @@ class QualityManager(
             Log.w(TAG, "No stream for ${requestedHeight}p, falling back to the nearest rung ${targetHeight}p")
         }
 
+        // The request is recorded even when this video clamps it, and even when the
+        // effective rung does not move: the next video asks for the full request again.
+        requestedManualHeight = requestedHeight
+        requestedManualCodec = null
+
         // Check if we're already pinned at this rung
         if (manualQualityHeight == targetHeight && currentVideoStream?.let(::streamKey) == streamKey(targetStream)) {
             Log.d(TAG, "Already at ${targetHeight}p, no change needed")
@@ -451,22 +530,25 @@ class QualityManager(
         // ladder's family, which the current stream still carries.
         val fromStream = currentVideoStream
         val seamless = isRungOfLoadedLadder(targetStream)
-        currentVideoStream = targetStream
+        // A carried height in another family resolves to the ladder's variant: the
+        // switch stays seamless and the state names the rung actually playing.
+        val effectiveStream = if (seamless) loadedRungVariant(targetStream) ?: targetStream else targetStream
+        currentVideoStream = effectiveStream
         // Warming a seamless switch races the player's own fetch of the same rung
         // for bandwidth and the cache lock; only a reload needs the head start.
         if (!seamless) onWarmRung?.invoke(targetStream, currentPosition)
         if (seamless) {
-            switchDashQualitySeamlessly(targetStream.height, targetHeight, targetStream)
+            switchDashQualitySeamlessly(effectiveStream.height, targetHeight, effectiveStream, exactBox = true)
         } else {
             onQualitySwitch(targetStream, currentPosition)
         }
-        logQualitySwitch(videoId, fromStream, targetStream, viaSeamless = seamless, manual = true)
+        logQualitySwitch(videoId, fromStream, effectiveStream, viaSeamless = seamless, manual = true)
 
         stateFlow.value =
             stateFlow.value.copy(
                 currentQuality = targetHeight,
                 effectiveQuality = targetHeight,
-                currentQualityKey = streamKey(targetStream),
+                currentQualityKey = streamKey(effectiveStream),
             )
         return true
     }
@@ -494,27 +576,30 @@ class QualityManager(
         val targetHeight = qualityHeight(targetStream)
         val targetCodec = VideoCodecUtils.codecKeyFromStream(targetStream)
         // Decide the path before adopting the target: the rung check anchors on the loaded
-        // ladder's family, which the current stream still carries.
+        // ladder, which the current stream still carries.
         val fromStream = currentVideoStream
         val seamless = isRungOfLoadedLadder(targetStream)
+        val effectiveStream = if (seamless) loadedRungVariant(targetStream) ?: targetStream else targetStream
         isAdaptiveQualityEnabled = false
         manualQualityHeight = targetHeight
-        currentVideoStream = targetStream
+        requestedManualHeight = targetHeight
+        requestedManualCodec = targetCodec
+        currentVideoStream = effectiveStream
         Log.d(TAG, "Switching to FIXED quality: ${targetHeight}p ${VideoCodecUtils.codecLabelFromKey(targetCodec)}")
 
         if (!seamless) onWarmRung?.invoke(targetStream, currentPosition)
         if (seamless) {
-            switchDashQualitySeamlessly(targetStream.height, targetHeight, targetStream)
+            switchDashQualitySeamlessly(effectiveStream.height, targetHeight, effectiveStream, exactBox = true)
         } else {
             onQualitySwitch(targetStream, currentPosition)
         }
-        logQualitySwitch(videoId, fromStream, targetStream, viaSeamless = seamless, manual = true)
+        logQualitySwitch(videoId, fromStream, effectiveStream, viaSeamless = seamless, manual = true)
 
         stateFlow.value =
             stateFlow.value.copy(
                 currentQuality = targetHeight,
                 effectiveQuality = targetHeight,
-                currentQualityKey = streamKey,
+                currentQualityKey = streamKey(effectiveStream),
             )
         return true
     }
@@ -526,28 +611,37 @@ class QualityManager(
      */
     private fun enableAdaptiveQuality(currentPosition: Long) {
         val alreadyAdapting = isAdaptiveQualityEnabled && isAdaptiveLadderActive
+        val wasPinned = manualQualityHeight != null || requestedManualHeight != null
         isAdaptiveQualityEnabled = true
         manualQualityHeight = null
+        requestedManualHeight = null
+        requestedManualCodec = null
 
         Log.d(TAG, "Enabling adaptive quality mode")
         applyAdaptiveTrackSelectorDefaults()
-        if (alreadyAdapting) {
+        if (alreadyAdapting && !wasPinned) {
             stateFlow.value = stateFlow.value.copy(currentQuality = 0, currentQualityKey = null)
             return
         }
 
         // The ladder is already loaded — a pinned ladder load, or a native multi-rung manifest —
-        // so Media3 adapts over it from the current rung once the pin constraint is lifted.
-        // Reloading here would only discard the buffer.
+        // so Media3 adapts over it once the pin constraint is lifted. Reloading here would
+        // only discard the buffer. Pin-to-Auto reapplies the start-low ceiling, though:
+        // lifting the pin straight to the device cap lets a burst-inflated estimate jump
+        // to the top rung and stall, exactly what the fresh-load ceiling prevents.
         if (isMultiRungDashSource) {
             stateFlow.value = stateFlow.value.copy(currentQuality = 0, currentQualityKey = null)
-            lastAdaptiveQualityHeight = currentVideoStream?.let(::qualityHeight) ?: 0
+            if (wasPinned) {
+                selectSmartInitialQuality()?.let { applyStartLowConstraint(it) }
+            } else {
+                lastAdaptiveQualityHeight = currentVideoStream?.let(::qualityHeight) ?: 0
+            }
             return
         }
 
         val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: PlayerConfig.INITIAL_BANDWIDTH_ESTIMATE
         val targetStream =
-            AutoQualityPolicy.initialPick(getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder)
+            AutoQualityPolicy.cappedInitialPick(getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder)
         Log.d(TAG, "Auto quality: estimated bandwidth ${estimatedBandwidth / 1_000_000}Mbps -> ${targetStream?.let(::qualityHeight)}p")
 
         val heightChanges = targetStream != null && qualityHeight(targetStream) != currentVideoStream?.let(::qualityHeight)
@@ -590,7 +684,7 @@ class QualityManager(
                     .filter { qualityHeight(it) == lastAdaptiveQualityHeight }
                     .minWithOrNull(
                         compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
-                            .thenByDescending { it.bitrate },
+                            .thenBy { it.bitrate },
                     ) ?: current
             val next =
                 AutoQualityPolicy.stepUp(ceilingStream, getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder)
@@ -605,7 +699,10 @@ class QualityManager(
             currentVideoStream = next
             lastAdaptiveQualityHeight = nextHeight
             lastQualitySwitchTime = now
-            switchDashQualitySeamlessly(next.height, nextHeight)
+            // One rung at a time, deliberately: on a 2 GB TV a jump to the top rung on a
+            // burst estimate drains the shallow buffer before the ABR can react. The
+            // ceiling is ceiling-only, so stepping back down inside it is instant.
+            switchDashQualitySeamlessly(next.height, nextHeight, exactBox = false)
             Log.d(
                 TAG,
                 "Adaptive UPGRADE (ladder): ${qualityHeight(ceilingStream)}p -> ${nextHeight}p (bufferedAhead=${bufferedAheadMs}ms)",
@@ -748,7 +845,7 @@ class QualityManager(
                 .minWithOrNull(
                     compareByDescending<VideoStream> { qualityHeight(it) }
                         .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
-                        .thenByDescending { it.bitrate },
+                        .thenBy { it.bitrate },
                 )
         if (safe != null) return safe
         val oneDown =
@@ -862,14 +959,15 @@ class QualityManager(
         lastQualitySwitchTime = now
 
         if (seamless) {
-            // The rung is already in the loaded manifest: constrain the selector and keep the
-            // buffer. Reloading here would discard it for no gain — the ladder does not change.
-            switchDashQualitySeamlessly(targetStream.height, targetHeight, targetStream)
+            // The rung is already in the loaded manifest: move the ceiling and keep the
+            // buffer. Reloading here would discard it for no gain — the ladder does not
+            // change. Ceiling-only, so the ABR can still step below the target on a dip.
+            switchDashQualitySeamlessly(targetStream.height, targetHeight, exactBox = false)
         } else {
             // The ladder source survives a reload, so move the selector ceiling to the new rung
             // first or Media3 keeps rendering the old one.
             if (isAdaptiveLadderActive) {
-                switchDashQualitySeamlessly(targetStream.height, targetHeight)
+                switchDashQualitySeamlessly(targetStream.height, targetHeight, exactBox = false)
             }
             onQualitySwitch(targetStream, currentPosition)
         }
@@ -884,37 +982,52 @@ class QualityManager(
     }
 
     /**
-     * Switch quality seamlessly via TrackSelector when using a DASH source.
-     * This constrains the maximum video height, letting ExoPlayer
-     * do a smooth in-buffer quality switch without interrupting playback.
+     * Switch quality seamlessly via TrackSelector on a DASH source.
+     *
+     * Auto moves a ceiling only ([exactBox] false): minimum size stays 0, so Media3's
+     * ABR renders any rung at or below the ceiling and steps down inside the ladder the
+     * moment the link dips, while the device cap and display viewport still bound it.
+     * A manual pin is an exact box ([exactBox] true): minimum and maximum both name the
+     * rung, the viewport is cleared so a rung above the display still plays, and the
+     * tapped family leads the mime preference.
      */
     private fun switchDashQualitySeamlessly(
         maxHeight: Int,
         qualityHeight: Int,
         targetStream: VideoStream? = null,
+        exactBox: Boolean,
     ) {
         trackSelector?.let { selector ->
-            val minHeight = (maxHeight - 1).coerceAtLeast(0)
-            // A manual rung above the display (2160p/4320p on a phone) must not be
-            // viewport-capped back down by the Auto defaults, and the tapped family
-            // leads the mime preference so the selector lands on that rung, not a
-            // same-height rung in another family.
             val mimeTypes =
-                if (targetStream != null && tvMimeTypes == null) {
+                if (exactBox && targetStream != null && tvMimeTypes == null) {
                     VideoCodecUtils.preferredVideoMimeTypes(VideoCodecUtils.codecKeyFromStream(targetStream))
                 } else {
                     tvMimeTypes ?: PlayerConfig.PREFERRED_VIDEO_MIME_TYPES
                 }
-            val params =
+            val builder =
                 selector
                     .buildUponParameters()
                     .setPreferredVideoMimeTypes(*mimeTypes)
+            if (exactBox) {
+                builder
                     .clearViewportSizeConstraints()
-                    .setMinVideoSize(0, minHeight)
+                    .setMinVideoSize(0, (maxHeight - 1).coerceAtLeast(0))
                     .setMaxVideoSize(Int.MAX_VALUE, maxHeight)
-                    .build()
-            selector.setParameters(params)
-            Log.d(TAG, "DASH seamless quality switch: constrained raw max height to ${maxHeight}px for ${qualityHeight}p")
+            } else {
+                builder
+                    .resetVideoSizeTo(videoSizeCap)
+                    .setMinVideoSize(0, 0)
+                    .setMaxVideoSize(
+                        videoSizeCap.maxWidth,
+                        minOf(videoSizeCap.maxHeight, maxHeight),
+                    )
+            }
+            selector.setParameters(builder.build())
+            Log.d(
+                TAG,
+                "DASH seamless quality switch: ${if (exactBox) "exact" else "ceiling"} " +
+                    "raw max height ${maxHeight}px for ${qualityHeight}p",
+            )
         }
     }
 
@@ -1050,7 +1163,7 @@ class QualityManager(
                 .minWithOrNull(
                     compareBy<VideoStream> { kotlin.math.abs(qualityHeight(it) - currentHeight) }
                         .thenBy { VideoCodecUtils.playbackCodecRank(it) }
-                        .thenByDescending { it.bitrate },
+                        .thenBy { it.bitrate },
                 )
         if (candidate == null) {
             Log.w(TAG, "Codec fallback: no non-AV1 stream available for ${currentHeight}p")

@@ -105,7 +105,9 @@ internal fun CustomThemesScreen(
 
     fun exportThemes(themes: List<CustomTheme>) {
         exporting = themes
-        exporter.launch("${themes.singleOrNull()?.name ?: allFileName}.json")
+        io.github.shivytyahoo.glidetube.utils.launchSafSafely(
+            context,
+        ) { exporter.launch("${themes.singleOrNull()?.name ?: allFileName}.json") }
     }
 
     CustomThemeMessageEffect(message, snackbarHostState, viewModel::consumeMessage)
@@ -136,7 +138,10 @@ internal fun CustomThemesScreen(
                 icon = Icons.Outlined.FileOpen,
                 showChevron = false,
                 enabled = list.size < CustomTheme.MAX_COUNT,
-                onClick = { importer.launch(ImportMimeTypes) },
+                onClick = {
+                    io.github.shivytyahoo.glidetube.utils
+                        .launchSafSafely(context) { importer.launch(ImportMimeTypes) }
+                },
             )
         }
         if (themes != null && list.isEmpty()) {
@@ -168,7 +173,8 @@ internal fun CustomThemesScreen(
                                         .setType(JSON_MIME)
                                         .putExtra(Intent.EXTRA_SUBJECT, theme.name)
                                         .putExtra(Intent.EXTRA_TEXT, viewModel.shareText(theme))
-                                context.startActivity(Intent.createChooser(send, theme.name))
+                                io.github.shivytyahoo.glidetube.utils
+                                    .launchExternalSafely(context, Intent.createChooser(send, theme.name))
                             },
                             onDelete = { action = CustomThemeAction.Delete(theme.id) },
                         )

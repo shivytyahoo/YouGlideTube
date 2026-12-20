@@ -4,12 +4,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,10 +23,12 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
+import io.github.shivytyahoo.glidetube.ui.components.shared.GlideEmptyState
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideFeedProgress
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideLoadingIndicator
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadUpExitTo
 import io.github.shivytyahoo.glidetube.ui.screens.channel.ChannelRequestErrorState
 
@@ -36,6 +39,7 @@ internal fun ChannelCommunityPosts(
     isLoadingMore: Boolean,
     hasMore: Boolean,
     errorLog: String?,
+    appendFailed: Boolean = false,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onAuthorClick: () -> Unit,
@@ -92,19 +96,11 @@ internal fun ChannelCommunityPosts(
 
             posts.isEmpty() -> {
                 item(key = "posts_empty") {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillParentMaxSize()
-                                .padding(32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.community_posts_empty),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    GlideEmptyState(
+                        title = stringResource(R.string.community_posts_empty),
+                        modifier = Modifier.fillParentMaxSize(),
+                        onRetry = onRetry,
+                    )
                 }
             }
 
@@ -124,11 +120,24 @@ internal fun ChannelCommunityPosts(
                 }
                 if (hasMore) {
                     item(key = "posts_load_more") {
-                        LaunchedEffect(posts.size) { onLoadMore() }
-                        if (isLoadingMore) {
-                            GlideFeedProgress()
+                        // A failed append stops here with a retry instead of silently
+                        // re-asking on every recomposition or ending the list early.
+                        if (appendFailed && !isLoadingMore) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Button(onClick = onLoadMore, modifier = Modifier.dpadFocusHighlight()) {
+                                    Text(stringResource(R.string.action_retry))
+                                }
+                            }
                         } else {
-                            Spacer(Modifier.height(16.dp))
+                            LaunchedEffect(posts.lastOrNull()?.id) { onLoadMore() }
+                            if (isLoadingMore) {
+                                GlideFeedProgress()
+                            } else {
+                                Spacer(Modifier.height(16.dp))
+                            }
                         }
                     }
                 }

@@ -51,7 +51,10 @@ internal fun SearchFilter.toSearchParams(): String? =
         features =
             buildSet {
                 if (contentType == ContentType.LIVE) add(YouTubeSearchParams.Feature.LIVE)
-                features.mapTo(this) { it.toParam() }
+                // Features narrow videos; on a Channels or Playlists search they are
+                // cleared at the source and gated here too, so a stored filter from
+                // before the clear cannot leak them into the request.
+                if (contentType.supportsVideoFilters()) features.mapTo(this) { it.toParam() }
             },
     )
 

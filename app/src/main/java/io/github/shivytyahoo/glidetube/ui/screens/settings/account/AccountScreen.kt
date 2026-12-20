@@ -1,6 +1,5 @@
 package io.github.shivytyahoo.glidetube.ui.screens.settings.account
 
-import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Login
@@ -18,8 +17,8 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.settings.SettingsPage
 import io.github.shivytyahoo.glidetube.ui.components.settings.info
 import io.github.shivytyahoo.glidetube.ui.components.settings.nav
-import io.github.shivytyahoo.glidetube.ui.components.settings.option
 import io.github.shivytyahoo.glidetube.ui.components.settings.notice
+import io.github.shivytyahoo.glidetube.ui.components.settings.option
 import io.github.shivytyahoo.glidetube.ui.screens.settings.index.AccountIndex
 
 /** The Google account page: sign-in state, and the door to the WebView sign-in flow. */
@@ -63,7 +62,7 @@ internal fun AccountScreen(
             if (signedIn) {
                 nav(
                     AccountIndex.addAccount,
-                    onClick = { context.startActivity(Intent(context, GoogleLoginActivity::class.java)) },
+                    onClick = { launchGoogleSignIn(context) },
                     icon = Icons.Outlined.PersonAdd,
                     showChevron = false,
                 )
@@ -76,7 +75,7 @@ internal fun AccountScreen(
             } else {
                 nav(
                     AccountIndex.signIn,
-                    onClick = { context.startActivity(Intent(context, GoogleLoginActivity::class.java)) },
+                    onClick = { launchGoogleSignIn(context) },
                     icon = Icons.Outlined.Login,
                     showChevron = false,
                 )

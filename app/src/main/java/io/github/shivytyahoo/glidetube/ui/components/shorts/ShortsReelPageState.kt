@@ -74,7 +74,10 @@ internal class ShortsReelAutoAdvanceState {
 }
 
 @Composable
-internal fun rememberShortsReelSettings(playerPreferences: PlayerPreferences): ShortsReelSettings {
+internal fun rememberShortsReelSettings(
+    playerPreferences: PlayerPreferences,
+    dpadEnabled: Boolean = false,
+): ShortsReelSettings {
     val playbackMode by playerPreferences.shortsPlaybackMode.collectAsState(initial = SHORTS_PLAYBACK_LOOP)
     val autoScrollSeconds by playerPreferences.shortsAutoScrollSeconds.collectAsState(initial = 10)
     val uiMode by playerPreferences.shortsPlayerUiMode.collectAsState(initial = ShortsPlayerUiMode.DEFAULT)
@@ -89,7 +92,7 @@ internal fun rememberShortsReelSettings(playerPreferences: PlayerPreferences): S
     return ShortsReelSettings(
         playbackMode = playbackMode,
         autoScrollSeconds = autoScrollSeconds,
-        style = ShortsOverlayStyle.from(uiMode),
+        style = ShortsOverlayStyle.from(uiMode, dpadEnabled),
         ambientModeEnabled = ambientModeEnabled,
         playbackSpeed = playbackSpeed,
         groupedQualitySelectorEnabled = groupedQualitySelectorEnabled,

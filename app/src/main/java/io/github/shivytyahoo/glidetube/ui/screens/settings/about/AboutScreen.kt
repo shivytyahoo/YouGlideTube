@@ -74,7 +74,14 @@ internal fun AboutScreen(
 ) {
     val uriHandler = LocalUriHandler.current
     var dialog by rememberSaveable { mutableStateOf<AboutDialog?>(null) }
-    val open = { url: String -> runCatching { uriHandler.openUri(url) } }
+    val context = LocalContext.current
+    val open = { url: String ->
+        if (runCatching { uriHandler.openUri(url) }.isFailure) {
+            android.widget.Toast
+                .makeText(context, R.string.no_app_for_action, android.widget.Toast.LENGTH_SHORT)
+                .show()
+        }
+    }
 
     SettingsPage(
         title = stringResource(R.string.settings_item_about_glide),

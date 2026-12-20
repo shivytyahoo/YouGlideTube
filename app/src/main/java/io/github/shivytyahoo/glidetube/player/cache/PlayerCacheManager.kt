@@ -117,7 +117,7 @@ class PlayerCacheManager(
      * Initialize cache and data source factories.
      */
     fun initialize(): Boolean {
-        // Build shared DataSource Factories (NewPipe Architecture)
+        // Build shared data source factories
         val dashHttpFactory = YouTubeHttpDataSource.Factory()
         val progressiveHttpFactory = YouTubeHttpDataSource.Factory()
         val hlsHttpFactory = YouTubeHttpDataSource.Factory()

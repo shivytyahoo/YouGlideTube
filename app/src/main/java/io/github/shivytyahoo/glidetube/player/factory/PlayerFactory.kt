@@ -51,7 +51,7 @@ class PlayerFactory {
         private const val DEFAULT_REBUFFER_MS = 2_000
         private const val TV_DEFAULT_MIN_BUFFER_MS = 45_000
         private const val TV_DEFAULT_MAX_BUFFER_MS = 90_000
-        private const val TV_DEFAULT_REBUFFER_MS = 5_000
+        private const val TV_DEFAULT_REBUFFER_MS = 2_000
     }
 
     private class CachedPrefs(
@@ -197,8 +197,12 @@ class PlayerFactory {
             val builder =
                 buildUponParameters()
                     .setPreferredVideoMimeTypes(*mimeTypes)
-                    .setAllowVideoMixedMimeTypeAdaptiveness(false)
-                    .setAllowMultipleAdaptiveSelections(true)
+                    // One video AdaptationSet carries every rung, so adaptation crosses
+                    // codec families inside that set; a second adaptive selection would
+                    // only fight the first. AAC leads the audio order.
+                    .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                    .setAllowMultipleAdaptiveSelections(false)
+                    .setPreferredAudioMimeTypes(androidx.media3.common.MimeTypes.AUDIO_AAC)
                     .setForceHighestSupportedBitrate(false)
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                     .setViewportSizeToPhysicalDisplaySize(context, videoSizeCap.constrainToViewport)

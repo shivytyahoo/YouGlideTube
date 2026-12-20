@@ -18,6 +18,12 @@ internal class TvPlayerInput(
     private val perform: (TvPlayerAction, repeatCount: Int) -> Unit,
     private val onInteraction: () -> Unit,
     private val onDownFromControls: () -> Boolean,
+    /**
+     * A centred action surface (load error, premiere reminder, sponsor skip, a dialog) owns
+     * Center and the D-pad while it shows: the root preview must not toggle playback under
+     * its focused button. Dedicated media keys still work.
+     */
+    private val blockingOverlay: () -> Boolean = { false },
 ) {
     fun onKey(
         type: KeyEventType,
@@ -41,6 +47,11 @@ internal class TvPlayerInput(
         keyCode: Int,
         repeatCount: Int,
     ): Boolean {
+        // A panel (settings, comments and its composer, the autoplay countdown) owns every
+        // key, media and Space included: Space types or activates the focused panel control,
+        // it never toggles playback behind the panel.
+        if (overlayMode() == TvOverlayMode.PANEL) return false
+        if (blockingOverlay() && keyCode in BLOCKING_OVERLAY_KEYS) return false
         TvPlayerKeyMapper.map(keyCode)?.let {
             // A held Space or play key would flicker between play and pause.
             if (it != TvPlayerAction.TOGGLE_PLAYBACK || repeatCount == 0) perform(it, repeatCount)
@@ -61,5 +72,19 @@ internal class TvPlayerInput(
         }
         perform(action, repeatCount)
         return true
+    }
+
+    private companion object {
+        val BLOCKING_OVERLAY_KEYS =
+            setOf(
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+                KeyEvent.KEYCODE_SPACE,
+            )
     }
 }

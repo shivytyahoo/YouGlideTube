@@ -27,6 +27,7 @@ import io.github.shivytyahoo.glidetube.data.video.DownloadBatch
 import io.github.shivytyahoo.glidetube.data.video.downloader.collection.CollectionSpec
 import io.github.shivytyahoo.glidetube.data.video.downloader.collection.DownloadedCollections
 import io.github.shivytyahoo.glidetube.innertube.YouTube
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.ui.components.library.PlaylistSortOrder
 import io.github.shivytyahoo.glidetube.ui.components.library.sortedForPlaylist
 import io.github.shivytyahoo.glidetube.ui.components.shared.quickactions.QuickActionUndo
@@ -48,6 +49,8 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 
 private const val SHARING_TIMEOUT_MS = 5_000L
@@ -79,6 +82,15 @@ class PlaylistDetailViewModel
 
         // Videos with a remove still running; only touched on the main thread.
         private val removingIds = mutableSetOf<String>()
+
+        private val isTv: Boolean by lazy { TvMemoryPolicy.isTv(context) }
+
+        // TV paging: the token for the next page, the first page (for the complete-list
+        // cache once the last page lands), and how many pages have been walked.
+        private var nextContinuation: String? = null
+        private var firstPageForCache: RemotePlaylistPage? = null
+        private var pagesWalked = 0
+        private val completeMutex = Mutex()
 
         private val _messages = Channel<PlaylistUiMessage>(Channel.BUFFERED)
         val messages: Flow<PlaylistUiMessage> = _messages.receiveAsFlow()
@@ -144,8 +156,11 @@ class PlaylistDetailViewModel
 
         fun downloadPlaylist() {
             viewModelScope.launch {
-                val state = _uiState.first { !it.isLoading && !it.isLoadingMore }
-                val videos = state.videos
+                _uiState.first { !it.isLoading }
+                // Download-all needs the whole list: on TV the remaining pages load now,
+                // on demand, instead of having been walked when the page opened.
+                val videos = ensureCompleteVideos()
+                val state = _uiState.value
                 if (videos.isEmpty()) {
                     _messages.send(PlaylistUiMessage(stringRes = R.string.ui_playlist_empty))
                     return@launch
@@ -162,7 +177,7 @@ class PlaylistDetailViewModel
                         author = state.ownerName,
                         thumbnailUrl = state.thumbnailUrl.ifBlank { videos.first().thumbnailUrl },
                     )
-                downloadQueuer.queueCollection(spec, videos, complete = isLocal || playlistRepository.cachedComplete(playlistId) != null)
+                downloadQueuer.queueCollection(spec, videos, complete = isLocal || nextContinuation == null)
             }
         }
 
@@ -173,8 +188,80 @@ class PlaylistDetailViewModel
         }
 
         fun retry() {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            nextContinuation = null
+            firstPageForCache = null
+            pagesWalked = 0
+            _uiState.update { it.copy(isLoading = true, errorMessage = null, hasMorePages = false) }
             loadPlaylist()
+        }
+
+        /** The next page, asked for by scrolling near the end (TV page-on-scroll). */
+        fun loadMore() {
+            val continuation = nextContinuation ?: return
+            if (_uiState.value.isLoadingMore || _uiState.value.isLoading) return
+            _uiState.update { it.copy(isLoadingMore = true) }
+            viewModelScope.launch {
+                val page = playlistRepository.nextPage(playlistId, continuation)
+                if (page == null) {
+                    // A failed page ends paging with the partial list usable, the same
+                    // outcome the eager walk had; reopening retries from the first page.
+                    nextContinuation = null
+                    _uiState.update { it.copy(isLoadingMore = false, hasMorePages = false) }
+                    return@launch
+                }
+                pagesWalked++
+                nextContinuation = page.second
+                val appended = (_uiState.value.videos + page.first).distinctBy { it.id }
+                _uiState.update {
+                    it.copy(
+                        videos = appended,
+                        isLoadingMore = false,
+                        hasMorePages = page.second != null,
+                    )
+                }
+                if (_uiState.value.isWatchLater) sweepWatched(page.first)
+                if (page.second == null) finishPaging(appended)
+            }
+        }
+
+        /**
+         * Every video, walking the remaining pages now. Play-all, shuffle, the queue,
+         * download-all and add-all call this when the user asks for the whole list, so
+         * opening the page on TV never walks thousands of videos up front.
+         */
+        suspend fun ensureCompleteVideos(): List<Video> =
+            completeMutex.withLock {
+                val continuation = nextContinuation ?: return@withLock _uiState.value.videos
+                _uiState.update { it.copy(isLoadingMore = true) }
+                val walk =
+                    walkPlaylistPages(
+                        firstVideos = _uiState.value.videos,
+                        firstToken = continuation,
+                        maxPages = (YouTubePlaylistRepository.PAGE_LIMIT - pagesWalked).coerceAtLeast(1),
+                        nextPage = { playlistRepository.nextPage(playlistId, it) },
+                        onPage = { videos -> _uiState.update { it.copy(videos = videos) } },
+                    )
+                nextContinuation = null
+                _uiState.update {
+                    it.copy(videos = walk.videos, isLoadingMore = false, hasMorePages = false)
+                }
+                if (walk.finished) finishPaging(walk.videos)
+                walk.videos
+            }
+
+        private fun finishPaging(videos: List<Video>) {
+            val first = firstPageForCache
+            if (first != null) {
+                playlistRepository.rememberComplete(playlistId, first.copy(videos = videos))
+                _uiState.update { it.copy(hidesUnavailable = first.hidesUnavailable(videos.size)) }
+            }
+            if (_uiState.value.isWatchLater || _uiState.value.isLikes) {
+                accountPlaylists.updateEntry(
+                    playlistId,
+                    videos.size,
+                    videos.firstOrNull()?.thumbnailUrl.orEmpty(),
+                )
+            }
         }
 
         /** Saves this playlist to the account's library. */
@@ -405,7 +492,7 @@ class PlaylistDetailViewModel
                         .firstOrNull { it.id == targetPlaylistId }
                         ?.name
                         .orEmpty()
-                _messages.send(mergeVideosIntoPlaylist(playlistRepository, _uiState.value.videos, targetPlaylistId, targetName))
+                _messages.send(mergeVideosIntoPlaylist(playlistRepository, ensureCompleteVideos(), targetPlaylistId, targetName))
             }
         }
 
@@ -419,7 +506,7 @@ class PlaylistDetailViewModel
             _isCreating.value = true
             viewModelScope.launch {
                 try {
-                    _messages.send(createVideoPlaylistAndMerge(accountPlaylists, _uiState.value.videos, name))
+                    _messages.send(createVideoPlaylistAndMerge(accountPlaylists, ensureCompleteVideos(), name))
                     accountPlaylists.refresh(force = true)
                 } finally {
                     _isCreating.value = false
@@ -456,6 +543,10 @@ class PlaylistDetailViewModel
                     errorMessage = null,
                 )
             }
+            if (isTv) {
+                loadSpecialFirstPage(isWatchLater)
+                return
+            }
             val videos = playlistRepository.complete(playlistId)?.videos
             if (videos == null) {
                 _uiState.update {
@@ -484,6 +575,48 @@ class PlaylistDetailViewModel
                     ?.thumbnailUrl
                     .orEmpty(),
             )
+        }
+
+        /** Watch later / Liked on TV: first page now, the rest on scroll. */
+        private suspend fun loadSpecialFirstPage(isWatchLater: Boolean) {
+            val page = playlistRepository.cachedComplete(playlistId) ?: playlistRepository.firstPage(playlistId)
+            if (page == null) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = if (YouTube.isSignedIn()) context.getString(R.string.playlist_load_failed) else null,
+                    )
+                }
+                return
+            }
+            firstPageForCache = page
+            nextContinuation = page.continuation
+            pagesWalked = 1
+            _uiState.update {
+                it.copy(
+                    videos = page.videos,
+                    thumbnailUrl =
+                        page.thumbnailUrl.ifBlank {
+                            page.videos
+                                .firstOrNull()
+                                ?.thumbnailUrl
+                                .orEmpty()
+                        },
+                    isLoading = false,
+                    hasMorePages = page.continuation != null,
+                    hidesUnavailable = page.continuation == null && page.hidesUnavailable(),
+                )
+            }
+            if (isWatchLater) sweepWatched(page.videos)
+            accountPlaylists.updateEntry(
+                playlistId,
+                page.videoCount ?: _uiState.value.videos.size,
+                _uiState.value.videos
+                    .firstOrNull()
+                    ?.thumbnailUrl
+                    .orEmpty(),
+            )
+            if (page.continuation == null) finishPaging(_uiState.value.videos)
         }
 
         private suspend fun sweepWatched(videos: List<Video>) {
@@ -520,7 +653,10 @@ class PlaylistDetailViewModel
                         hasSaveButton = page.likeParams != null || page.removeLikeParams != null,
                         isWatchLater = false,
                         isLoading = false,
-                        isLoadingMore = page.continuation != null,
+                        // On TV the rest loads on scroll; walking every page here
+                        // retained thousands of videos before the user asked for them.
+                        isLoadingMore = page.continuation != null && !isTv,
+                        hasMorePages = page.continuation != null && isTv,
                         hidesUnavailable = page.continuation == null && page.hidesUnavailable(),
                         errorMessage = null,
                     )
@@ -529,7 +665,13 @@ class PlaylistDetailViewModel
                 // aggregation can carry a stale 0 for it, which is what the
                 // Library card showed while the page listed videos.
                 accountPlaylists.updateEntry(playlistId, page.videoCount ?: page.videos.size, page.thumbnailUrl)
-                page.continuation?.let { loadRemainingPages(page, it) }
+                if (isTv && page.continuation != null) {
+                    firstPageForCache = page
+                    nextContinuation = page.continuation
+                    pagesWalked = 1
+                } else {
+                    page.continuation?.let { loadRemainingPages(page, it) }
+                }
                 return
             }
 

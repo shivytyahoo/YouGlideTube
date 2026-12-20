@@ -40,6 +40,8 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButton
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSubscribeButtonSize
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaArtworkTint
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.feedStripCardWidth
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberMediaArtworkTint
 import io.github.shivytyahoo.glidetube.utils.formatSubscriberCount
@@ -80,6 +82,7 @@ fun SearchChannelHeroCard(
                         Modifier
                             .fillMaxWidth()
                             .clickable(onClick = onClick)
+                            .dpadFocusHighlight(MaterialTheme.shapes.large)
                             .padding(horizontal = CardHorizontalPadding),
                     horizontalArrangement = Arrangement.spacedBy(AvatarSpacing),
                     verticalAlignment = Alignment.CenterVertically,
@@ -186,13 +189,13 @@ private fun ChannelActions(
             onUnsubscribeClick = onSubscribeToggle,
             size = GlideSubscribeButtonSize.Wide,
             tint = tint,
-            modifier = if (isSubscribed) Modifier else Modifier.weight(1f),
+            modifier = (if (isSubscribed) Modifier else Modifier.weight(1f)).dpadFocusHighlight(),
         )
         OutlinedButton(
             onClick = onOpen,
             shapes = ButtonDefaults.shapes(),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = tint.onContainer),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).dpadFocusHighlight(),
         ) {
             Text(
                 text = stringResource(R.string.search_channel_go_to),
@@ -219,6 +222,7 @@ private fun LatestStrip(
                     Modifier
                         .fillMaxWidth()
                         .clickable(onClick = onOpenChannel)
+                        .dpadFocusHighlight()
                         .padding(horizontal = CardHorizontalPadding),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -239,6 +243,7 @@ private fun LatestStrip(
             }
         }
         LazyRow(
+            modifier = Modifier.dpadFocusGroup(),
             contentPadding = PaddingValues(horizontal = CardHorizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(StripSpacing),
         ) {

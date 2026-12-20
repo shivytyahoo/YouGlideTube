@@ -253,6 +253,27 @@ class QualityManagerManualLockTest {
     }
 
     @Test
+    fun `the requested height survives the effective clamp and the next video`() {
+        val manager = manager(streams = sparseStreams)
+        manager.setCurrentStream(vp9(720, 2_500_000))
+
+        // 4320p requested on a video that tops out at 2160p: 2160p plays, 4320p stays asked.
+        assertThat(manager.switchQualityByHeight(4320, 0L)).isTrue()
+        assertThat(manager.manualQualityHeight).isEqualTo(2160)
+        assertThat(manager.requestedManualHeight).isEqualTo(4320)
+
+        manager.resetForNewVideo()
+        assertThat(manager.manualQualityHeight).isNull()
+        assertThat(manager.requestedManualHeight).isEqualTo(4320)
+        assertThat(height(manager.resolveRequestedManualStream())).isEqualTo(2160)
+
+        // Choosing Auto is the only thing that clears the request.
+        manager.switchQualityByHeight(0, 0L)
+        assertThat(manager.requestedManualHeight).isNull()
+        assertThat(manager.resolveRequestedManualStream()).isNull()
+    }
+
+    @Test
     fun `switching from manual to Auto re-enables adaptation`() {
         val manager = manager()
         manager.setCurrentStream(vp9(1080, 4_500_000))

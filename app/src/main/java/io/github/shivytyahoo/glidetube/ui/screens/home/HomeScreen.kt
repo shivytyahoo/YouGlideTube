@@ -60,7 +60,6 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlidePullToRefreshBo
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.HomeChipRow
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.topTopicChannels
 import io.github.shivytyahoo.glidetube.ui.screens.home.chips.topicChannels
-import io.github.shivytyahoo.glidetube.ui.screens.settings.account.GoogleLoginActivity
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -103,7 +102,7 @@ fun HomeScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.refreshFailures.collectLatest {
-            val result = snackbarHostState.showSnackbar(refreshFailed, actionLabel = retryLabel, duration = SnackbarDuration.Short)
+            val result = snackbarHostState.showSnackbar(refreshFailed, actionLabel = retryLabel, duration = SnackbarDuration.Long)
             if (result == SnackbarResult.ActionPerformed) viewModel.refreshFeed()
         }
     }
@@ -217,9 +216,8 @@ fun HomeScreen(
                         onOpenShortsFeed = onOpenShortsFeed,
                         onOpenSearch = onOpenSearch,
                         onSignIn = {
-                            context.startActivity(
-                                Intent(context, GoogleLoginActivity::class.java),
-                            )
+                            io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                                .launchGoogleSignIn(context)
                         },
                     )
                 }

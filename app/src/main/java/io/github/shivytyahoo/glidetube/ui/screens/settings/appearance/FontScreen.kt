@@ -46,6 +46,7 @@ internal fun FontScreen(
     highlight: String?,
     viewModel: FontViewModel = hiltViewModel(),
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val selection by viewModel.selection.collectAsStateWithLifecycle()
     val importResult by viewModel.importResult.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -89,7 +90,10 @@ internal fun FontScreen(
                 value = fileSummary,
                 icon = Icons.Outlined.UploadFile,
                 showChevron = false,
-                onClick = { picker.launch(arrayOf(ANY_FILE)) },
+                onClick = {
+                    io.github.shivytyahoo.glidetube.utils
+                        .launchSafSafely(context) { picker.launch(arrayOf(ANY_FILE)) }
+                },
             )
         }
         notice("font.note", text = { stringResource(R.string.font_system_only_note) }, icon = Icons.Outlined.Info)

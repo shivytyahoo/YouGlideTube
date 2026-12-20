@@ -54,7 +54,7 @@ class PlaybackPreparerTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         mockkObject(NetworkState)
-        every { NetworkState.isOnWifi(any()) } returns true
+        every { NetworkState.isOnUnmeteredNetwork(any()) } returns true
 
         every { playerManager.isPreparedForPlayback(any()) } returns false
         every { playerManager.isReachedByQueueAdvance(any()) } returns false

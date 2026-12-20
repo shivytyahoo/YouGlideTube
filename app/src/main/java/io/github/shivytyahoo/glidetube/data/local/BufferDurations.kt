@@ -27,6 +27,40 @@ data class BufferDurations(
         /** Headroom the max buffer keeps above the min buffer so the loader always has room to load ahead. */
         const val MAX_HEADROOM_MS = 5_000
 
+        /** The buffer window every profile is mapped into: max in [60 s, 180 s]. */
+        const val WINDOW_MIN_MS = 60_000
+        const val WINDOW_MAX_MS = 180_000
+
+        /** The min buffer is half the window, itself clamped into [20 s, 60 s]. */
+        const val MIN_BUFFER_FLOOR_MS = 20_000
+        const val MIN_BUFFER_CEILING_MS = 60_000
+
+        /** Media banked before playback resumes after a rebuffer, on every form factor. */
+        const val REBUFFER_MS = 2_000
+
+        /**
+         * Maps a stored profile into the one buffer shape playback uses: the max window is
+         * clamped into [WINDOW_MIN_MS]..[WINDOW_MAX_MS], the min buffer is half that window
+         * clamped into [MIN_BUFFER_FLOOR_MS]..[MIN_BUFFER_CEILING_MS], and resuming after a
+         * rebuffer waits for [REBUFFER_MS]. A sub-floor profile (a data-saver window, a
+         * custom 5 s min) is raised into the shape rather than honoured: a shallow window
+         * is what made one network dip drain the buffer and stall. The playback threshold
+         * is the viewer's start-latency choice and is kept, clamped inside the min buffer.
+         */
+        fun liteShape(
+            maxMs: Int,
+            playbackMs: Int,
+        ): BufferDurations {
+            val window = maxMs.coerceIn(WINDOW_MIN_MS, WINDOW_MAX_MS)
+            val min = (window / 2).coerceIn(MIN_BUFFER_FLOOR_MS, MIN_BUFFER_CEILING_MS)
+            return BufferDurations(
+                minMs = min,
+                maxMs = window,
+                playbackMs = playbackMs.coerceIn(PLAYBACK_FLOOR_MS, min),
+                rebufferMs = REBUFFER_MS,
+            )
+        }
+
         /**
          * Reconciles stored buffer preferences with the caps the device heap can afford.
          *

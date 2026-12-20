@@ -4,7 +4,6 @@ import io.github.shivytyahoo.glidetube.data.local.VideoQuality
 import io.github.shivytyahoo.glidetube.player.quality.QualityManager
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.VideoStream
-import kotlin.math.abs
 
 /**
  * Picks the video and audio stream for playback started from the service layer — the autoplay and
@@ -41,16 +40,25 @@ object ServicePlaybackStreamSelector {
                 }
 
                 else -> {
+                    // The requested height, clamped to the tallest rung at or below it —
+                    // never above the request — lightest family and bitrate at that rung.
+                    // The request itself lives in the preference, so the next video asks
+                    // for it again even when this one could only serve a lower rung.
+                    val heights =
+                        videoStreams.map {
+                            QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it))
+                        }
+                    val targetHeight =
+                        heights.filter { it <= preferredQuality.height }.maxOrNull()
+                            ?: heights.minOrNull()
                     videoStreams
-                        .sortedWith(
-                            compareBy<VideoStream> {
-                                abs(
-                                    QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) -
-                                        preferredQuality.height,
-                                )
-                            }.thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey) }
-                                .thenByDescending { it.bitrate },
-                        ).firstOrNull()
+                        .filter {
+                            QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) ==
+                                targetHeight
+                        }.minWithOrNull(
+                            compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey) }
+                                .thenBy { it.bitrate },
+                        )
                 }
             }
         val videoStream =
@@ -61,7 +69,7 @@ object ServicePlaybackStreamSelector {
                         compareBy<VideoStream> { if (it.isVideoOnly) 1 else 0 }
                             .thenByDescending { QualityManager.normalizeQualityHeight(VideoCodecUtils.qualityHeightFromStream(it)) }
                             .thenBy { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey) }
-                            .thenByDescending { it.bitrate },
+                            .thenBy { it.bitrate },
                     ).firstOrNull()
             } else {
                 selectedVideoStream
