@@ -23,27 +23,24 @@ class RefusedStreamLoadErrorPolicyTest {
 
     private fun retryDelay(error: Throwable): Long =
         RefusedStreamLoadErrorPolicy().getRetryDelayMsFor(
-            LoadErrorHandlingPolicy.LoadErrorInfo
-                .Builder()
-                .setLoadEventInfo(
-                    androidx.media3.exoplayer.source.LoadEventInfo(
-                        1L,
-                        DataSpec.Builder().setUri("https://example.com/videoplayback").build(),
-                        0L,
-                    ),
-                ).setMediaLoadData(
-                    androidx.media3.exoplayer.source.MediaLoadData(
-                        C.DATA_TYPE_MEDIA,
-                        C.TRACK_TYPE_VIDEO,
-                        null,
-                        0,
-                        null,
-                        0L,
-                        0L,
-                    ),
-                ).setException(IOException(error))
-                .setErrorCount(1)
-                .build(),
+            LoadErrorHandlingPolicy.LoadErrorInfo(
+                androidx.media3.exoplayer.source.LoadEventInfo(
+                    1L,
+                    DataSpec.Builder().setUri("https://example.com/videoplayback").build(),
+                    0L,
+                ),
+                androidx.media3.exoplayer.source.MediaLoadData(
+                    C.DATA_TYPE_MEDIA,
+                    C.TRACK_TYPE_VIDEO,
+                    null,
+                    0,
+                    null,
+                    0L,
+                    0L,
+                ),
+                IOException(error),
+                1,
+            ),
         )
 
     @Test
