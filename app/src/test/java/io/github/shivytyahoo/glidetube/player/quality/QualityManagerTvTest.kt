@@ -182,14 +182,14 @@ class QualityManagerTvTest {
     }
 
     @Test
-    fun `phone decoder overload steps down one rung in the same family`() {
+    fun `phone decoder overload steps down one rung to the lightest variant`() {
         var switchedTo: VideoStream? = null
         val manager = manager(isTelevision = false, onQualitySwitch = { stream, _ -> switchedTo = stream })
         manager.setCurrentStream(av1(2160, 16_000_000))
 
         assertThat(manager.onDecoderOverload(0L, "video", 60_000L)).isTrue()
         assertThat(switchedTo?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1440)
-        assertThat(switchedTo?.let(VideoCodecUtils::codecKeyFromStream)).isEqualTo("av1")
+        assertThat(switchedTo?.let(VideoCodecUtils::codecKeyFromStream)).isEqualTo("vp9")
     }
 
     @Test

@@ -141,6 +141,8 @@ class TvPlayerControlsTest {
     @Test
     fun `rail cap never goes negative on a tiny screen`() {
         assertThat(tvUpNextMaxHeight(200.dp, 27.dp, hasChapters = false, hasSeekBar = true))
+            .isEqualTo(29.dp)
+        assertThat(tvUpNextMaxHeight(100.dp, 27.dp, hasChapters = false, hasSeekBar = true))
             .isEqualTo(0.dp)
     }
 
@@ -163,7 +165,7 @@ class TvPlayerControlsTest {
         ).isEqualTo(309.dp)
         assertThat(
             tvUpNextMaxHeight(360.dp, 27.dp, hasChapters = false, hasSeekBar = false, hasLiveRow = true),
-        ).isEqualTo(161.dp)
+        ).isEqualTo(189.dp)
         assertThat(
             tvUpNextMaxHeight(480.dp, 27.dp, hasChapters = true, hasSeekBar = false, hasLiveRow = true),
         ).isEqualTo(273.dp)

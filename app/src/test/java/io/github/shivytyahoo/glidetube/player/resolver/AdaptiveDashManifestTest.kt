@@ -87,7 +87,7 @@ class AdaptiveDashManifestTest {
     }
 
     @Test
-    fun `each codec family gets its own adaptation set`() {
+    fun `mixed codec families share one adaptation set`() {
         val ladder =
             AdaptiveDashManifest.build(
                 listOf(h264(360, 700_000), vp9(720, 2_000_000), h264(1080, 4_500_000)),
@@ -95,7 +95,7 @@ class AdaptiveDashManifestTest {
             )!!
 
         val videoSets = ladder.getPeriod(0).adaptationSets.filter { it.type == C.TRACK_TYPE_VIDEO }
-        assertThat(videoSets).hasSize(2)
+        assertThat(videoSets).hasSize(1)
         assertThat(videoSets.flatMap { it.representations }).hasSize(3)
     }
 

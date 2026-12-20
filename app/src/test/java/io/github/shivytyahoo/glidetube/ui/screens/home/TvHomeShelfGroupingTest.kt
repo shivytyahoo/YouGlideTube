@@ -99,10 +99,11 @@ class TvHomeShelfGroupingTest {
                 homeFeedRows(videos(44), columns = TV_FIRST_RUN_VIDEOS, showContinueWatching = true, showShorts = true),
             )
         assertThat(grown.first().key).isEqualTo("tv_shelf:0")
+        assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().map { it.videos.size })
+            .containsExactly(TV_FIRST_RUN_VIDEOS, TV_SHELF_CHUNK_VIDEOS, 44 - TV_FIRST_RUN_VIDEOS - TV_SHELF_CHUNK_VIDEOS)
+            .inOrder()
         assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().last().key)
-            .isEqualTo("tv_shelf:1")
-        assertThat(grown.filterIsInstance<TvHomeShelfItem.Videos>().last().videos)
-            .hasSize(44 - TV_FIRST_RUN_VIDEOS)
+            .isEqualTo("tv_shelf:2")
     }
 
     @Test

@@ -1,23 +1,31 @@
 package io.github.shivytyahoo.glidetube.player.datasource
 
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import com.google.common.truth.Truth.assertThat
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Test
 import java.io.IOException
 
 @UnstableApi
 class RefusedStreamLoadErrorPolicyTest {
+    private fun dataSpec(): DataSpec {
+        val uri = mockk<Uri> { every { this@mockk.toString() } returns "https://example.com/videoplayback" }
+        return DataSpec.Builder().setUri(uri).build()
+    }
+
     private fun refusal(status: Int): HttpDataSource.InvalidResponseCodeException =
         HttpDataSource.InvalidResponseCodeException(
             status,
             null,
             null,
             emptyMap(),
-            DataSpec.Builder().setUri("https://example.com/videoplayback").build(),
+            dataSpec(),
             ByteArray(0),
         )
 
@@ -26,7 +34,7 @@ class RefusedStreamLoadErrorPolicyTest {
             LoadErrorHandlingPolicy.LoadErrorInfo(
                 androidx.media3.exoplayer.source.LoadEventInfo(
                     1L,
-                    DataSpec.Builder().setUri("https://example.com/videoplayback").build(),
+                    dataSpec(),
                     0L,
                 ),
                 androidx.media3.exoplayer.source.MediaLoadData(

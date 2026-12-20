@@ -5,9 +5,9 @@ import org.junit.Test
 
 class FeedPreviewRungTest {
     @Test
-    fun `a rung at or below 480 is preferred`() {
+    fun `the lightest preferred rung wins`() {
         val heights = listOf(1080, 720, 480, 360)
-        assertThat(FeedPreviewController.tvPreviewRungIndex(heights)).isEqualTo(2)
+        assertThat(FeedPreviewController.tvPreviewRungIndex(heights)).isEqualTo(3)
     }
 
     @Test

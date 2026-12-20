@@ -104,7 +104,7 @@ internal fun tvUtilityRowLayout(
     likeCountWidth: Dp = 0.dp,
 ): TvUtilityRowLayout {
     if (utilityCount <= 0) return TvUtilityRowLayout(56.dp, UtilityButtonSpacing, false, 0.dp)
-    val spacing = if (availableWidth < 420.dp) 8.dp else UtilityButtonSpacing
+    val spacing = if (availableWidth < 560.dp) 8.dp else UtilityButtonSpacing
     val gaps = spacing * (utilityCount - 1)
     val fitted = (availableWidth - gaps - likeCountWidth) / utilityCount
     val buttonSize = fitted.coerceIn(38.dp, 56.dp)
