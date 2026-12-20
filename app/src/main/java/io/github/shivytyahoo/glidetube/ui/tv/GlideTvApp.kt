@@ -81,6 +81,7 @@ import io.github.shivytyahoo.glidetube.ui.tv.player.TvCommentComposer
 import io.github.shivytyahoo.glidetube.ui.tv.player.TvPlayerScreen
 import io.github.shivytyahoo.glidetube.ui.tv.player.TvVideoMiniBar
 import io.github.shivytyahoo.glidetube.ui.tv.theme.GlideTvTheme
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @androidx.annotation.OptIn(UnstableApi::class)

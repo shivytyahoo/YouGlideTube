@@ -80,7 +80,7 @@ fun CategoriesScreen(
     // column and list choices do not leak onto it.
     val dpad = LocalDpadNavigation.current
     val columnPreference = if (dpad) HomeFeedColumns.AUTO else storedColumnPreference
-    val isListView = !dpad && isListView
+    val isListView = !dpad && uiState.isListView
 
     val shelfState = rememberLazyGridState()
     val gridState = rememberLazyGridState()

@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
@@ -113,9 +115,7 @@ fun GlideAlertDialog(
                     modifier =
                         Modifier
                             .align(Alignment.End)
-                            .androidx.compose.ui.focus
                             .focusRequester(actionsFocus)
-                            .androidx.compose.foundation
                             .focusGroup(),
                 ) {
                     ProvideStyle(MaterialTheme.colorScheme.primary, MaterialTheme.typography.labelLarge) {

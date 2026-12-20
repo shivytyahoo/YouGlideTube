@@ -294,7 +294,7 @@ private fun channelRow(
                     { Icon(imageVector = Icons.Outlined.ChevronRight, contentDescription = null) }
                 } else {
                     {
-                        val toggle = {
+                        val toggle: () -> Unit = {
                             if (!YouTube.isSignedIn()) {
                                 io.github.shivytyahoo.glidetube.ui.screens.settings.account
                                     .launchGoogleSignIn(context)

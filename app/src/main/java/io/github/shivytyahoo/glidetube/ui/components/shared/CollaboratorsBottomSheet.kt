@@ -84,7 +84,7 @@ internal fun collaboratorRows(
                 trailingContent =
                     if (canOpen) {
                         {
-                            val toggle = {
+                            val toggle: () -> Unit = {
                                 if (!YouTube.isSignedIn()) {
                                     io.github.shivytyahoo.glidetube.ui.screens.settings.account
                                         .launchGoogleSignIn(context)

@@ -10,7 +10,6 @@ import android.content.Intent
  */
 fun launchGoogleSignIn(context: Context): Boolean =
     runCatching {
-        io.github.shivytyahoo.glidetube.ui.screens.settings.account
-            .launchGoogleSignIn(context)
+        context.startActivity(Intent(context, GoogleLoginActivity::class.java))
         true
     }.getOrDefault(false)
