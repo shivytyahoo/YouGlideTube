@@ -7,35 +7,19 @@ import coil3.request.ImageRequest
 import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 
 /**
  * Warms the disk cache for the thumbnails just past the first screen of the TV home feed, so
  * scrolling into them reads from disk instead of opening a network fetch per card.
  *
  * The official TV app prefetches its home feed in the background for the same reason; the
- * equivalent here is narrower on purpose: the fetch never touches the main thread, never
- * populates the memory cache (the decoded bitmaps of cards the viewer has not reached would
- * evict the visible ones), and is bounded to two screens past the first. The caller keeps
- * [alreadyWarmed] across feed updates so a video is warmed once per home session, and gates
- * the call on an unmetered network.
- *
- * Warming runs in its own bounded lane ([PREFETCH_CONCURRENCY] at a time) instead of landing
- * two dozen requests in the image queue at once: visible cards must never wait behind
- * warm-ahead work for the same host.
+ * equivalent here is narrower on purpose: the fetch never touches the main thread (Coil's
+ * [ImageLoader.enqueue] is asynchronous), never populates the memory cache (the decoded
+ * bitmaps of cards the viewer has not reached would evict the visible ones), and is bounded
+ * to two screens past the first. The caller keeps [alreadyWarmed] across feed updates so a
+ * video is warmed once per home session, and gates the call on an unmetered network.
  */
 object ThumbnailPrefetcher {
-    /** Warm-ahead requests in flight at once; visible cards keep the rest of the lane. */
-    internal const val PREFETCH_CONCURRENCY = 2
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lane = Semaphore(PREFETCH_CONCURRENCY)
-
     /**
      * The videos past the first screen worth warming, in feed order. Pure, so the window is
      * unit-testable without Coil: the first screen is already on screen, the tail past
@@ -55,9 +39,9 @@ object ThumbnailPrefetcher {
     }
 
     /**
-     * Queues a disk-only load for the first thumbnail candidate of each selected video — the
+     * Enqueues a disk-only load for the first thumbnail candidate of each selected video — the
      * same URL the card itself requests first, so the warm lands on the exact disk entry the
-     * scroll will read. Returns the ids actually queued; the caller records them in
+     * scroll will read. Returns the ids actually enqueued; the caller records them in
      * [alreadyWarmed].
      */
     fun prefetchUpcoming(
@@ -86,11 +70,7 @@ object ThumbnailPrefetcher {
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.ENABLED)
                     .build()
-            scope.launch {
-                lane.withPermit {
-                    runCatching { imageLoader.execute(request) }
-                }
-            }
+            imageLoader.enqueue(request)
             alreadyWarmed.add(video.id)
             enqueued.add(video.id)
         }

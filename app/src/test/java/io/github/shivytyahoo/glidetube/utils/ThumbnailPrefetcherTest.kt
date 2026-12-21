@@ -57,9 +57,4 @@ class ThumbnailPrefetcherTest {
         assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_FIRST_SCREEN).isEqualTo(12)
         assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_MAX).isEqualTo(24)
     }
-
-    @Test
-    fun `warm-ahead stays in a narrow lane behind visible cards`() {
-        assertThat(ThumbnailPrefetcher.PREFETCH_CONCURRENCY).isEqualTo(2)
-    }
 }

@@ -129,6 +129,14 @@ class TvHomeShelfGroupingTest {
         assertThat(tvShelfLastVisibleIndex(emptyList(), indexById)).isEqualTo(-1)
     }
 
+    @Test
+    fun `only the focused shelf reports the viewport`() {
+        assertThat(tvShelfReportsViewport(ordinal = 0, focusedOrdinal = null)).isTrue()
+        assertThat(tvShelfReportsViewport(ordinal = 1, focusedOrdinal = null)).isFalse()
+        assertThat(tvShelfReportsViewport(ordinal = 0, focusedOrdinal = 2)).isFalse()
+        assertThat(tvShelfReportsViewport(ordinal = 2, focusedOrdinal = 2)).isTrue()
+    }
+
     private fun rows(videos: List<Video>): List<HomeFeedRow> = videos.map(HomeFeedRow::VideoCard)
 
     private fun videos(count: Int) =

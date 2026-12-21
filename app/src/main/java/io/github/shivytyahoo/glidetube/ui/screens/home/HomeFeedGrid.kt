@@ -487,6 +487,17 @@ internal fun tvShelfLastVisibleIndex(
     videoIndexById: Map<String, Int>,
 ): Int = visibleIds.maxOfOrNull { videoIndexById[it] ?: -1 } ?: -1
 
+/**
+ * Whether a shelf may report its visible cards as the feed viewport. Only the shelf the
+ * remote is in reports (the first shelf until focus lands): shelves composed below the
+ * fold would otherwise report chunk-start indices as visible at first paint, arming the
+ * next-page fetch against the thumbnails still loading on screen.
+ */
+internal fun tvShelfReportsViewport(
+    ordinal: Int,
+    focusedOrdinal: Int?,
+): Boolean = focusedOrdinal?.let { it == ordinal } ?: (ordinal == 0)
+
 private val TvShelfSpacing = 24.dp
 
 /** The gutter the shelf card width is sized against, so widening the visible gap keeps card size. */
@@ -521,6 +532,7 @@ private fun TvHomeShelfGrid(
 ) {
     val context = LocalContext.current
     val batterySaver = LocalBatterySaver.current
+    val items = remember(rows) { tvHomeShelfItems(rows) }
     // The card the remote is resting on, if it can preview. Focus reports arrive through
     // each card's onFocusChanged (hasFocus, so moving between a card and its channel name
     // does not count as leaving it); the tracker decides when a running or pending preview
@@ -528,10 +540,16 @@ private fun TvHomeShelfGrid(
     // is synchronous in the focus callback, so a preview never keeps playing — or keeps a
     // pending start — past the frame focus moves on.
     var tvFocusedVideoId by remember { mutableStateOf<String?>(null) }
+    var tvFocusedShelfOrdinal by remember { mutableStateOf<Int?>(null) }
     val tvPreviewTracker = remember { TvFeedPreviewSettleTracker() }
     val onTvCardFocusChanged: (Video, Boolean) -> Unit = { video, hasFocus ->
         val nowMs = SystemClock.uptimeMillis()
         if (hasFocus) {
+            tvFocusedShelfOrdinal =
+                items
+                    .filterIsInstance<TvHomeShelfItem.Videos>()
+                    .firstOrNull { shelf -> shelf.videos.any { it.id == video.id } }
+                    ?.ordinal
             val id = tvPreviewVideoId(video)
             if (tvPreviewTracker.onFocusChanged(id, nowMs) == TvFeedPreviewDecision.Cancel) {
                 FeedPreviewController.stop()
@@ -568,7 +586,6 @@ private fun TvHomeShelfGrid(
         }
     }
     val dimens = LocalTvDimens.current
-    val items = remember(rows) { tvHomeShelfItems(rows) }
     // The card keeps the size the old 8 dp gutter gave it; the wider gutter between cards is
     // paid by the shelf scrolling a little further, never by shrinking the cards.
     val cardWidth = tvShelfCardWidth(feedLayout.rowWidth, dimens.shelfCardsPerRow, TvShelfCardWidthGutter)
@@ -609,7 +626,9 @@ private fun TvHomeShelfGrid(
                     // the head trim because the shelf's key is its ordinal, not a video.
                     val rowState = remember { LazyListState() }
                     val currentOnShelfViewportChanged by rememberUpdatedState(onShelfViewportChanged)
-                    LaunchedEffect(rowState) {
+                    val reportsViewport = tvShelfReportsViewport(item.ordinal, tvFocusedShelfOrdinal)
+                    LaunchedEffect(rowState, reportsViewport) {
+                        if (!reportsViewport) return@LaunchedEffect
                         snapshotFlow {
                             tvShelfLastVisibleIndex(
                                 rowState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String },

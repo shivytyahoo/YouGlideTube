@@ -1,1 +1,1 @@
-Thumbnails load fast again on phone and TV with their own wide lane, and TV warm-ahead no longer queues ahead of visible cards.
+Thumbnails are back to the fast 1.1.7 loading method on phone and TV.

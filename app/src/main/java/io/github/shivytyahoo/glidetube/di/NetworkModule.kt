@@ -46,20 +46,6 @@ object NetworkModule {
     private const val MAX_REQUESTS_TOTAL = 32 // Max concurrent requests
     private const val MAX_REQUESTS_PER_HOST = 5 // Max per host
 
-    // Thumbnail lane: nearly every thumbnail is one host, so OkHttp's default
-    // five-per-host cap queued visible cards behind prefetch and storyboard
-    // sheets while segment bursts held the link. The image client is already
-    // separate from playback; these bounds give that lane a fair share.
-    internal const val IMAGE_MAX_REQUESTS = 64
-    internal const val IMAGE_MAX_REQUESTS_PER_HOST = 16
-    internal const val IMAGE_MAX_IDLE_CONNECTIONS = 16
-
-    internal fun imageDispatcher(): Dispatcher =
-        Dispatcher().apply {
-            maxRequests = IMAGE_MAX_REQUESTS
-            maxRequestsPerHost = IMAGE_MAX_REQUESTS_PER_HOST
-        }
-
     /**
      * Every connection pool a client in this module — or a client built elsewhere, such as the
      * InnerTube engine — hands over. [AddressFamily.flip] evicts them all so the next request
@@ -129,8 +115,7 @@ object NetworkModule {
      * Provides a cache-less client for image loading. Thumbnails must never be served from the
      * shared response cache: a failed thumbnail response cached there keeps every card blank
      * until the cache is cleared, while a fresh fetch succeeds. Same network settings as the
-     * shared client, but no `.cache()` call, and its own dispatcher and connection pool sized
-     * for one-host thumbnail traffic (see [IMAGE_MAX_REQUESTS_PER_HOST]).
+     * shared client, but no `.cache()` call and the default dispatcher and connection pool.
      */
     @Provides
     @Singleton
@@ -140,7 +125,7 @@ object NetworkModule {
         // pool OkHttp builds internally is unreachable from here.
         val connectionPool =
             ConnectionPool(
-                IMAGE_MAX_IDLE_CONNECTIONS,
+                MAX_IDLE_CONNECTIONS,
                 KEEP_ALIVE_DURATION_MINUTES,
                 TimeUnit.MINUTES,
             )
@@ -151,7 +136,6 @@ object NetworkModule {
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .dns(AddressFamilyDns())
                 .connectionPool(connectionPool)
-                .dispatcher(imageDispatcher())
                 .connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)
                 .writeTimeout(WRITE_TIMEOUT, TimeUnit.SECONDS)
