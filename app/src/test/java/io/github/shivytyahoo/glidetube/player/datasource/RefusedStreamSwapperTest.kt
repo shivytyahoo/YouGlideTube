@@ -41,7 +41,10 @@ class RefusedStreamSwapperTest {
         awaitUntil { swapper.onRefused(spec, walled) }
 
         assertThat(resolved).containsExactly("wDQ0KNV3Tpc" to StreamDenialKind.ATTESTATION_GATED)
-        assertThat(reported).containsExactly(walled)
+        // Polling onRefused re-reports the refusal until the swap lands, so the
+        // count races the background resolve; every report is the walled url.
+        assertThat(reported).isNotEmpty()
+        assertThat(reported.toSet()).containsExactly(walled)
     }
 
     private fun awaitUntil(condition: () -> Boolean) {
