@@ -81,15 +81,15 @@ class QualityManagerTvTest {
     }
 
     @Test
-    fun `TV start-low caps a 2160p anchor at 1080p VP9`() {
+    fun `TV Auto ceiling is the display cap, anchor kept like Lite`() {
         val manager = manager()
 
         manager.setCurrentStream(av1(2160, 16_000_000))
         manager.applyStartLowConstraint(av1(2160, 16_000_000))
 
-        val current = manager.getCurrentStream()
-        assertThat(current?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
-        assertThat(current?.let(VideoCodecUtils::codecKeyFromStream)).isEqualTo("vp9")
+        // No app-side start-low ceiling on TV either: Media3's ABR picks the
+        // start rung from the capped meter and climbs on its buffer gate.
+        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(2160)
     }
 
     @Test
@@ -103,26 +103,14 @@ class QualityManagerTvTest {
     }
 
     @Test
-    fun `TV climb to 1440p needs the top-rung buffer and five sustained samples`() {
-        val meter = FakeMeter()
+    fun `ladder climb is Media3 ABR only, app check moves nothing`() {
+        val meter = FakeMeter(sustainedSampleCount = 5, sustainedBps = 50_000_000L)
         val manager = manager(meter)
         manager.setCurrentStream(vp9(1080, 4_500_000))
         manager.isAdaptiveLadderActive = true
 
-        // The top-rung buffer banked, but no sustained evidence yet: stays at 1080p.
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
+        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 65_000L)
         assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
-
-        // Five samples, but less than the top-rung buffer banked: still stays. The gate
-        // must be reachable inside the low-RAM TV window, unlike the old sixty seconds.
-        meter.sustainedSampleCount = 5
-        meter.sustainedBps = 50_000_000L
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 20_000L)
-        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
-
-        // Both: climbs to 1440p.
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
-        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1440)
     }
 
     @Test
@@ -137,21 +125,13 @@ class QualityManagerTvTest {
         val ladder = manager.adaptiveLadder(vp9(1080, 4_500_000))
         assertThat(ladder.map(VideoCodecUtils::qualityHeightFromStream)).contains(2160)
 
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
-        val current = manager.getCurrentStream()
-        assertThat(current?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1440)
-        assertThat(current?.let(VideoCodecUtils::codecKeyFromStream)).isEqualTo("vp9")
+        // The ladder itself carries the top rung; the ABR climbs inside it.
+        assertThat(ladder.map(VideoCodecUtils::qualityHeightFromStream)).contains(1440)
     }
 
     @Test
-    fun `TV climb to 1440p needs sustained throughput covering the rung`() {
-        val meter =
-            FakeMeter(
-                sustainedSampleCount = 5,
-                // Below 1.5x the 1440p VP9 bitrate (8 Mbps): not enough for the rung.
-                sustainedBps = 10_000_000L,
-            )
-        val manager = manager(meter)
+    fun `phone ladder climb is Media3 ABR only too`() {
+        val manager = manager(isTelevision = false)
         manager.setCurrentStream(vp9(1080, 4_500_000))
         manager.isAdaptiveLadderActive = true
 
@@ -160,13 +140,21 @@ class QualityManagerTvTest {
     }
 
     @Test
-    fun `phone climb to 1440p needs only the thirty-second buffer gate`() {
-        val manager = manager(isTelevision = false)
+    fun `stall downgrade check never switches, ABR steps down inside ladder`() {
+        val switches = mutableListOf<Int>()
+        val manager =
+            manager(
+                onQualitySwitch = { stream, _ ->
+                    switches += VideoCodecUtils.qualityHeightFromStream(stream)
+                },
+            )
         manager.setCurrentStream(vp9(1080, 4_500_000))
-        manager.isAdaptiveLadderActive = true
 
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 30_000L)
-        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1440)
+        manager.checkAdaptiveQualityDowngrade(forceCheck = true, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
+        manager.checkAdaptiveQualityDowngrade(forceCheck = false, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
+
+        assertThat(switches).isEmpty()
+        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
     }
 
     @Test
@@ -193,23 +181,15 @@ class QualityManagerTvTest {
     }
 
     @Test
-    fun `TV climb to 1080p needs sustained throughput covering the rung`() {
-        val meter = FakeMeter(sustainedBps = 3_000_000L)
-        val manager = manager(meter)
+    fun `TV Auto anchor is not capped below the display`() {
+        val manager = manager()
         manager.setCurrentStream(vp9(720, 2_500_000))
-        manager.isAdaptiveLadderActive = true
-
-        // Sustained throughput below 1.5x the 1080p VP9 bitrate: a burst must not climb.
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 20_000L)
+        manager.applyStartLowConstraint(vp9(720, 2_500_000))
         assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(720)
-
-        meter.sustainedBps = 20_000_000L
-        manager.checkAdaptiveQualityUpgrade(0L, bufferedAheadMs = 20_000L)
-        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isEqualTo(1080)
     }
 
     @Test
-    fun `one TV stall episode switches once, not on every tracker tick`() {
+    fun `repeated stall reports never switch quality`() {
         val switches = mutableListOf<Int>()
         val manager =
             manager(
@@ -220,11 +200,9 @@ class QualityManagerTvTest {
         manager.setCurrentStream(vp9(1080, 4_500_000))
 
         manager.checkAdaptiveQualityDowngrade(forceCheck = true, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
-        // The tracker re-reports the same stall a second later: the cooldown holds it.
         manager.checkAdaptiveQualityDowngrade(forceCheck = true, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
 
-        assertThat(switches).hasSize(1)
-        assertThat(manager.getCurrentStream()?.let(VideoCodecUtils::qualityHeightFromStream)).isLessThan(1080)
+        assertThat(switches).isEmpty()
     }
 
     @Test

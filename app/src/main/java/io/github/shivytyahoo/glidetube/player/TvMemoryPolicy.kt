@@ -74,7 +74,7 @@ object TvMemoryPolicy {
     fun shortsPrefetchTrigger(isTv: Boolean): Int = if (isTv) TV_SHORTS_PREFETCH_TRIGGER else MOBILE_SHORTS_PREFETCH_TRIGGER
 
     /** Disk read-ahead is off by default on TV: the sustained network and disk I/O costs more than it saves there. */
-    fun readAheadEnabledByDefault(isTv: Boolean): Boolean = !isTv
+    fun readAheadEnabledByDefault(isTv: Boolean): Boolean = false
 
     /**
      * Share of the app heap Coil may hold as decoded thumbnails. The official TV app keeps its

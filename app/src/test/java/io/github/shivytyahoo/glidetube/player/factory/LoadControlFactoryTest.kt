@@ -118,8 +118,10 @@ class LoadControlFactoryTest {
         val tv = LoadControlFactory.effectiveDurations(90_000, 1_000, isLowRamTv = false, longBufferActive = false)
         assertTrue(tv.maxMs == 90_000 && tv.minMs == 45_000 && tv.rebufferMs == 2_000)
 
+        // A low-RAM-class TV banks the same Lite window as every other TV:
+        // the memory class never shrinks the cushion.
         val safe = LoadControlFactory.effectiveDurations(180_000, 1_000, isLowRamTv = true, longBufferActive = false)
-        assertTrue(safe.maxMs == 45_000 && safe.minMs == 20_000 && safe.rebufferMs == 2_000)
+        assertTrue(safe.maxMs == 180_000 && safe.minMs == 60_000 && safe.rebufferMs == 2_000 && safe.playbackMs == 1_000)
 
         val long = LoadControlFactory.effectiveDurations(180_000, 1_000, isLowRamTv = false, longBufferActive = true)
         assertTrue(long.maxMs > 180_000 && long.minMs == 60_000 && long.rebufferMs == 2_000)

@@ -348,7 +348,10 @@ class EnhancedPlayerManager private constructor() {
                 )
             },
             log = { autoNextLog(it) },
-            deferUntilNearEnd = { appContext?.let { TvMemoryPolicy.isLowRamTv(it) } == true },
+            // Lite resolves nothing for the next video while this one plays;
+            // the near-end trigger is the one exception, fired when the buffer
+            // is already banked to the end, so it cannot starve playback.
+            deferUntilNearEnd = { true },
         )
 
     private val denialReloads =
@@ -1005,7 +1008,10 @@ class EnhancedPlayerManager private constructor() {
                         .also(built::addAnalyticsListener)
                 }
             }
-        qualityRungWarmer = cacheManager?.let { QualityRungWarmer(it, scope) }
+        // No rung warmer: a quality tap climbs through the track selector at
+        // once, and a parallel warm fetch only competes with the segments the
+        // player itself is fetching (Lite fetches nothing beside playback).
+        qualityRungWarmer = null
         player?.addAnalyticsListener(
             RenderedFirstFrameListener(currentVideoId = { currentVideoId }) { videoId -> _firstFrameVideoId.value = videoId },
         )
@@ -1194,12 +1200,11 @@ class EnhancedPlayerManager private constructor() {
                         // On low-RAM TV the next video's extraction must not compete with the
                         // current video's buffer at its shallowest moment; the near-end
                         // trigger still resolves it in time to advance.
-                        if (appContext?.let { TvMemoryPolicy.isLowRamTv(it) } == true) {
-                            autoNextLog("STATE_READY preload deferred on low-RAM TV")
-                        } else {
-                            autoNextLog("STATE_READY scheduling preload")
-                            preload.schedule()
-                        }
+                        // Nothing for the next video is resolved at STATE_READY:
+                        // the first segments are still banking the cushion, and
+                        // a next-video extraction competes with them. The
+                        // near-end trigger resolves it in time to advance.
+                        autoNextLog("STATE_READY preload deferred until near end")
                     }
 
                     if (playbackState == Player.STATE_READY && pendingInitialLiveEdgeSeek) {

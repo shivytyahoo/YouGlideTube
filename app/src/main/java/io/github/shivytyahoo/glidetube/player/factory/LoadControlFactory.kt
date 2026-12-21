@@ -156,9 +156,10 @@ object LoadControlFactory {
     /**
      * Stored values mapped into the buffer shape. The stored min and rebuffer values are
      * profile inputs, not honoured durations: the shape derives both, so a sub-floor
-     * profile cannot strand playback on a shallow window. A low-RAM TV keeps its safe
-     * 20 s/45 s durations instead of the full window; the long buffer is the one explicit
-     * opt-in past the window ceiling.
+     * profile cannot strand playback on a shallow window. Every TV, low-RAM class
+     * included, banks the same window Lite banks there (30 s/60 s at the floor,
+     * 128 MB byte budget, 10 s back buffer); a small memory class never shrinks it.
+     * The long buffer is the one explicit opt-in past the window ceiling.
      */
     internal fun effectiveDurations(
         maxMs: Int,
@@ -180,21 +181,10 @@ object LoadControlFactory {
                 )
             }
 
-            isLowRamTv -> {
-                BufferDurations(
-                    minMs = PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS,
-                    maxMs = PlayerConfig.LOW_RAM_TV_MAX_BUFFER_MS,
-                    playbackMs =
-                        playbackMs.coerceIn(
-                            BufferDurations.PLAYBACK_FLOOR_MS,
-                            PlayerConfig.LOW_RAM_TV_MIN_BUFFER_MS,
-                        ),
-                    rebufferMs = PlayerConfig.LOW_RAM_TV_REBUFFER_MS,
-                )
-            }
-
             else -> {
-                BufferDurations.liteShape(maxMs = maxMs, playbackMs = playbackMs)
+                // Start/resume thresholds are Lite's fixed 1 s/2 s: a stored
+                // start threshold only delays the first frame or the resume.
+                BufferDurations.liteShape(maxMs = maxMs, playbackMs = 1_000)
             }
         }
 

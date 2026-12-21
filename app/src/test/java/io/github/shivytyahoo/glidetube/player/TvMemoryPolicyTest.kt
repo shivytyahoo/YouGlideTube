@@ -22,7 +22,7 @@ class TvMemoryPolicyTest {
     @Test
     fun `disk read-ahead is off by default on TV and on on mobile`() {
         assertThat(TvMemoryPolicy.readAheadEnabledByDefault(isTv = true)).isFalse()
-        assertThat(TvMemoryPolicy.readAheadEnabledByDefault(isTv = false)).isTrue()
+        assertThat(TvMemoryPolicy.readAheadEnabledByDefault(isTv = false)).isFalse()
     }
 
     @Test

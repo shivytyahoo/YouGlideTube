@@ -112,6 +112,7 @@ class PlayerCacheManager(
     private var sharedHlsDataSourceFactory: DataSource.Factory? = null
     private var sharedLiveDashDataSourceFactory: DataSource.Factory? = null
     private var sharedLiveHlsDataSourceFactory: DataSource.Factory? = null
+    private var writingFactory: CacheDataSource.Factory? = null
 
     /**
      * Initialize cache and data source factories.
@@ -137,15 +138,13 @@ class PlayerCacheManager(
         try {
             cache = SharedPlayerCacheProvider.getOrCreate(context, maxCacheSizeBytes = configuredLimits(context).videoBytes)
 
-            val cacheFactory =
-                CacheDataSource
-                    .Factory()
-                    .setCache(cache!!)
-                    .setCacheKeyFactory(videoCacheKeys)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-            // Create the 3 specific factories
-            sharedDashDataSourceFactory =
+            // Watch playback fetches straight from the network, exactly like Lite:
+            // no disk-cache layer sits between the loader and the segment fetcher.
+            // A write-through cache made every segment pay disk writes and cache
+            // bookkeeping while the buffer was trying to bank, and the read-ahead
+            // writer competed for the same link. The cache object stays only for
+            // the explicit opt-in read-ahead writer and cache-size reporting.
+            writingFactory =
                 CacheDataSource
                     .Factory()
                     .setCache(cache!!)
@@ -153,25 +152,12 @@ class PlayerCacheManager(
                     .setUpstreamDataSourceFactory(dashUpstream)
                     .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-            sharedProgressiveDataSourceFactory =
-                CacheDataSource
-                    .Factory()
-                    .setCache(cache!!)
-                    .setCacheKeyFactory(videoCacheKeys)
-                    .setUpstreamDataSourceFactory(progressiveUpstream)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            sharedDashDataSourceFactory = dashUpstream
+            sharedProgressiveDataSourceFactory = progressiveUpstream
+            sharedHlsDataSourceFactory = hlsUpstream
+            sharedDataSourceFactory = upstream
 
-            sharedHlsDataSourceFactory =
-                CacheDataSource
-                    .Factory()
-                    .setCache(cache!!)
-                    .setCacheKeyFactory(videoCacheKeys)
-                    .setUpstreamDataSourceFactory(hlsUpstream)
-                    .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-
-            sharedDataSourceFactory = cacheFactory.setUpstreamDataSourceFactory(upstream)
-
-            Log.d(TAG, "Cache initialized successfully")
+            Log.d(TAG, "Cache initialized successfully (Watch fetches network-direct)")
             return true
         } catch (e: Exception) {
             Log.w(TAG, "Cache not available, using upstream only", e)
@@ -200,8 +186,7 @@ class PlayerCacheManager(
      * read-ahead writer: a plain cache data source would serve the already-cached head of a
      * stream and never reach the unwritten ranges behind it.
      */
-    fun createWritingDataSource(): CacheDataSource? =
-        (sharedDashDataSourceFactory as? CacheDataSource.Factory)?.createDataSourceForDownloading()
+    fun createWritingDataSource(): CacheDataSource? = writingFactory?.createDataSourceForDownloading()
 
     /**
      * Live DASH manifests are timeline data, so keep them off the persistent media cache.
@@ -250,6 +235,7 @@ class PlayerCacheManager(
             sharedHlsDataSourceFactory = null
             sharedLiveDashDataSourceFactory = null
             sharedLiveHlsDataSourceFactory = null
+            writingFactory = null
             Log.d(TAG, "Cache references cleared (SimpleCache lifecycle managed by SharedPlayerCacheProvider)")
         } catch (e: Exception) {
             Log.w(TAG, "Error releasing cache", e)

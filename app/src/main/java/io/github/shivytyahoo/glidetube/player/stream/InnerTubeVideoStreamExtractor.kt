@@ -34,8 +34,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.onTimeout
-import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -54,7 +52,6 @@ object InnerTubeVideoStreamExtractor {
     // How long the fast branch may hold the race before a complete gated result may
     // take over: one per-client timeout, so start speed is protected without letting
     // the gated branch win merely by answering first.
-    private const val FAST_RACE_DEADLINE_MS = PER_CLIENT_TIMEOUT_MS
     private const val WEB_PLAYER_TIMEOUT_MS = 10000L
 
     // A cold player script is a 3 MB download. Past this the web request goes without a signature
@@ -614,9 +611,9 @@ object InnerTubeVideoStreamExtractor {
     }
 
     /**
-     * Step 1 of the ladder: the token-free fast clients, racing the first ungated gated
-     * client alongside them. Returns the (possibly SABR-upgraded) result plus the gated
-     * client the race already tried, so step 3 does not fetch it a second time. No visitor
+     * Step 1 of the ladder: the token-free clients in Lite's order, one at a
+     * time. Returns the (possibly SABR-upgraded) result plus the gated client
+     * this pass already tried, so step 3 does not fetch it a second time. No visitor
      * re-roll here: the re-roll is the last resort in [selectStreams], after the whole
      * ladder has been walked.
      */
@@ -629,142 +626,42 @@ object InnerTubeVideoStreamExtractor {
         skipSabrUpgrade: Boolean,
         liveDetected: BooleanArray,
     ): Pair<VideoExtractionResult?, YouTubeClient?> {
-        // A cold start pays DNS and TLS inside the first request, which can outlast the
-        // per-client timeout; one retry on the warm connection beats falling to the web path.
-        // The first gated client starts alongside the fast path instead of waiting behind
-        // the SABR and Tizen steps, but only wins after the fast branch fails or times
-        // out (see ClientRacePolicy); step 3 below retries only the gated clients this
-        // race did not already try.
-        val raceGatedFirst = GATED_FALLBACK_CLIENTS.ungated().firstOrNull()
-        val direct =
-            if (raceGatedFirst != null) {
-                raceFirstTwoDirectClients(videoId, fastClients, raceGatedFirst, failureReasons, liveDetected, allowLowTrust)
-            } else {
+        // Lite's ladder discipline exactly: VISIONOS, then IOS_PRODUCER, then
+        // ANDROID_VR, one at a time, no auth and no PoToken on any of them.
+        // The old shape raced ANDROID_VR alongside the fast clients, so every
+        // load paid a second extraction competing with the first, and a gated
+        // winner's URLs are the ones GVS cuts off mid-playback. Sequential
+        // costs nothing when VISIONOS answers, which is the normal case.
+        // A cold start pays DNS and TLS inside the first request, which can
+        // outlast the per-client timeout; one retry on the warm connection
+        // beats falling to the web path. Step 3 below retries only the gated
+        // clients this pass did not already try.
+        val gatedFirst = GATED_FALLBACK_CLIENTS.ungated().firstOrNull()
+        var direct =
+            tryDirectClients(
+                videoId,
+                fastClients,
+                failureReasons,
+                liveDetected = liveDetected,
+                retryTimeoutOnce = true,
+                allowLowTrust = allowLowTrust,
+            )
+        if (direct == null && gatedFirst != null && !liveDetected[0]) {
+            direct =
                 tryDirectClients(
                     videoId,
-                    fastClients,
+                    listOf(gatedFirst),
                     failureReasons,
                     liveDetected = liveDetected,
-                    retryTimeoutOnce = true,
                     allowLowTrust = allowLowTrust,
                 )
-            }
-        if (direct == null) return null to raceGatedFirst
+        }
+        if (direct == null) return null to gatedFirst
         val result = if (audioOnly || skipSabrUpgrade) direct else maybeUpgradeToSabr(videoId, direct, failureReasons)
         Log.w(TAG, "Extraction OK for $videoId via ${result.usedClient.clientName} (mode=${resultMode(result)})")
         PlayerDiagnostics.logWarning(TAG, "extract OK $videoId via ${result.usedClient.clientName} mode=${resultMode(result)}")
-        return result to raceGatedFirst
+        return result to gatedFirst
     }
-
-    /**
-     * Runs the fast path (VISIONOS, then IOS_PRODUCER, sequential) with the first gated
-     * direct client (ANDROID_VR) started alongside it, so the gated latency overlaps
-     * instead of adding. The gated branch only wins after the fast branch fails or the
-     * race deadline passes with a complete gated result in hand ([ClientRacePolicy]):
-     * its URLs are the ones GVS cuts off mid-playback, so answering first is not enough.
-     * A quality-incomplete fast result is rejected while a fuller gated result is still
-     * pending. No client here is WEB-attested, so neither branch starts a PoToken mint
-     * and they share nothing but [liveDetected] (a write-once flag) and their own
-     * failure lists, merged below in ladder order because the caller's list is not
-     * thread-safe.
-     */
-    private suspend fun raceFirstTwoDirectClients(
-        videoId: String,
-        fastClients: List<YouTubeClient>,
-        gatedFirst: YouTubeClient,
-        failureReasons: MutableList<String>,
-        liveDetected: BooleanArray?,
-        allowLowTrust: Boolean,
-    ): VideoExtractionResult? {
-        val fastFailures = mutableListOf<String>()
-        val gatedFailures = mutableListOf<String>()
-        val winner =
-            coroutineScope {
-                val fast =
-                    async {
-                        tryDirectClients(
-                            videoId,
-                            fastClients,
-                            fastFailures,
-                            liveDetected = liveDetected,
-                            retryTimeoutOnce = true,
-                            allowLowTrust = allowLowTrust,
-                        )
-                    }
-                val gated =
-                    async {
-                        tryDirectClients(
-                            videoId,
-                            listOf(gatedFirst),
-                            gatedFailures,
-                            liveDetected = liveDetected,
-                            allowLowTrust = allowLowTrust,
-                        )
-                    }
-                var fastResult: VideoExtractionResult? = null
-                var gatedResult: VideoExtractionResult? = null
-                var fastDone = false
-                var gatedDone = false
-                var deadlinePassed = false
-                val deadlineAtMs = SystemClock.elapsedRealtime() + FAST_RACE_DEADLINE_MS
-                while (true) {
-                    when (
-                        ClientRacePolicy.decide(
-                            fastDone = fastDone,
-                            fastHeight = fastResult?.let(::raceHeight),
-                            gatedDone = gatedDone,
-                            gatedHeight = gatedResult?.let(::raceHeight),
-                            fastTimedOut = deadlinePassed,
-                        )
-                    ) {
-                        ClientRacePolicy.Winner.FAST -> {
-                            if (!gated.isCompleted) gated.cancel()
-                            return@coroutineScope fastResult
-                        }
-
-                        ClientRacePolicy.Winner.GATED -> {
-                            if (!fast.isCompleted) fast.cancel()
-                            return@coroutineScope gatedResult
-                        }
-
-                        ClientRacePolicy.Winner.WAIT -> {
-                            select<Unit> {
-                                if (!fastDone) {
-                                    fast.onAwait {
-                                        fastResult = it
-                                        fastDone = true
-                                    }
-                                }
-                                if (!gatedDone) {
-                                    gated.onAwait {
-                                        gatedResult = it
-                                        gatedDone = true
-                                    }
-                                }
-                                if (!deadlinePassed) {
-                                    val remainingMs =
-                                        (deadlineAtMs - SystemClock.elapsedRealtime()).coerceAtLeast(1L)
-                                    onTimeout(remainingMs) { deadlinePassed = true }
-                                }
-                            }
-                        }
-                    }
-                }
-                @Suppress("UNREACHABLE_CODE")
-                null
-            }
-        failureReasons += fastFailures
-        failureReasons += gatedFailures
-        return winner
-    }
-
-    /** A live result is complete by definition; a VOD result is judged by its tallest rung. */
-    private fun raceHeight(result: VideoExtractionResult): Int =
-        if (result.isLive) {
-            Int.MAX_VALUE
-        } else {
-            result.videoFormats.maxOfOrNull { it.height ?: 0 } ?: 0
-        }
 
     /**
      * Videos YouTube reported as removed or unplayable on every client; a queue skips

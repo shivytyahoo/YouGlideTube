@@ -31,14 +31,25 @@ class RefusedStreamSwapperTest {
         )
 
     @Test
-    fun `a walled stream is resolved once and the reopen is worth it`() {
+    fun `a refusal throws at once and the background resolve lands in the table`() {
         swapper.register("wDQ0KNV3Tpc", listOf(walled))
 
-        assertThat(swapper.onRefused(spec, walled)).isTrue()
-        assertThat(swapper.onRefused(spec, walled)).isTrue()
+        // The loader thread is never blocked on the resolve: the first
+        // refusal surfaces instantly, the replacement records behind it,
+        // and a later chunk reopens on the recorded swap.
+        assertThat(swapper.onRefused(spec, walled)).isFalse()
+        awaitUntil { swapper.onRefused(spec, walled) }
 
         assertThat(resolved).containsExactly("wDQ0KNV3Tpc" to StreamDenialKind.ATTESTATION_GATED)
         assertThat(reported).containsExactly(walled)
+    }
+
+    private fun awaitUntil(condition: () -> Boolean) {
+        val deadlineMs = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < deadlineMs) {
+            Thread.sleep(10)
+        }
+        assertThat(condition()).isTrue()
     }
 
     @Test
@@ -48,6 +59,7 @@ class RefusedStreamSwapperTest {
 
         swapper.onRefused(spec, walled)
 
+        awaitUntil { resolved.isNotEmpty() }
         assertThat(resolved.single().second).isEqualTo(StreamDenialKind.URL_EXPIRED)
     }
 
@@ -103,13 +115,17 @@ class RefusedStreamSwapperTest {
         replacement = null
 
         assertThat(caching.onRefused(spec, walled)).isFalse()
+        awaitUntil { resolved.size == 1 }
+        // Let the failed resolve record before asking again.
+        Thread.sleep(100)
         assertThat(caching.onRefused(spec, walled)).isFalse()
+        Thread.sleep(100)
         assertThat(resolved).hasSize(1)
 
         // Past the negative-cache window one more resolve is allowed.
         nowMs += 46_000L
         assertThat(caching.onRefused(spec, walled)).isFalse()
-        assertThat(resolved).hasSize(2)
+        awaitUntil { resolved.size == 2 }
     }
 
     @Test
@@ -128,10 +144,15 @@ class RefusedStreamSwapperTest {
         replacement = null
 
         assertThat(budgeted.onRefused(spec, walled)).isFalse()
+        awaitUntil { resolved.size == 1 }
+        Thread.sleep(100)
         nowMs += 2_000L
         assertThat(budgeted.onRefused(spec, walled)).isFalse()
+        awaitUntil { resolved.size == 2 }
+        Thread.sleep(100)
         nowMs += 2_000L
         assertThat(budgeted.onRefused(spec, walled)).isFalse()
+        Thread.sleep(100)
         assertThat(resolved).hasSize(2)
     }
 
@@ -149,20 +170,11 @@ class RefusedStreamSwapperTest {
             )
         slow.register("wDQ0KNV3Tpc", listOf(walled))
 
-        val thread = Thread { slow.onRefused(spec, walled) }
-        thread.start()
-        try {
-            val deadlineMs = System.currentTimeMillis() + 2_000
-            while (!slow.isSwapInFlight("wDQ0KNV3Tpc") && System.currentTimeMillis() < deadlineMs) {
-                Thread.sleep(10)
-            }
-            assertThat(slow.isSwapInFlight("wDQ0KNV3Tpc")).isTrue()
-            assertThat(slow.isAnySwapInFlight()).isTrue()
-        } finally {
-            latch.countDown()
-            thread.join(5_000)
-        }
-        assertThat(slow.isAnySwapInFlight()).isFalse()
+        assertThat(slow.onRefused(spec, walled)).isFalse()
+        assertThat(slow.isSwapInFlight("wDQ0KNV3Tpc")).isTrue()
+        assertThat(slow.isAnySwapInFlight()).isTrue()
+        latch.countDown()
+        awaitUntil { !slow.isAnySwapInFlight() }
     }
 
     @Test

@@ -110,7 +110,7 @@ internal class GaplessPreloadController(
             retryCount = 0
         }
 
-        schedule(urgent = reason == "near-end" || reason == "autoplay-countdown-disabled")
+        schedule(urgent = reason == "near-end")
     }
 
     /** Starts preloading the next video, unless the player or the session says not to. */

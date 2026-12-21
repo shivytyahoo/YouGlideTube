@@ -12,7 +12,7 @@ import io.github.shivytyahoo.glidetube.player.stream.InFlightRequestCoalescer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 
@@ -22,7 +22,9 @@ import java.util.concurrent.ConcurrentHashMap
  * player never sees the 403, so nothing is torn down, the buffer keeps playing while this runs,
  * and it works with no screen attached.
  *
- * Runs on the loader thread that hit the refusal, which is why the resolve is bounded.
+ * The refusal itself is never waited on: it surfaces to the player at once
+ * (Lite's throw-and-re-extract), while the replacement resolve runs in the
+ * background and records into the table for the recovery reload.
  */
 @UnstableApi
 internal class RefusedStreamSwapper(
@@ -76,10 +78,10 @@ internal class RefusedStreamSwapper(
     /** Whether any replacement resolve is running now, for callers without a video id. */
     fun isAnySwapInFlight(): Boolean = resolvingVideos.isNotEmpty()
 
+    private val resolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val inFlight =
-        InFlightRequestCoalescer<String, List<PlayerResponse.StreamingData.Format>?>(
-            CoroutineScope(SupervisorJob() + Dispatchers.IO),
-        )
+        InFlightRequestCoalescer<String, List<PlayerResponse.StreamingData.Format>?>(resolveScope)
 
     fun register(
         videoId: String,
@@ -109,30 +111,39 @@ internal class RefusedStreamSwapper(
             // another full ladder walk that the last one says will not help.
             return false
         }
+        // Lite throws a refused segment at once and lets the player error
+        // walk to fresh URLs at the same position. Blocking this loader
+        // thread on a resolve (up to 10 s) froze the very buffer that was
+        // supposed to play through the swap. So: start the resolve in the
+        // background — its result still lands in the table for the recovery
+        // reload and any later chunk — and report "not swapped" now, so the
+        // refusal surfaces instantly and recovery re-extracts in parallel.
         resolvingVideos.merge(videoId, 1, Int::plus)
-        val replacements =
+        resolveScope.launch {
             try {
-                runBlocking {
+                val replacements =
                     withTimeoutOrNull(timeoutMs) { inFlight.run(videoId) { resolve(videoId, kind) } }
+                val swapped = replacements != null && table.record(url, replacements)
+                if (swapped) {
+                    failedResolves.remove(videoId)
+                } else {
+                    noteFailedResolve(videoId)
                 }
+                val from = StreamDenialClassifier.clientOf(url)
+                log(
+                    if (swapped) {
+                        "$kind: swapped $videoId itag=${StreamDenialClassifier.itagOf(url)} from c=$from at byte ${dataSpec.position}"
+                    } else {
+                        "$kind: no replacement for $videoId itag=${StreamDenialClassifier.itagOf(
+                            url,
+                        )} from c=$from, leaving it to the player"
+                    },
+                )
             } finally {
                 resolvingVideos.computeIfPresent(videoId) { _, count -> if (count <= 1) null else count - 1 }
             }
-        val swapped = replacements != null && table.record(url, replacements)
-        if (swapped) {
-            failedResolves.remove(videoId)
-        } else {
-            noteFailedResolve(videoId)
         }
-        val from = StreamDenialClassifier.clientOf(url)
-        val message =
-            if (swapped) {
-                "$kind: swapped $videoId itag=${StreamDenialClassifier.itagOf(url)} from c=$from at byte ${dataSpec.position}"
-            } else {
-                "$kind: no replacement for $videoId itag=${StreamDenialClassifier.itagOf(url)} from c=$from, leaving it to the player"
-            }
-        log(message)
-        return swapped
+        return false
     }
 
     /**

@@ -282,16 +282,16 @@ class QualityManager(
      */
     fun applyStartLowConstraint(stream: VideoStream?) {
         if (!isAdaptiveQualityEnabled || stream == null) return
-        // On TV the start-low pick is capped at 1080p until sustained evidence exists: a
-        // burst-inflated estimate would otherwise start every video at a 4K rung the link
-        // and the decoder have not proven they can hold.
-        val capped = if (isTelevision) tvInitialCap(stream) else stream
-        if (!isMultiRungDashSource && adaptiveLadder(capped).size < 2) return
-        currentVideoStream = capped
-        lastAdaptiveQualityHeight = qualityHeight(capped)
-        // Ceiling only: Media3 may render any rung at or below the start-low pick, so a
-        // weak link steps down inside the ladder instead of being boxed at the ceiling.
-        switchDashQualitySeamlessly(capped.height, qualityHeight(capped), exactBox = false)
+        if (!isMultiRungDashSource && adaptiveLadder(stream).size < 2) return
+        currentVideoStream = stream
+        lastAdaptiveQualityHeight = qualityHeight(stream)
+        // Lite's Auto exactly: the ceiling is the display cap and nothing
+        // lower. Media3's ABR picks the start rung from the capped meter's
+        // seed, climbs only once the buffer gate is banked (30 s phone /
+        // 12 s TV), and steps down inside the ladder on a dip. A second,
+        // app-side ceiling that had to be raised rung by rung only delayed
+        // every climb behind another gate the ABR had already passed.
+        switchDashQualitySeamlessly(Int.MAX_VALUE, qualityHeight(stream), exactBox = false)
     }
 
     /**
@@ -674,45 +674,9 @@ class QualityManager(
         if (!isAdaptiveQualityEnabled) return
         val current = currentVideoStream ?: return
         if (isAdaptiveLadderActive) {
-            // Media3 owns the ladder, but the load-time ceiling caps it at the start-low rung:
-            // raise the ceiling one rung only once the buffer proves the link sustains more.
-            // A pinned quality never reaches here (guard above), so this cannot raise a pin.
-            if (bufferedAheadMs < abrMinBufferForQualityIncreaseMs()) return
-            val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: return
-            val ceilingStream =
-                getWorkingStreams()
-                    .filter { qualityHeight(it) == lastAdaptiveQualityHeight }
-                    .minWithOrNull(
-                        compareBy<VideoStream> { VideoCodecUtils.codecRankWithPreference(it, preferredCodecKey, weakDevice, familyOrder) }
-                            .thenBy { it.bitrate },
-                    ) ?: current
-            val next =
-                AutoQualityPolicy.stepUp(ceilingStream, getWorkingStreams(), estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder)
-                    ?: return
-            val nextHeight = qualityHeight(next)
-            if (nextHeight == lastAdaptiveQualityHeight) return
-            val decoderCap = decoderLimitedMaxHeight
-            if (decoderCap != null && nextHeight > decoderCap) return
-            if (isTelevision && !tvTopRungClimbAllowed(next, bufferedAheadMs)) return
-            val now = System.currentTimeMillis()
-            if (now - lastQualitySwitchTime < MIN_QUALITY_SWITCH_INTERVAL_MS) return
-            currentVideoStream = next
-            lastAdaptiveQualityHeight = nextHeight
-            lastQualitySwitchTime = now
-            // One rung at a time, deliberately: on a 2 GB TV a jump to the top rung on a
-            // burst estimate drains the shallow buffer before the ABR can react. The
-            // ceiling is ceiling-only, so stepping back down inside it is instant.
-            switchDashQualitySeamlessly(next.height, nextHeight, exactBox = false)
-            Log.d(
-                TAG,
-                "Adaptive UPGRADE (ladder): ${qualityHeight(ceilingStream)}p -> ${nextHeight}p (bufferedAhead=${bufferedAheadMs}ms)",
-            )
-            stateFlow.value =
-                stateFlow.value.copy(
-                    currentQuality = 0,
-                    effectiveQuality = nextHeight,
-                    currentQualityKey = null,
-                )
+            // Media3's ABR owns the ladder end to end, as in Lite: the ceiling
+            // is the display cap, the climb gate is the ABR's own buffered-ahead
+            // gate, and no app-side check raises or lowers anything beside it.
             return
         }
         // Same gate as the ladder branch above: a reload-based step-up on a shallow buffer
@@ -863,59 +827,15 @@ class QualityManager(
         videoId: String? = null,
         bufferedAheadMs: Long = -1L,
     ) {
-        // A ladder source stalls too: Media3's ABR keeps the top rung while the link cannot
-        // sustain it, so the stall safety net (forceCheck) must act even while the ladder
-        // is active. Only the periodic bandwidth check stands down to Media3.
-        if (isAdaptiveLadderActive && !forceCheck) return
-        // A manual pick stays locked: the periodic bandwidth check never moves it, and a
-        // stall episode is logged but does not step it down either — the viewer chose this
-        // rung, so the player keeps buffering and retrying at it instead of dropping to
-        // one they did not choose. Only Auto steps down, on a stall or on low bandwidth.
-        if (!isAdaptiveQualityEnabled) {
-            if (!forceCheck) return
-            logPlayStall(videoId, currentVideoStream, bufferedAheadMs)
-            return
-        }
-        val current = currentVideoStream ?: return
-        val streams = getWorkingStreams()
+        // Lite has no stall watchdog that steps Auto down: Media3's ABR steps
+        // down inside the ladder while buffer is still banked (25 s phone /
+        // 10 s TV gate), and a manual pick never moves. A second downgrade
+        // path only fought the ABR — it lowered the ceiling after rebuffers
+        // the ABR was already recovering from, then the climb back had to
+        // re-pass every gate. Stalls are still logged for diagnostics.
         if (forceCheck) {
-            val estimatedBandwidth = bandwidthMeter?.bitrateEstimate
-            // A stall is ground truth even when the estimate is burst-inflated: jumpDown
-            // returns null then (the fitting rung is not below the current one) and the net
-            // used to log and do nothing while the video sat stopped. Step one rung down.
-            val lower =
-                estimatedBandwidth?.let { AutoQualityPolicy.jumpDown(current, streams, it, preferredCodecKey, weakDevice, familyOrder) }
-                    ?: AutoQualityPolicy.stepDown(current, streams, preferredCodecKey, weakDevice, familyOrder)
-            // No lower rung exists: already at the bottom, so the stall is the link, not the
-            // choice. Log it so the report shows the net fired and had nowhere to go.
-            logPlayStall(videoId, current, bufferedAheadMs)
-            if (lower == null) return
-            // One stall episode, one switch: the tracker re-reports every second while
-            // buffering, and switching on every report cascaded reloads to the bottom rung.
-            if (isTelevision &&
-                lastQualitySwitchTime > 0L &&
-                System.currentTimeMillis() - lastQualitySwitchTime < PlayerConfig.TV_STALL_SWITCH_COOLDOWN_MS
-            ) {
-                Log.d(TAG, "Adaptive DOWNGRADE (buffering): held by the TV stall-switch cooldown")
-                return
-            }
-            Log.d(TAG, "Adaptive DOWNGRADE (buffering): ${qualityHeight(current)}p -> ${qualityHeight(lower)}p")
-            // A stall is ground truth, so the stall path skips the switch debounce: the
-            // 19:34:48 stall in Report 55 logged but did not switch because the debounce held
-            // it 3 s after the previous switch. One decision per 3-stall episode (the caller
-            // resets the count after each forceCheck) keeps this from thrashing.
-            performAdaptiveQualitySwitch(lower, currentPosition, force = true, videoId = videoId)
-            return
+            logPlayStall(videoId, currentVideoStream, bufferedAheadMs)
         }
-        val estimatedBandwidth = bandwidthMeter?.bitrateEstimate ?: return
-        val lower = AutoQualityPolicy.jumpDown(current, streams, estimatedBandwidth, preferredCodecKey, weakDevice, familyOrder) ?: return
-        logPlayStall(videoId, current, bufferedAheadMs)
-        Log.d(
-            TAG,
-            "Adaptive DOWNGRADE (low bandwidth): ${qualityHeight(current)}p -> ${qualityHeight(lower)}p " +
-                "(bandwidth: ${estimatedBandwidth / 1_000_000}Mbps)",
-        )
-        performAdaptiveQualitySwitch(lower, currentPosition, videoId = videoId)
     }
 
     /**
