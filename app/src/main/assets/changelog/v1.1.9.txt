@@ -1,3 +1,3 @@
 VERSION: 1.1.9
 DATE: 2026-12-21
-• Stable release: thumbnails load fast again on phone and TV: a slow network name lookup no longer blanks cards for seconds at a time — a known answer is used straight away while it refreshes behind the scenes, a first lookup for the thumbnail host is waited out instead of failing every card, and TV warm-ahead no longer duplicates the cards already on screen
+• Stable release: thumbnails keep loading fast in long sessions on phone and TV: the network address behind the cards now really refreshes instead of quietly ageing for hours and crawling to a stale server, and a video whose large thumbnail does not exist is remembered so its card stops paying for the miss on every load; a slow network name lookup no longer blanks cards, and TV warm-ahead no longer duplicates the cards already on screen

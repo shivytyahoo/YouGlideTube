@@ -133,12 +133,22 @@ object NetworkModule {
                 TimeUnit.MINUTES,
             )
         registerConnectionPool(connectionPool)
+        // Three fetches per host, like Lite's thumbnail pool: five parallel
+        // 65-193 KB hq720s on a slow link each finish far later than three,
+        // and visible cards queue behind the rest (2026-12-21 diagnostics:
+        // single thumbnails taking 1.3-6.3 s).
+        val dispatcher =
+            Dispatcher().apply {
+                maxRequests = 6
+                maxRequestsPerHost = 3
+            }
         return AppProxyManager.buildLive(
             OkHttpClient
                 .Builder()
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
                 .dns(AddressFamilyDns(coldLookupTimeoutMs = IMAGE_COLD_DNS_TIMEOUT_MS))
                 .connectionPool(connectionPool)
+                .dispatcher(dispatcher)
                 .connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)
                 .writeTimeout(WRITE_TIMEOUT, TimeUnit.SECONDS)

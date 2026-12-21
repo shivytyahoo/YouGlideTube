@@ -72,6 +72,47 @@ class AddressFamilyTest {
     }
 
     @Test
+    fun hungRefreshFlightIsAbandonedSoTheNextLookupCanRefresh() {
+        val first = InetAddress.getByName("1.1.1.1")
+        val second = InetAddress.getByName("8.8.8.8")
+        val calls = AtomicInteger()
+        val delegate =
+            Dns {
+                when (calls.incrementAndGet()) {
+                    1 -> {
+                        listOf(first)
+                    }
+
+                    2 -> {
+                        Thread.sleep(5_000)
+                        listOf(first)
+                    }
+
+                    else -> {
+                        listOf(second)
+                    }
+                }
+            }
+        val dns =
+            AddressFamilyDns(
+                delegate,
+                cacheTtlMs = 0,
+                flightAbandonMs = 200,
+                refreshBackoffMs = 0,
+                log = {},
+            )
+        assertEquals(listOf(first), dns.lookup("hung.example.com"))
+        // Stale serve; the refresh flight parks inside the delegate.
+        assertEquals(listOf(first), dns.lookup("hung.example.com"))
+        Thread.sleep(500)
+        // The parked flight has been abandoned, so this lookup starts a fresh
+        // refresh instead of joining the dead one forever.
+        assertEquals(listOf(first), dns.lookup("hung.example.com"))
+        Thread.sleep(300)
+        assertEquals(listOf(second), dns.lookup("hung.example.com"))
+    }
+
+    @Test
     fun coldLookupWaitsOutAStallWhenTheCapAllows() {
         val ipv4 = InetAddress.getByName("1.1.1.1")
         val delegate =

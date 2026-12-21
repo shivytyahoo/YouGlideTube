@@ -50,6 +50,8 @@ class AddressFamilyDns(
     private val delegate: Dns = Dns.SYSTEM,
     private val coldLookupTimeoutMs: Long = LOOKUP_TIMEOUT_MS,
     private val cacheTtlMs: Long = CACHE_TTL_MS,
+    private val flightAbandonMs: Long = FLIGHT_ABANDON_MS,
+    private val refreshBackoffMs: Long = REFRESH_BACKOFF_MS,
     private val log: (String) -> Unit = { ShivLog.i(it) },
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
@@ -80,16 +82,18 @@ class AddressFamilyDns(
         val now = System.currentTimeMillis()
         val cached = cache[key]
         if (cached != null && now - cached.first < cacheTtlMs) return cached.second
-        val flight = flightFor(key, hostname)
+        val flight = flightFor(key, hostname, allowStart = cached == null)
         if (cached != null) {
-            if (flight.second) {
+            if (flight != null && flight.second) {
                 log("dns host=$hostname outcome=stale-serve ageMs=${now - cached.first}")
             }
             return cached.second
         }
+        // No cached answer: flightFor always starts (or joins) a flight here.
+        val task = checkNotNull(flight).first
         val started = System.currentTimeMillis()
         return try {
-            val resolved = flight.first.get(coldLookupTimeoutMs, TimeUnit.MILLISECONDS)
+            val resolved = task.get(coldLookupTimeoutMs, TimeUnit.MILLISECONDS)
             val waited = System.currentTimeMillis() - started
             if (waited > SLOW_LOOKUP_LOG_MS) log("dns host=$hostname outcome=cold ms=$waited")
             resolved
@@ -104,19 +108,45 @@ class AddressFamilyDns(
         }
     }
 
-    /** The shared flight for [key], and whether this caller started it. */
+    /**
+     * The shared flight for [key] and whether this caller started it, or null when a
+     * background refresh is in its backoff window and [allowStart] is false.
+     *
+     * A flight is abandoned after [flightAbandonMs]: the system resolver can park
+     * inside a native lookup with no timeout of its own, and a flight that never
+     * returns would otherwise stay registered forever — every later stale serve
+     * joins the dead flight and the cached answer ages for hours (2026-12-21:
+     * i.ytimg.com served a 2.65-hour-old answer, thumbnails crawling to a stale
+     * edge). Abandoning only unregisters the flight so the next request can start
+     * a fresh one; if the parked lookup ever returns, its answer still lands in
+     * the cache. Starts are backed off per host so a stalling resolver cannot
+     * pile up parked threads faster than one per [refreshBackoffMs].
+     */
     private fun flightFor(
         key: String,
         hostname: String,
-    ): Pair<FutureTask<List<InetAddress>>, Boolean> {
+        allowStart: Boolean,
+    ): Pair<FutureTask<List<InetAddress>>, Boolean>? {
+        inFlight[key]?.let { return it to false }
+        val now = System.currentTimeMillis()
+        if (!allowStart && now - (lastFlightStart[key] ?: 0L) < refreshBackoffMs) return null
         var started = false
         val flight =
             inFlight.computeIfAbsent(key) {
                 started = true
+                lastFlightStart[key] = now
+                val startedAt = System.currentTimeMillis()
                 FutureTask<List<InetAddress>> {
-                    val resolved = delegate.lookup(hostname)
-                    cache[key] = System.currentTimeMillis() to resolved
-                    resolved
+                    try {
+                        val resolved = delegate.lookup(hostname)
+                        cache[key] = System.currentTimeMillis() to resolved
+                        val ms = System.currentTimeMillis() - startedAt
+                        if (ms > SLOW_LOOKUP_LOG_MS) log("dns host=$hostname outcome=refresh-ok ms=$ms")
+                        resolved
+                    } catch (e: Exception) {
+                        log("dns host=$hostname outcome=refresh-fail ms=${System.currentTimeMillis() - startedAt}")
+                        throw e
+                    }
                 }.also { task ->
                     executor.execute {
                         try {
@@ -125,6 +155,19 @@ class AddressFamilyDns(
                             inFlight.remove(key, task)
                         }
                     }
+                    watchdog.schedule(
+                        {
+                            if (!task.isDone && inFlight.remove(key, task)) {
+                                // Unregister only, never cancel: a cold caller may still be
+                                // waiting on this task within its own longer cap, and a
+                                // parked lookup that eventually returns still refreshes
+                                // the cache.
+                                log("dns host=$hostname outcome=refresh-abandoned ms=$flightAbandonMs")
+                            }
+                        },
+                        flightAbandonMs,
+                        TimeUnit.MILLISECONDS,
+                    )
                 }
             }
         return flight to started
@@ -134,11 +177,18 @@ class AddressFamilyDns(
         const val CACHE_TTL_MS = 60_000L
         const val LOOKUP_TIMEOUT_MS = 5_000L
         const val SLOW_LOOKUP_LOG_MS = 1_000L
+        const val FLIGHT_ABANDON_MS = 20_000L
+        const val REFRESH_BACKOFF_MS = 30_000L
         val cache = ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
         val inFlight = ConcurrentHashMap<String, FutureTask<List<InetAddress>>>()
+        val lastFlightStart = ConcurrentHashMap<String, Long>()
         val executor =
             Executors.newCachedThreadPool { runnable ->
                 Thread(runnable, "glide-dns").apply { isDaemon = true }
+            }
+        val watchdog =
+            Executors.newSingleThreadScheduledExecutor { runnable ->
+                Thread(runnable, "glide-dns-watchdog").apply { isDaemon = true }
             }
     }
 }

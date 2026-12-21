@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.ui.components.shared
 
+import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,44 @@ import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Thumbnail URLs that already failed once (typically an hq720 that does not exist
+ * for that video), remembered across process starts. Without this, every cold start
+ * re-pays the 404 before falling back, so the same cards are slow on every load.
+ * Lite pays that miss once ever by caching the fallback under the original URL;
+ * remembering the miss here reaches the same place through Coil's own disk cache
+ * of the fallback candidate.
+ */
+private object FailedThumbnailUrls {
+    private const val PREFS = "thumbnail_failures"
+    private const val KEY = "failed_urls"
+    private const val MAX_REMEMBERED = 2_000
+
+    private val failed = ConcurrentHashMap.newKeySet<String>()
+
+    @Volatile
+    private var prefs: android.content.SharedPreferences? = null
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        synchronized(this) {
+            if (prefs != null) return
+            val loaded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            failed += loaded.getStringSet(KEY, emptySet()).orEmpty()
+            prefs = loaded
+        }
+    }
+
+    fun contains(url: String): Boolean = url in failed
+
+    fun add(url: String) {
+        if (!failed.add(url)) return
+        if (failed.size > MAX_REMEMBERED) failed.clear()
+        prefs?.edit()?.putStringSet(KEY, HashSet(failed))?.apply()
+    }
+}
 
 /**
  * The thumbnail size the viewer chose for the network they are on. Null until the preference has
@@ -101,7 +140,16 @@ private fun SafeAsyncImage(
     onImageKey: ((MemoryCache.Key?) -> Unit)? = null,
     onModelLoaded: ((Any) -> Unit)? = null,
 ) {
-    var index by remember(models) { mutableStateOf(0) }
+    val initContext = LocalPlatformContext.current
+    remember(initContext) { FailedThumbnailUrls.init(initContext) }
+    var index by
+        remember(models) {
+            mutableStateOf(
+                models
+                    .indexOfFirst { it !is String || !FailedThumbnailUrls.contains(it) }
+                    .takeIf { it >= 0 } ?: models.size,
+            )
+        }
     val currentModel = models.getOrNull(index)
 
     when {
@@ -149,6 +197,7 @@ private fun SafeAsyncImage(
                 onError = {
                     val elapsed = System.currentTimeMillis() - startedAt
                     ShivLog.i("thumb error ms=$elapsed idx=$index of=${models.size} model=$currentModel")
+                    if (currentModel is String) FailedThumbnailUrls.add(currentModel)
                     index = if (index < models.lastIndex) index + 1 else models.size
                 },
             )

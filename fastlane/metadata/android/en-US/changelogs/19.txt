@@ -1,1 +1,1 @@
-Thumbnails load fast again on phone and TV: a slow network name lookup no longer blanks cards, and TV warm-ahead no longer duplicates cards on screen.
+Thumbnails keep loading fast in long sessions on phone and TV: the network address behind the cards now really refreshes instead of quietly ageing for hours and crawling to a stale server, and a video whose large thumbnail does not exist is remembered so its card stops paying for the miss on every load.
