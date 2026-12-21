@@ -112,8 +112,12 @@ object TvMemoryPolicy {
     fun thumbnailCrossfadeEnabled(context: Context): Boolean =
         thumbnailCrossfadeEnabled(isTv(context), DeviceCapabilities.isWeakDevice(context))
 
-    /** TV home shows about three rows of four cards, so the first screen is twelve thumbnails. */
-    const val TV_THUMBNAIL_PREFETCH_FIRST_SCREEN = 12
+    /**
+     * TV home shelves hold 24 videos and two of them compose at first paint, so the first
+     * screen is two shelves: warming anything inside them would duplicate the visible
+     * cards' own fetches through the same host queue.
+     */
+    const val TV_THUMBNAIL_PREFETCH_FIRST_SCREEN = 48
 
     /** Thumbnails warmed ahead of the scroll position: two further screens, no more. */
     const val TV_THUMBNAIL_PREFETCH_MAX = 24

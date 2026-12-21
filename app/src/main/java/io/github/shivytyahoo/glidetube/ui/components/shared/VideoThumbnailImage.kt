@@ -21,6 +21,7 @@ import coil3.memory.MemoryCache
 import coil3.request.ImageRequest
 import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
+import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
 
 /**
@@ -128,21 +129,26 @@ private fun SafeAsyncImage(
                             .build()
                     }
                 }
+            // Diagnostics: a thumbnail that takes over a second, or fails, leaves one line
+            // naming where its bytes came from, so a slow-thumbnail report can be read
+            // instead of guessed at. Fast loads stay silent.
+            val startedAt = remember(currentModel) { System.currentTimeMillis() }
             AsyncImage(
                 model = request,
                 contentDescription = contentDescription,
                 modifier = modifier,
                 contentScale = contentScale,
-                onSuccess =
-                    if (onImageKey == null && onModelLoaded == null) {
-                        null
-                    } else {
-                        { state ->
-                            onImageKey?.invoke(state.result.memoryCacheKey)
-                            onModelLoaded?.invoke(currentModel)
-                        }
-                    },
+                onSuccess = { state ->
+                    val elapsed = System.currentTimeMillis() - startedAt
+                    if (elapsed > 1_000) {
+                        ShivLog.i("thumb slow ms=$elapsed src=${state.result.dataSource} model=$currentModel")
+                    }
+                    onImageKey?.invoke(state.result.memoryCacheKey)
+                    onModelLoaded?.invoke(currentModel)
+                },
                 onError = {
+                    val elapsed = System.currentTimeMillis() - startedAt
+                    ShivLog.i("thumb error ms=$elapsed idx=$index of=${models.size} model=$currentModel")
                     index = if (index < models.lastIndex) index + 1 else models.size
                 },
             )

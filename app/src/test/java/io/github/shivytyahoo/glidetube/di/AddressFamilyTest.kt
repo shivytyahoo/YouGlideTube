@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.atomic.AtomicInteger
 
 class AddressFamilyTest {
     @Before
@@ -51,5 +53,45 @@ class AddressFamilyTest {
         assertEquals(listOf(ipv4, ipv6), dns.lookup("example.com"))
         val single = AddressFamilyDns(Dns { listOf(ipv6) })
         assertEquals(listOf(ipv6), single.lookup("example.com"))
+    }
+
+    @Test
+    fun staleAnswerIsServedImmediatelyWhileRefreshStalls() {
+        val ipv4 = InetAddress.getByName("1.1.1.1")
+        val calls = AtomicInteger()
+        val delegate =
+            Dns {
+                if (calls.incrementAndGet() > 1) Thread.sleep(2_000)
+                listOf(ipv4)
+            }
+        val dns = AddressFamilyDns(delegate, cacheTtlMs = 0, log = {})
+        assertEquals(listOf(ipv4), dns.lookup("stale.example.com"))
+        val started = System.currentTimeMillis()
+        assertEquals(listOf(ipv4), dns.lookup("stale.example.com"))
+        assertTrue(System.currentTimeMillis() - started < 1_000)
+    }
+
+    @Test
+    fun coldLookupWaitsOutAStallWhenTheCapAllows() {
+        val ipv4 = InetAddress.getByName("1.1.1.1")
+        val delegate =
+            Dns {
+                Thread.sleep(300)
+                listOf(ipv4)
+            }
+        val dns = AddressFamilyDns(delegate, coldLookupTimeoutMs = 5_000, log = {})
+        assertEquals(listOf(ipv4), dns.lookup("cold.example.com"))
+    }
+
+    @Test(expected = UnknownHostException::class)
+    fun coldLookupPastTheCapFails() {
+        val ipv4 = InetAddress.getByName("1.1.1.1")
+        val delegate =
+            Dns {
+                Thread.sleep(2_000)
+                listOf(ipv4)
+            }
+        val dns = AddressFamilyDns(delegate, coldLookupTimeoutMs = 50, log = {})
+        dns.lookup("capped.example.com")
     }
 }

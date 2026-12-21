@@ -2,7 +2,7 @@
 
 ## 1.1.9 (Stable) — 2026-12-21
 
-- Thumbnails are back to the fast loading method from 1.1.7 on phone and TV: the same pacing that filled cards quickly before, with TV warm-ahead ahead of scrolling again and no extra feed fetching competing with the thumbnails on screen
+- Thumbnails load fast again on phone and TV: a slow network name lookup no longer blanks cards for seconds at a time — a known answer is used straight away while it refreshes behind the scenes, a first lookup for the thumbnail host is waited out instead of failing every card, and TV warm-ahead no longer duplicates the cards already on screen
 
 ## 1.1.8 (Stable) — 2026-12-21
 

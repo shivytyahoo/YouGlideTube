@@ -41,6 +41,7 @@ object NetworkModule {
     private const val READ_TIMEOUT = 30L
     private const val WRITE_TIMEOUT = 30L
     private const val CALL_TIMEOUT = 60L
+    private const val IMAGE_COLD_DNS_TIMEOUT_MS = 55_000L
 
     // Dispatcher configuration
     private const val MAX_REQUESTS_TOTAL = 32 // Max concurrent requests
@@ -116,6 +117,8 @@ object NetworkModule {
      * shared response cache: a failed thumbnail response cached there keeps every card blank
      * until the cache is cleared, while a fresh fetch succeeds. Same network settings as the
      * shared client, but no `.cache()` call and the default dispatcher and connection pool.
+     * A cold thumbnail host waits out a resolver stall instead of failing every card:
+     * cards have no retry, so the short API cap only blanked them (2026-12-21).
      */
     @Provides
     @Singleton
@@ -134,7 +137,7 @@ object NetworkModule {
             OkHttpClient
                 .Builder()
                 .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-                .dns(AddressFamilyDns())
+                .dns(AddressFamilyDns(coldLookupTimeoutMs = IMAGE_COLD_DNS_TIMEOUT_MS))
                 .connectionPool(connectionPool)
                 .connectTimeout(CONNECT_TIMEOUT, TimeUnit.SECONDS)
                 .readTimeout(READ_TIMEOUT, TimeUnit.SECONDS)

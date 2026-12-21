@@ -23,38 +23,38 @@ class ThumbnailPrefetcherTest {
         val videos = (0 until 100).map { video("v$it") }
         val targets = ThumbnailPrefetcher.selectPrefetchTargets(videos, alreadyWarmed = emptySet())
         assertThat(targets.map { it.id })
-            .containsExactlyElementsIn((12 until 36).map { "v$it" })
+            .containsExactlyElementsIn((48 until 72).map { "v$it" })
             .inOrder()
     }
 
     @Test
     fun `a short feed warms nothing`() {
-        val videos = (0 until 12).map { video("v$it") }
+        val videos = (0 until 48).map { video("v$it") }
         assertThat(ThumbnailPrefetcher.selectPrefetchTargets(videos, alreadyWarmed = emptySet())).isEmpty()
     }
 
     @Test
     fun `already warmed videos are skipped, not warmed twice`() {
-        val videos = (0 until 40).map { video("v$it") }
-        val warmed = (12 until 20).map { "v$it" }.toSet()
+        val videos = (0 until 80).map { video("v$it") }
+        val warmed = (48 until 56).map { "v$it" }.toSet()
         val targets = ThumbnailPrefetcher.selectPrefetchTargets(videos, alreadyWarmed = warmed)
         assertThat(targets.map { it.id })
-            .containsExactlyElementsIn((20 until 40).map { "v$it" })
+            .containsExactlyElementsIn((56 until 80).map { "v$it" })
             .inOrder()
     }
 
     @Test
     fun `a feed just past the first screen warms only its tail`() {
-        val videos = (0 until 20).map { video("v$it") }
+        val videos = (0 until 56).map { video("v$it") }
         val targets = ThumbnailPrefetcher.selectPrefetchTargets(videos, alreadyWarmed = emptySet())
         assertThat(targets.map { it.id })
-            .containsExactlyElementsIn((12 until 20).map { "v$it" })
+            .containsExactlyElementsIn((48 until 56).map { "v$it" })
             .inOrder()
     }
 
     @Test
     fun `the window follows the policy constants`() {
-        assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_FIRST_SCREEN).isEqualTo(12)
+        assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_FIRST_SCREEN).isEqualTo(48)
         assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_MAX).isEqualTo(24)
     }
 }
