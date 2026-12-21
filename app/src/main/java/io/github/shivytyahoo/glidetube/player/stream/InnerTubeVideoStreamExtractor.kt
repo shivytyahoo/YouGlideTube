@@ -459,9 +459,8 @@ object InnerTubeVideoStreamExtractor {
         skipSabrUpgrade: Boolean = false,
     ): VideoExtractionResult? {
         val liveDetected = booleanArrayOf(false)
-        // Warm the streaming engine while the fast-client race runs, so the fallback step
-        // finds a warm session instead of paying the cold attestation cost on demand.
-        SabrPrewarm.warmInBackground()
+        // Nothing warms in the background while the ladder walks: every byte of
+        // bandwidth belongs to the winning client's first segments.
         // The first gated client step 1 raced (ANDROID_VR_1_65_10 while ungated); step 3
         // must not fetch it a second time. Null when no race ran.
         var racedGatedClient: YouTubeClient? = null

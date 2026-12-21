@@ -4445,11 +4445,11 @@ enum class SponsorBlockAction(
 }
 
 /** Default buffer depths on TV when the user has not chosen a profile or custom values. */
-private const val TV_MIN_BUFFER_MS = 45_000
-private const val TV_MAX_BUFFER_MS = 90_000
+private const val TV_MIN_BUFFER_MS = 30_000
+private const val TV_MAX_BUFFER_MS = 60_000
 
 /** Buffer that must be banked before TV playback resumes after a rebuffer. */
-private const val TV_REBUFFER_MS = 5_000
+private const val TV_REBUFFER_MS = 2_000
 
 enum class BufferProfile(
     val label: String,
@@ -4462,7 +4462,7 @@ enum class BufferProfile(
     AGGRESSIVE("Fast Start", 5_000, 30_000, 500, 2_500),
 
     // Balanced: Good default for most connections
-    STABLE("Balanced", 60_000, 300_000, 1_000, 2_000),
+    STABLE("Balanced", 30_000, 60_000, 1_000, 2_000),
 
     // Data Saver: Minimize data usage with smaller buffers
     DATASAVER("Data Saver", 12_000, 25_000, 1_500, 3_000),

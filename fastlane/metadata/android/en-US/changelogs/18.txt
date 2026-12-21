@@ -1,1 +1,1 @@
-Playback matches the Lite method exactly: one client at a time, segments fetch straight from the network with nothing competing, Auto climbs on its buffer gates, refused streams recover at the same position, next video resolves near the end. Manual quality stays locked.
+Playback matches the Lite method exactly: one client at a time, segments fetch straight from the network with nothing competing, Auto climbs on its buffer gates, refused streams recover at the same position, next video resolves when it starts, 30/60 second buffer. Manual quality stays locked.

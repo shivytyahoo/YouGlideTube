@@ -2,7 +2,7 @@
 
 ## 1.1.8 (Stable) — 2026-12-21
 
-- Playback now matches the Lite method exactly: streams are asked one client at a time, segments fetch straight from the network with nothing else competing while a video plays, Auto climbs and steps down on its own buffer gates, a refused stream recovers at the same position without freezing the loader, and the next video is only resolved near the end — a manually chosen quality still stays locked, including 2160p and 4320p
+- Playback now matches the Lite method exactly: streams are asked one client at a time, segments fetch straight from the network with nothing else competing while a video plays, Auto climbs and steps down on its own buffer gates, a refused stream recovers at the same position without freezing the loader, and the next video is only resolved when it starts, with a 30/60 second buffer on phone and TV — a manually chosen quality still stays locked, including 2160p and 4320p
 
 - Back from a video on TV now returns to Home with the mini player instead of reopening first-time setup after onboarding is complete
 - Full TV audit pass: Home shelves keep focus while scrolling endlessly and signed-in Home browses in rows, channel pages fit small TV screens, Search Shorts pages endlessly and focus lands on results, Watch error Retry and every utility button are reachable with the remote at every TV size, Shorts controls stay visible and on screen, playlists reorder with the remote, and Settings search lands on the row it found

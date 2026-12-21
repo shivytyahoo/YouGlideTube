@@ -386,17 +386,12 @@ class EnhancedPlayerManager private constructor() {
     private var advanceWakeLock: PowerManager.WakeLock? = null
 
     /**
-     * The extraction a denied-stream reload replays with. On TV the reload targets SABR
-     * first — the attested path that cannot be cut off mid-video the way the unattested
-     * fast clients are — and only falls back to the plain ladder when SABR resolves
-     * nothing, so a video is never abandoned for a SABR outage. Phones re-race the
-     * ladder exactly as before.
+     * The extraction a denied-stream reload replays with: the same client ladder
+     * on phone and TV, in the same order, so a refusal recovers the same way
+     * everywhere instead of detouring through a different method first.
      */
-    private suspend fun extractForDenialReload(videoId: String): InnerTubeVideoStreamExtractor.VideoExtractionResult? {
-        if (!isTelevision()) return InnerTubeVideoStreamExtractor.extract(videoId)
-        return InnerTubeVideoStreamExtractor.extract(videoId, forceSabr = true)
-            ?: InnerTubeVideoStreamExtractor.extract(videoId)
-    }
+    private suspend fun extractForDenialReload(videoId: String): InnerTubeVideoStreamExtractor.VideoExtractionResult? =
+        InnerTubeVideoStreamExtractor.extract(videoId)
 
     private fun isOnMainThread(): Boolean = Looper.myLooper() == Looper.getMainLooper()
 
@@ -1001,13 +996,9 @@ class EnhancedPlayerManager private constructor() {
                 isTelevision = isTelevision(),
             ),
         )
-        diskReadAhead =
-            player?.let { built ->
-                cacheManager?.let { cache ->
-                    DiskReadAhead(context.applicationContext, built, cache, PlayerPreferences(context), scope)
-                        .also(built::addAnalyticsListener)
-                }
-            }
+        // No disk read-ahead beside playback, whatever an older stored setting
+        // says: Watch reads network-direct, so a side writer only competes.
+        diskReadAhead = null
         // No rung warmer: a quality tap climbs through the track selector at
         // once, and a parallel warm fetch only competes with the segments the
         // player itself is fetching (Lite fetches nothing beside playback).
@@ -1114,7 +1105,7 @@ class EnhancedPlayerManager private constructor() {
                 if (seconds > 0) {
                     preload.clear()
                 } else if (previousSeconds > 0 && player?.playbackState == Player.STATE_READY) {
-                    preload.request("autoplay-countdown-disabled")
+                    preload.clear()
                 }
             }
         }
@@ -1964,7 +1955,7 @@ class EnhancedPlayerManager private constructor() {
 
         if (startVideo != null) {
             startPlaybackFromQueue(startVideo, loadStreamsInPlayer = false)
-            preload.request("queue-set")
+            preload.clear()
         }
     }
 
@@ -2166,7 +2157,7 @@ class EnhancedPlayerManager private constructor() {
 
     private fun onQueueMutated(reason: String) {
         updateQueueState()
-        preload.request(reason)
+        preload.clear()
     }
 
     private fun startPlaybackFromQueue(
@@ -2268,7 +2259,7 @@ class EnhancedPlayerManager private constructor() {
                 previousAutoplayHeadId != autoplayCandidates.firstOrNull()?.id ||
                 previousAutoplayEnabled != enabled
         if (sourceVideoId == currentVideoId && autoplayHeadChanged) {
-            preload.request("autoplay-candidates")
+            preload.clear()
         }
     }
 
@@ -2780,23 +2771,14 @@ class EnhancedPlayerManager private constructor() {
         }
 
     /**
-     * Resolves the autoplay-next video once, 20 s from the end, so advancing needs no network
-     * round trip. The 5 s up-next countdown already handles the last seconds; this fires
-     * earlier, while there is still time to resolve. Skipped on metered connections unless
-     * the next video comes from the queue or is audio-only.
+     * No next-video preload: nothing resolves or downloads beside the playing
+     * video. The next video resolves when it actually starts.
      */
     private fun maybePrefetchNearEnd(
         positionMs: Long,
         durationMs: Long,
     ) {
-        if (durationMs <= 0 || positionMs <= durationMs - GaplessPreloadController.NEAR_END_TRIGGER_MS) return
-        val videoId = currentVideoId ?: return
-        if (nearEndPreloadFiredFor == videoId) return
-        val target = nextPreloadTarget() ?: return
-        val ctx = appContext ?: return
-        if (NetworkState.isMetered(ctx) && !target.fromQueue && !audioOnlyMode.isActive) return
-        nearEndPreloadFiredFor = videoId
-        preload.request("near-end")
+        // Intentionally empty — see above.
     }
 
     private fun nextPreloadTarget(): PreloadTarget? {
