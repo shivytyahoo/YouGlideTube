@@ -798,10 +798,6 @@ class QualityManager(
         decoderLimitedMaxHeight = after
         Log.d(TAG, "Decoder overload: ${before}p -> ${after}p, capped climb at ${after}p")
         return true
-        val after = currentVideoStream?.let(::qualityHeight) ?: return false
-        if (after >= before) return false
-        decoderLimitedMaxHeight = after
-        return true
     }
 
     /**
