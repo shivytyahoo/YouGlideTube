@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.1.8 (Stable) — 2026-12-21
+## 1.1.9 (Stable) — 2026-12-21
 
 - Thumbnails load fast again on phone and TV: they now have their own wide lane to the thumbnail host instead of queueing five at a time behind warm-ahead work while a video plays, and TV warm-ahead runs two at a time so visible cards always go first
+
+## 1.1.8 (Stable) — 2026-12-21
+
 - Playback now matches the Lite method exactly: streams are asked one client at a time, segments fetch straight from the network with nothing else competing while a video plays, Auto climbs and steps down on its own buffer gates, a refused stream recovers at the same position without freezing the loader, and the next video is only resolved when it starts, with a 30/60 second buffer on phone and TV — a manually chosen quality still stays locked, including 2160p and 4320p
 
 - Back from a video on TV now returns to Home with the mini player instead of reopening first-time setup after onboarding is complete

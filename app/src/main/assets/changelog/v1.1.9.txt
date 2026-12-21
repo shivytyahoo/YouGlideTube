@@ -1,0 +1,3 @@
+VERSION: 1.1.9
+DATE: 2026-12-21
+• Stable release: thumbnails load fast again on phone and TV — they now have their own wide lane to the thumbnail host instead of queueing five at a time behind warm-ahead work while a video plays, and TV warm-ahead runs two at a time so visible cards always go first
