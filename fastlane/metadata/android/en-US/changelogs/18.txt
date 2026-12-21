@@ -1,1 +1,1 @@
-Playback matches the Lite method exactly: one client at a time, segments fetch straight from the network with nothing competing, Auto climbs on its buffer gates, refused streams recover at the same position, next video resolves when it starts, 30/60 second buffer. Manual quality stays locked.
+Thumbnails load fast again on phone and TV with their own wide lane, and TV warm-ahead no longer queues ahead of visible cards. Playback matches the Lite method exactly, with manual quality locked.
