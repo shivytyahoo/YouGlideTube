@@ -782,12 +782,22 @@ class QualityManager(
             }
             // No safe rung exists: fall through to the stall path below.
         }
-        checkAdaptiveQualityDowngrade(
-            forceCheck = true,
-            currentPosition = currentPosition,
-            videoId = videoId,
-            bufferedAheadMs = bufferedAheadMs,
-        )
+        // Phone: one rung down, lightest variant, and cap the climb there.
+        // This is a decoder limit, not a bandwidth stall, so it does not go
+        // through the (now log-only) stall check.
+        val target =
+            AutoQualityPolicy.stepDown(current, getWorkingStreams(), preferredCodecKey, weakDevice, familyOrder)
+                ?: return false
+        if (isAdaptiveQualityEnabled) {
+            performAdaptiveQualitySwitch(target, currentPosition, force = true, videoId = videoId)
+        } else {
+            switchQualityByStreamKey(streamKey(target), currentPosition, videoId)
+        }
+        val after = currentVideoStream?.let(::qualityHeight) ?: return false
+        if (after >= before) return false
+        decoderLimitedMaxHeight = after
+        Log.d(TAG, "Decoder overload: ${before}p -> ${after}p, capped climb at ${after}p")
+        return true
         val after = currentVideoStream?.let(::qualityHeight) ?: return false
         if (after >= before) return false
         decoderLimitedMaxHeight = after

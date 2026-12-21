@@ -160,27 +160,27 @@ class QualityManagerManualLockTest {
     }
 
     @Test
-    fun `auto stall still steps down on a collapsed link`() {
+    fun `auto stall check leaves stepping down to the ABR`() {
         var switchedTo: VideoStream? = null
         val manager = manager(FakeMeter(estimateBps = 1_000_000L), onQualitySwitch = { stream, _ -> switchedTo = stream })
         manager.setCurrentStream(vp9(1080, 4_500_000))
 
         manager.checkAdaptiveQualityDowngrade(forceCheck = true, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
 
-        assertThat(height(switchedTo)).isEqualTo(480)
-        assertThat(height(manager.getCurrentStream())).isEqualTo(480)
+        assertThat(switchedTo).isNull()
+        assertThat(height(manager.getCurrentStream())).isEqualTo(1080)
     }
 
     @Test
-    fun `auto periodic bandwidth check still steps down on a collapsed link`() {
+    fun `auto periodic check leaves stepping down to the ABR`() {
         var switchedTo: VideoStream? = null
         val manager = manager(FakeMeter(estimateBps = 1_000_000L), onQualitySwitch = { stream, _ -> switchedTo = stream })
         manager.setCurrentStream(vp9(1080, 4_500_000))
 
         manager.checkAdaptiveQualityDowngrade(forceCheck = false, currentPosition = 0L, videoId = "video", bufferedAheadMs = 0L)
 
-        assertThat(height(switchedTo)).isEqualTo(480)
-        assertThat(height(manager.getCurrentStream())).isEqualTo(480)
+        assertThat(switchedTo).isNull()
+        assertThat(height(manager.getCurrentStream())).isEqualTo(1080)
     }
 
     @Test
