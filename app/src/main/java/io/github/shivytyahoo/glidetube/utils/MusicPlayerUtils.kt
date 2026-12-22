@@ -228,19 +228,50 @@ object MusicPlayerUtils {
 
         val preferredFormats = preferredAudioFormats(audioFormats, audioPreferences.preferredAudioLanguage)
 
-        val bestFormat = selectPreferredMusicFormat(preferredFormats, audioPreferences.musicAudioQuality)
+        val bestFormat =
+            selectPreferredMusicFormat(
+                preferredFormats,
+                audioPreferences.musicAudioQuality,
+                aacFirst = isTelevision,
+            )
 
         Log.d(TAG, "Selected format: ${bestFormat?.mimeType}, bitrate: ${bestFormat?.bitrate}")
         return bestFormat
     }
 
-    private fun selectPreferredMusicFormat(
+    /**
+     * Television form factor, read once: song audio selection depends on it (see
+     * [selectPreferredMusicFormat]).
+     */
+    private val isTelevision: Boolean by lazy {
+        io.github.shivytyahoo.glidetube.platform.DeviceFormFactorDetector
+            .detect(GlideApplication.appContext) ==
+            io.github.shivytyahoo.glidetube.platform.DeviceFormFactor.TV
+    }
+
+    /**
+     * Picks the one song stream that will play; there is no second rung to fall back to.
+     *
+     * On TV the pool is AAC-first, exactly like the Watch ladder and Lite: AAC decodes on
+     * every TV, while Opus depends on a platform codec many TV builds ship absent or broken
+     * (and there is no Opus extension renderer in the build), so an Opus pick plays silently
+     * or not at all there. Opus is used on TV only when the track offers no AAC. Phones keep
+     * the highest-bitrate pick with its Opus bonus, which they decode fine.
+     */
+    internal fun selectPreferredMusicFormat(
         formats: List<PlayerResponse.StreamingData.Format>,
         preferredMusicAudioQuality: MusicAudioQuality,
+        aacFirst: Boolean,
     ): PlayerResponse.StreamingData.Format? {
         if (formats.isEmpty()) return null
 
-        val formatsWithKnownBitrate = formats.filter { it.audioBitrate() > 0 }.ifEmpty { formats }
+        val pool =
+            if (aacFirst) {
+                formats.filter { it.mimeType.contains("mp4a") }.ifEmpty { formats }
+            } else {
+                formats
+            }
+        val formatsWithKnownBitrate = pool.filter { it.audioBitrate() > 0 }.ifEmpty { pool }
         return when (preferredMusicAudioQuality) {
             MusicAudioQuality.AUTO,
             MusicAudioQuality.HIGH,

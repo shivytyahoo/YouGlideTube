@@ -10,6 +10,11 @@ class MusicOffloadStateTest {
     }
 
     @Test
+    fun `television never offloads, however untouched the sound`() {
+        assertThat(MusicOffloadState(television = true).allowed).isFalse()
+    }
+
+    @Test
     fun `an equalizer that changes the sound keeps offload off`() {
         assertThat(MusicOffloadState(processing = true).allowed).isFalse()
     }

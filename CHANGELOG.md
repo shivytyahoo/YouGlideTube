@@ -2,6 +2,7 @@
 
 ## 1.1.9 (Stable) — 2026-12-21
 
+- Songs in the TV music section play with sound again: on TV a song now uses the audio format every TV can decode instead of one many TVs silently fail on, the TV music player no longer hands sound to hardware offload that some TVs accept and then play silently, and starting a song pauses any video still playing instead of the two fighting over sound
 - Thumbnails keep loading fast in long sessions on phone and TV: the network address behind the cards now really refreshes instead of quietly ageing for hours and crawling to a stale server, and a video whose large thumbnail does not exist is remembered so its card stops paying for the miss on every load; a slow network name lookup no longer blanks cards, and TV warm-ahead no longer duplicates the cards already on screen
 
 ## 1.1.8 (Stable) — 2026-12-21

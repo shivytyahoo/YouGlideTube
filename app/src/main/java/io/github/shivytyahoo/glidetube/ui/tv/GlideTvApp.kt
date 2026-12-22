@@ -148,7 +148,12 @@ fun GlideTvApp(
     // surface the mini player once something has actually played this session.
     var musicSessionActive by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(musicPlayerState.isPlaying) {
-        if (musicPlayerState.isPlaying) musicSessionActive = true
+        if (musicPlayerState.isPlaying) {
+            musicSessionActive = true
+            // One player at a time, as on the phone: a song starting pauses any video
+            // (including the minimized mini bar) instead of fighting it for audio focus.
+            EnhancedPlayerManager.getInstance().pause()
+        }
     }
 
     // Playback is edge-to-edge black: the system bars hide while a video plays, so no

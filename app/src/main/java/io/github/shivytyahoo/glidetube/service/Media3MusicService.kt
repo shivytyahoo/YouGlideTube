@@ -384,6 +384,15 @@ class Media3MusicService : MediaLibraryService() {
             }
         }
 
+        // Television audio HALs accept compressed offload they then play silently, and a TV is
+        // mains-powered, so the music player never offloads there (see MusicOffloadState).
+        offloadState =
+            offloadState.copy(
+                television =
+                    io.github.shivytyahoo.glidetube.platform.DeviceFormFactorDetector
+                        .detect(this) ==
+                        io.github.shivytyahoo.glidetube.platform.DeviceFormFactor.TV,
+            )
         initializePlayer()
         initializeSession()
         lockScreenPlayer.attach(lifecycleScope, prefs.lockScreenPlayer)
