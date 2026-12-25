@@ -53,7 +53,8 @@ import io.github.shivytyahoo.glidetube.utils.formatRichText
 @Composable
 fun CommunityPostCard(
     post: CommunityPost,
-    onAuthorClick: () -> Unit,
+    /** Null when the author is the channel already on screen: the row is then not a dead tap target. */
+    onAuthorClick: (() -> Unit)?,
     onCommentsClick: () -> Unit,
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -79,9 +80,13 @@ fun CommunityPostCard(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onAuthorClick)
-                    .dpadFocusHighlight()
-                    .padding(horizontal = PostHorizontalPadding),
+                    .then(
+                        if (onAuthorClick != null) {
+                            Modifier.clickable(onClick = onAuthorClick).dpadFocusHighlight()
+                        } else {
+                            Modifier
+                        },
+                    ).padding(horizontal = PostHorizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AsyncImage(

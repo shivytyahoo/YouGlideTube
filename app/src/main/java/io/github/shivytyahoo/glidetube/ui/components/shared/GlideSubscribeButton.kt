@@ -138,7 +138,15 @@ fun GlideSubscribeButton(
             SplitButtonLayout(
                 leadingButton = {
                     SplitButtonDefaults.TonalLeadingButton(
-                        onClick = { onNotificationChange?.invoke(!isNotificationsEnabled) },
+                        // Without a notification handler this half used to be a
+                        // dead tap; it opens the same menu the trailing half does.
+                        onClick = {
+                            if (onNotificationChange != null) {
+                                onNotificationChange(!isNotificationsEnabled)
+                            } else {
+                                menuExpanded = true
+                            }
+                        },
                         colors = tonalColors,
                         contentPadding =
                             if (compact) {

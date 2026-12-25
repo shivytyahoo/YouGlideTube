@@ -27,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -248,11 +250,18 @@ internal fun TvPlayerUtilities(
                 },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            utilities.forEach { utility ->
+            utilities.forEachIndexed { index, utility ->
                 TvPlayerUtilityButton(
                     utility = utility,
                     buttonSize = layout.buttonSize,
                     onFocusChanged = onFocusChanged,
+                    // The row's right edge clamps instead of escaping the ring.
+                    modifier =
+                        if (index == utilities.lastIndex) {
+                            Modifier.focusProperties { right = FocusRequester.Cancel }
+                        } else {
+                            Modifier
+                        },
                 )
             }
         }
@@ -265,12 +274,14 @@ private fun TvPlayerUtilityButton(
     utility: TvPlayerUtility,
     buttonSize: Dp,
     onFocusChanged: (String, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(LikeCountSpacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TvIconButton(
+            modifier = modifier,
             icon = utility.icon,
             contentDescription = utility.label,
             onClick = utility.onClick,

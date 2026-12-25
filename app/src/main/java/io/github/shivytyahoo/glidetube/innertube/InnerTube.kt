@@ -332,7 +332,7 @@ class InnerTube {
             append("Referer", referer)
             if (includeVisitorHeader) (visitorDataOverride ?: visitorData)?.let { append("X-Goog-Visitor-Id", it) }
             if (setLogin && client.loginSupported) {
-                cookie?.let { cookie ->
+                cookie?.takeIf { it.isNotBlank() }?.let { cookie ->
                     append("cookie", cookie)
                     // Current Google sessions often carry the id only under its __Secure-
                     // names. Without a value here no Authorization proof is sent at all —
@@ -346,7 +346,7 @@ class InnerTube {
                     val sapisidHash = sha1("$currentTime $sapisid $origin")
                     append("Authorization", "SAPISIDHASH ${currentTime}_$sapisidHash")
                 }
-                if (cookie == null) {
+                if (cookie.isNullOrBlank()) {
                     // TV-code sign-in: the OAuth bearer token is the whole session.
                     oauthAccessToken?.let { token ->
                         append("Authorization", "Bearer $token")
@@ -357,6 +357,21 @@ class InnerTube {
         userAgent(client.userAgent)
         parameter("prettyPrint", false)
     }
+
+    /**
+     * The client a session write rides: a cookie session speaks WEB, a TV-code
+     * (OAuth) session speaks the authenticated TV identity its token was issued
+     * to — the same rule comment creation already followed. A WEB context
+     * carrying an OAuth token is refused, which is how comment votes, replies,
+     * edits, deletes and post likes stayed dead on TV-code sign-in while
+     * creating a comment worked.
+     */
+    private fun sessionWriteClient(): YouTubeClient =
+        if (cookie.isNullOrBlank() && oauthAccessToken != null) {
+            YouTubeClient.TV_AUTH
+        } else {
+            YouTubeClient.WEB.copy(loginSupported = true)
+        }
 
     suspend fun search(
         client: YouTubeClient,
@@ -1265,12 +1280,7 @@ class InnerTube {
         // Same client rule as nextWatchAuthed: a TV-code (OAuth) token is a TV
         // client's token, and in a WEB context YouTube refuses it — so comment
         // posts from a TV-code session ride TVHTML5. Cookie sessions keep WEB.
-        val client =
-            if (cookie.isNullOrBlank() && oauthAccessToken != null) {
-                YouTubeClient.TV_AUTH
-            } else {
-                YouTubeClient.WEB.copy(loginSupported = true)
-            }
+        val client = sessionWriteClient()
         // The endpoint is comment/create_comment — every working InnerTube client
         // (YouTube.js, SmartTube's MediaServiceCore, OpenCLI) posts there. The old
         // comment/create path is an unregistered route: it answered a bare 404 with an
@@ -1318,7 +1328,7 @@ class InnerTube {
         actions: List<JsonElement>,
         authUser: Boolean,
     ): HttpResponse {
-        val client = YouTubeClient.WEB.copy(loginSupported = true)
+        val client = sessionWriteClient()
         return httpClient.post("https://www.youtube.com/youtubei/v1/comment/perform_comment_action") {
             ytClient(client, setLogin = true, apiUrl = YouTubeClient.API_URL_YOUTUBE)
             if (authUser) header("X-Goog-AuthUser", "0")
@@ -1364,7 +1374,7 @@ class InnerTube {
         text: String,
         authUser: Boolean,
     ): HttpResponse {
-        val client = YouTubeClient.WEB.copy(loginSupported = true)
+        val client = sessionWriteClient()
         // Typed bodies, like the proven create: the client's JSON encodes the context with
         // its defaults on. A hand-built JSON body dropped the context's defaulted parts and
         // the write endpoints refused the shape (the 0.3.16 reply/edit failures).
@@ -1717,15 +1727,7 @@ class InnerTube {
      * through the same comment/perform_comment_action route comment votes use,
      * with the same delegated-channel 404 ladder.
      */
-    suspend fun postLikeAction(endpointJson: String): HttpResponse {
-        val outer =
-            Json.parseToJsonElement(endpointJson) as? JsonObject
-                ?: throw IllegalArgumentException("post like endpoint is not an object")
-        val inner =
-            outer["performCommentActionEndpoint"]?.jsonObject
-                ?: throw IllegalArgumentException("post like endpoint has no performCommentActionEndpoint")
-        return performCommentAction(inner.toString())
-    }
+    suspend fun postLikeAction(endpointJson: String): HttpResponse = performCommentAction(postLikeActionEndpoint(endpointJson).toString())
 
     suspend fun unlikeVideo(
         client: YouTubeClient,
@@ -1740,11 +1742,21 @@ class InnerTube {
         )
     }
 
+    /**
+     * Subscribe on the main site with the session's own client (the caller
+     * passes it: WEB for a cookie session, the Fire TV identity for a TV-code
+     * session). This used to ride the music host as WEB_REMIX, a client a
+     * TV-issued OAuth token does not belong to, so subscribing from a TV-code
+     * session was refused while the channel page itself loaded fine.
+     */
     suspend fun subscribeChannel(
         client: YouTubeClient,
         channelId: String,
-    ) = httpClient.post("subscription/subscribe") {
-        ytClient(client, setLogin = true)
+    ) = httpClient.post("https://www.youtube.com/youtubei/v1/subscription/subscribe") {
+        ytClient(client, setLogin = true, apiUrl = YouTubeClient.API_URL_YOUTUBE)
+        if (cookie.isNullOrBlank() && oauthAccessToken != null && client.loginSupported) {
+            pageIdToken?.takeIf { it.isNotBlank() }?.let { header("X-Goog-Pageid", it) }
+        }
         setBody(
             SubscribeBody(
                 context = client.toContext(locale, visitorData, dataSyncId),
@@ -1756,8 +1768,11 @@ class InnerTube {
     suspend fun unsubscribeChannel(
         client: YouTubeClient,
         channelId: String,
-    ) = httpClient.post("subscription/unsubscribe") {
-        ytClient(client, setLogin = true)
+    ) = httpClient.post("https://www.youtube.com/youtubei/v1/subscription/unsubscribe") {
+        ytClient(client, setLogin = true, apiUrl = YouTubeClient.API_URL_YOUTUBE)
+        if (cookie.isNullOrBlank() && oauthAccessToken != null && client.loginSupported) {
+            pageIdToken?.takeIf { it.isNotBlank() }?.let { header("X-Goog-Pageid", it) }
+        }
         setBody(
             SubscribeBody(
                 context = client.toContext(locale, visitorData, dataSyncId),
@@ -2273,4 +2288,22 @@ internal fun randomStreamToken(length: Int): String {
     return buildString(length) {
         repeat(length) { append(STREAM_TOKEN_ALPHABET[random.nextInt(STREAM_TOKEN_ALPHABET.length)]) }
     }
+}
+
+/**
+ * The perform-comment-action object inside a post like toggle, in either
+ * shape the card carries it: wrapped under `performCommentActionEndpoint`,
+ * or the endpoint object itself with its `actions`/`action` at the top.
+ * Rejecting the direct shape made every such post's like a dead tap.
+ */
+internal fun postLikeActionEndpoint(endpointJson: String): JsonObject {
+    val outer =
+        Json.parseToJsonElement(endpointJson) as? JsonObject
+            ?: throw IllegalArgumentException("post like endpoint is not an object")
+    outer["performCommentActionEndpoint"]?.let { wrapped ->
+        return wrapped as? JsonObject
+            ?: throw IllegalArgumentException("post like endpoint is not an object")
+    }
+    if (outer.containsKey("actions") || outer.containsKey("action")) return outer
+    throw IllegalArgumentException("post like endpoint has no performCommentActionEndpoint")
 }

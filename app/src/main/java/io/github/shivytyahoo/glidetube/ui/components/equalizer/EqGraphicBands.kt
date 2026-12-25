@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.audio.eq.GraphicEq
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlin.math.roundToInt
 
 private val SliderHeight = 200.dp
@@ -86,6 +87,7 @@ private fun GraphicBand(
             track = { SliderDefaults.CenteredTrack(sliderState = it) },
             modifier =
                 Modifier
+                    .dpadFocusHighlight()
                     .height(SliderHeight)
                     .semantics { contentDescription = spoken },
         )

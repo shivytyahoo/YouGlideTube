@@ -125,6 +125,10 @@ data class ChannelSearchResponse(
     data class Item(
         @SerialName("videoRenderer")
         val videoRenderer: VideoRenderer? = null,
+        // The shape channel search actually answers in now, shared with the
+        // Videos tab's model so one parser reads both.
+        @SerialName("lockupViewModel")
+        val lockupViewModel: ChannelVideosResponse.LockupViewModel? = null,
     )
 
     // ── Section item types (sectionListRenderer path) ───────────────────────
@@ -181,6 +185,8 @@ data class ChannelSearchResponse(
             data class RichItemContent(
                 @SerialName("videoRenderer")
                 val videoRenderer: VideoRenderer? = null,
+                @SerialName("lockupViewModel")
+                val lockupViewModel: ChannelVideosResponse.LockupViewModel? = null,
             )
         }
     }

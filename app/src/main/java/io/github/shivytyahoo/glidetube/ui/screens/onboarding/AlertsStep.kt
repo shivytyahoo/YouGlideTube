@@ -39,6 +39,7 @@ import io.github.shivytyahoo.glidetube.notification.BackgroundWorkPolicy
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideNavRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSegmentedGap
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitchRow
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowRowGroupShape
 
 private val FootnotePadding = 16.dp
@@ -65,7 +66,10 @@ internal fun AlertsStep(
         backgroundAllowed = BackgroundWorkPolicy.isBackgroundWorkUnrestricted(context)
     }
     val allowedText = stringResource(R.string.onboarding_alerts_allowed)
-    val rowCount = if (asksPermission) 3 else 2
+    // A TV has no battery to exempt from optimisation: the background row is a dead
+    // end there, so it does not show (and the group shapes recount without it).
+    val showBatteryRow = !LocalDpadNavigation.current
+    val rowCount = (if (asksPermission) 1 else 0) + 1 + if (showBatteryRow) 1 else 0
     val offset = if (asksPermission) 1 else 0
 
     LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = contentPadding) {
@@ -103,14 +107,21 @@ internal fun AlertsStep(
                     onCheckedChange = onNewVideoAlertsChange,
                     shape = flowRowGroupShape(offset, rowCount),
                 )
-                GlideNavRow(
-                    title = stringResource(R.string.onboarding_alerts_background),
-                    supportingText = if (backgroundAllowed) allowedText else stringResource(R.string.onboarding_alerts_background_summary),
-                    leadingIcon = Icons.Outlined.BatterySaver,
-                    showChevron = !backgroundAllowed,
-                    shape = flowRowGroupShape(offset + 1, rowCount),
-                    onClick = { if (!backgroundAllowed) BackgroundWorkPolicy.requestUnrestrictedBackgroundWork(context) },
-                )
+                if (showBatteryRow) {
+                    GlideNavRow(
+                        title = stringResource(R.string.onboarding_alerts_background),
+                        supportingText =
+                            if (backgroundAllowed) {
+                                allowedText
+                            } else {
+                                stringResource(R.string.onboarding_alerts_background_summary)
+                            },
+                        leadingIcon = Icons.Outlined.BatterySaver,
+                        showChevron = !backgroundAllowed,
+                        shape = flowRowGroupShape(offset + 1, rowCount),
+                        onClick = { if (!backgroundAllowed) BackgroundWorkPolicy.requestUnrestrictedBackgroundWork(context) },
+                    )
+                }
             }
         }
         item(key = "footnote") {

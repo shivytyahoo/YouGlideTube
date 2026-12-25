@@ -141,7 +141,7 @@ internal fun ShortsActionRail(
             contentDescription = stringResource(R.string.action_like),
             contentColor = if (isLiked) MaterialTheme.colorScheme.primary else PlayerScrimContent,
             onClick = onLikeClick,
-            buttonModifier = railButtonModifier(railFocusRequester, pagerFocusRequester),
+            buttonModifier = railButtonModifier(railFocusRequester, pagerFocusRequester, isFirst = true),
             metrics = metrics,
         )
         ShortsRailAction(
@@ -174,7 +174,7 @@ internal fun ShortsActionRail(
             label = moreLabel,
             contentDescription = stringResource(R.string.cd_more_options),
             onClick = onMoreClick,
-            buttonModifier = railButtonModifier(null, pagerFocusRequester),
+            buttonModifier = railButtonModifier(null, pagerFocusRequester, isLast = true),
             metrics = metrics,
         )
         ShortsSoundDisc(
@@ -222,14 +222,28 @@ private fun ShortsRailAction(
     }
 }
 
-/** The first button takes the rail's entry requester; every button exits Left back to the pager. */
+/**
+ * The first button takes the rail's entry requester; every button exits Left back to the
+ * pager. On a D-pad surface the rail's other edges clamp: Up on Like, Down on More and
+ * Right anywhere stay put instead of escaping to an off-screen page or the nav rail.
+ */
 private fun railButtonModifier(
     entryRequester: FocusRequester?,
     pagerFocusRequester: FocusRequester?,
+    isFirst: Boolean = false,
+    isLast: Boolean = false,
 ): Modifier {
     var modifier: Modifier = Modifier
     if (entryRequester != null) modifier = modifier.focusRequester(entryRequester)
-    if (pagerFocusRequester != null) modifier = modifier.focusProperties { left = pagerFocusRequester }
+    if (pagerFocusRequester != null) {
+        modifier =
+            modifier.focusProperties {
+                left = pagerFocusRequester
+                right = FocusRequester.Cancel
+                if (isFirst) up = FocusRequester.Cancel
+                if (isLast) down = FocusRequester.Cancel
+            }
+    }
     return modifier
 }
 

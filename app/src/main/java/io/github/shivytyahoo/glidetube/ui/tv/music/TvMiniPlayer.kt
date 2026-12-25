@@ -23,6 +23,7 @@ import io.github.shivytyahoo.glidetube.ui.components.musicplayer.common.remember
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.mini.MiniPlayerContent
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaMiniBarDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusGroup
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 
 /** The phone mini card's resting elevation. */
 private val CardShadowElevation = 6.dp
@@ -60,7 +61,7 @@ fun TvMiniPlayer(
                     onOpen = onExpand,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.padding(end = 8.dp)) {
+                IconButton(onClick = onDismiss, modifier = Modifier.padding(end = 8.dp).dpadFocusHighlight()) {
                     Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.close))
                 }
             }

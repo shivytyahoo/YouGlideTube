@@ -244,6 +244,11 @@ class Media3MusicService : MediaLibraryService() {
     private var radioResumeWhenAppended = false
     private var radioEndedItemCount = 0
 
+    // A manual Next at the queue end whose radio extension is still fetching: advance
+    // onto the first appended track when it lands, if the last track is still current.
+    private var radioAdvanceWhenAppended = false
+    private var radioAdvanceFromItemCount = 0
+
     /**
      * Every track this station has already played, in both id forms (the raw id and the
      * listen id after a music/video version swap). The pool and queue filters only see the
@@ -322,6 +327,8 @@ class Media3MusicService : MediaLibraryService() {
     override fun onCreate() {
         super.onCreate()
         MusicServiceState.isRunning = true
+        io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager.onManualNextAtQueueEnd =
+            ::extendRadioForManualNext
 
         recordForegroundStartFailures("music-service")
 
@@ -687,6 +694,16 @@ class Media3MusicService : MediaLibraryService() {
                     // Radio tracks appended at queue end arrive asynchronously (the
                     // manager routes addMediaItem through its MediaController) —
                     // resume the moment they actually land in the playlist.
+                    if (radioAdvanceWhenAppended) {
+                        if (player.mediaItemCount <= radioAdvanceFromItemCount) return
+                        radioAdvanceWhenAppended = false
+                        // Only if the user is still on the track they pressed Next from.
+                        if (player.currentMediaItemIndex == radioAdvanceFromItemCount - 1) {
+                            player.seekTo(radioAdvanceFromItemCount, 0L)
+                            player.play()
+                        }
+                        return
+                    }
                     if (!radioResumeWhenAppended) return
                     if (player.playbackState != Player.STATE_ENDED) {
                         radioResumeWhenAppended = false
@@ -1515,6 +1532,7 @@ class Media3MusicService : MediaLibraryService() {
 
     override fun onDestroy() {
         MusicServiceState.isRunning = false
+        io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager.onManualNextAtQueueEnd = null
         lockScreenPlayer.release()
         sessionLyrics?.release()
         // Flush the in-flight listen session before the player goes away.
@@ -1737,11 +1755,38 @@ class Media3MusicService : MediaLibraryService() {
     }
 
     /**
+     * A manual Next pressed on the last queue track: extend the radio now instead of
+     * leaving the button dead. True when the queue grew at once (the manager plays the
+     * first new track); false when the extension is still fetching, in which case the
+     * timeline handler advances onto the first appended track when it lands.
+     */
+    private fun extendRadioForManualNext(): Boolean {
+        val manager = io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
+        if (!::player.isInitialized) return false
+        if (player.repeatMode != Player.REPEAT_MODE_OFF) return false
+        if (!radioAutoplayEnabled && !manager.radioStationActive.value) return false
+        if (manager.currentTrack.value
+                ?.videoId
+                .let(LocalMediaIds::isLocal)
+        ) {
+            return false
+        }
+        val before = manager.queue.value.size
+        maybeExtendRadio(force = true)
+        if (manager.queue.value.size > before) return true
+        if (!radioExhausted) {
+            radioAdvanceWhenAppended = true
+            radioAdvanceFromItemCount = player.mediaItemCount
+        }
+        return false
+    }
+
+    /**
      * Called on ordinary advances (main thread). Moves the next few pool tracks
      * into the REAL queue when it runs short — the queue only ever grows, so
      * nothing the user sees is replaced — and refills the pool in the background.
      */
-    private fun maybeExtendRadio() {
+    private fun maybeExtendRadio(force: Boolean = false) {
         val manager = io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
         if (!radioAutoplayEnabled && !manager.radioStationActive.value) return
         if (!::player.isInitialized) return
@@ -1750,7 +1795,7 @@ class Media3MusicService : MediaLibraryService() {
         val ended = player.playbackState == Player.STATE_ENDED
         // Shuffle keeps meaning "shuffle MY queue" while it plays, but once the
         // shuffled queue is exhausted the radio still has to carry on.
-        if (manager.shuffleEnabled.value && !ended) return
+        if (manager.shuffleEnabled.value && !ended && !force) return
         if (manager.currentTrack.value
                 ?.videoId
                 .let(LocalMediaIds::isLocal)
@@ -1760,7 +1805,7 @@ class Media3MusicService : MediaLibraryService() {
 
         // At ENDED every item has played, whatever the timeline says (shuffle).
         val remaining = player.mediaItemCount - player.currentMediaItemIndex - 1
-        if (!ended && remaining > RADIO_MIN_UPCOMING) return
+        if (!ended && !force && remaining > RADIO_MIN_UPCOMING) return
 
         val queueIds = manager.queue.value.mapTo(HashSet()) { videoSwitch.listenId(it.videoId) }
         val batch = MusicRadioPlanner.nextBatch(manager.automixItems.value, queueIds, RADIO_APPEND_BATCH, radioPlayedIds)
@@ -1779,7 +1824,11 @@ class Media3MusicService : MediaLibraryService() {
         }
         // A dead-ended queue with nothing appendable needs a fetch regardless of
         // pool size — the pool may be all duplicates of what already played.
-        if (!radioExhausted && (manager.automixItems.value.size < RADIO_POOL_LOW_WATER || (ended && batch.isEmpty()))) extendRadioPool()
+        if (!radioExhausted &&
+            (manager.automixItems.value.size < RADIO_POOL_LOW_WATER || ((ended || force) && batch.isEmpty()))
+        ) {
+            extendRadioPool()
+        }
     }
 
     /** Fetch the next radio page and APPEND it to the pool — never replaces. */

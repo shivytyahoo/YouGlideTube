@@ -84,7 +84,7 @@ internal fun NotificationRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onDismiss) {
+        IconButton(onClick = onDismiss, modifier = Modifier.dpadFocusHighlight()) {
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = stringResource(R.string.dismiss),

@@ -205,7 +205,7 @@ fun GlideReplyItem(
             if (showReplyComposer) {
                 CommentReplyComposer(
                     // A reply to a reply answers its author; the thread tree nests by this mention.
-                    initialText = "${reply.author} ",
+                    initialText = "${formatAuthorName(reply.author)} ",
                     onSubmit = { text, onResult -> onPostReply(reply, text, onResult) },
                     onClose = { showReplyComposer = false },
                 )

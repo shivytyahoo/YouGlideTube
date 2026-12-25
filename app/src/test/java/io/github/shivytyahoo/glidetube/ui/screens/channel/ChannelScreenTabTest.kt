@@ -144,6 +144,7 @@ class ChannelScreenTabTest {
         val resolved = tabs(listOf(descriptor(ChannelTabKind.Videos)), header = withDescription)
 
         assertTrue(resolved.last().isAbout)
+        assertEquals(ChannelTabKind.About, resolved.last().kind)
         assertEquals("About", resolved.last().title)
     }
 

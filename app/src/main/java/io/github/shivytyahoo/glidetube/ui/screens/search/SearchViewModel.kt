@@ -66,7 +66,12 @@ class SearchViewModel
         private data class SearchKey(
             val query: String,
             val filter: SearchFilter,
+            // Every submit is a new attempt, so resubmitting the identical query
+            // after a failure retries instead of being swallowed as no change.
+            val attempt: Int,
         )
+
+        private var searchAttempt = 0
 
         private val _searchKey = MutableStateFlow<SearchKey?>(null)
 
@@ -122,7 +127,7 @@ class SearchViewModel
                 return
             }
             _uiState.value = SearchUiState(query = query, filters = filters)
-            _searchKey.value = SearchKey(query, filters)
+            _searchKey.value = SearchKey(query, filters, ++searchAttempt)
         }
 
         /** A search the user asked for, kept in history with its filters. Typing on TV goes through [search] and is not kept. */
@@ -138,7 +143,7 @@ class SearchViewModel
             val currentQuery = _uiState.value.query
             _uiState.value = _uiState.value.copy(filters = filters)
             if (currentQuery.isNotBlank()) {
-                _searchKey.value = SearchKey(currentQuery, filters)
+                _searchKey.value = SearchKey(currentQuery, filters, ++searchAttempt)
                 rememberSearch(currentQuery, filters)
             }
         }

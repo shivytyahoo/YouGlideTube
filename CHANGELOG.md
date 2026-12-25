@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.0 (Stable) — 2026-12-25
+
+- Channel pages work end to end on phone and TV: posts render inside tab grids instead of leaving blank gaps, channel search is reachable from every tab, the About section's description, links and more-info are each remote stops that scroll into view, a featured channel's Subscribe asks a guest to sign in instead of doing nothing, and tapping a post notification opens that post's comments even before the channel has finished loading
+- Post and comment actions are honest now: a like the account refuses rolls back on screen instead of staying lit, comment counts move with the comment everywhere it is shown, replies keep loading past the first page, a reply to a reply names its author so it nests in the thread, and poll choices say voting is not available yet instead of looking tappable and doing nothing
+- The TV remote always lands somewhere visible: Down opens Up Next from anywhere in the player's bottom controls including the seek bar, focus never escapes onto an off-screen Shorts page or an invisible full-screen stop, channel tabs select on focus so Down enters the tab you are actually on, the player's more panel and title rows clamp at their edges, and a low-memory TV drops the full-screen blur that made browsing jank
+- Home, Subscriptions and History stay truthful: a refresh can no longer be overwritten by a slower older one, paging keeps walking when a page repeats videos already shown, account history pages past its first pages, a subscription the account refuses rolls back with a sign-in prompt, and switching accounts no longer paints the previous account's memberships while the new guide loads
+- Onboarding choices stick: picked interests seed the guest home feed, and each channel's notification bell choice is saved where the background check honours it; the background-optimisation row no longer shows on TV, where it was a dead end
+- Playlist reordering queues rapid moves instead of racing them, puts the list back when the server refuses, and a failed rename now says so instead of failing silently
+- Thumbnails only remember a picture that truly does not exist: a network hiccup no longer blanks a card for good, the old remembered list is cleared once so poisoned entries cannot keep hiding cards, and a stale network address refreshes without a late answer overwriting a fresher one
+- Casting to a TV over DLNA sends the real playing formats with their audio instead of a silent video-only stream, so the cast plays with sound
+- Music Next at the end of the queue extends the radio and plays on instead of doing nothing, on phone and TV
+- Up Next on the phone now pages endlessly as you scroll, the same way the TV rail already did
+- Search retries when the same query is submitted again after a failure, and a slower earlier search can never paint over a newer one
+
 ## 1.1.9 (Stable) — 2026-12-21
 
 - Songs in the TV music section play with sound again: on TV a song now uses the audio format every TV can decode instead of one many TVs silently fail on, the TV music player no longer hands sound to hardware offload that some TVs accept and then play silently, and starting a song pauses any video still playing instead of the two fighting over sound

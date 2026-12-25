@@ -51,6 +51,8 @@ import io.github.shivytyahoo.glidetube.ui.components.music.common.rememberMusicA
 import io.github.shivytyahoo.glidetube.ui.components.shared.DownloadedBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.ExplicitBadge
 import io.github.shivytyahoo.glidetube.ui.components.shared.VideoThumbnailImage
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 import io.github.shivytyahoo.glidetube.ui.theme.Dimensions
 import io.github.shivytyahoo.glidetube.utils.formatDuration
 import io.github.shivytyahoo.glidetube.utils.formatViewCount
@@ -122,6 +124,8 @@ fun MusicTrackItem(
                 .height(density.rowHeight)
                 .clip(shape)
                 .background(rowColor)
+                .dpadFocusHighlight(shape)
+                .onMenuKey { if (showMenu) onMenuClick() else onLongClick?.invoke() }
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -214,7 +218,7 @@ fun MusicTrackItem(
         trailingContent?.invoke(this)
 
         if (showMenu) {
-            IconButton(onClick = onMenuClick) {
+            IconButton(onClick = onMenuClick, modifier = Modifier.dpadFocusHighlight()) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = stringResource(R.string.more_options),

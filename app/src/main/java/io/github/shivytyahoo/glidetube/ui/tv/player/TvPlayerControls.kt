@@ -360,6 +360,7 @@ internal fun BoxScope.TvPlayerControls(
                             Modifier
                                 .clip(CircleShape)
                                 .dpadFocusHighlight(CircleShape)
+                                .focusProperties { left = FocusRequester.Cancel }
                                 .clickable { showRemaining = !showRemaining }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -392,6 +393,7 @@ internal fun BoxScope.TvPlayerControls(
                             Modifier
                                 .clip(CircleShape)
                                 .dpadFocusHighlight(CircleShape)
+                                .focusProperties { right = FocusRequester.Cancel }
                                 .clickable { showRemaining = !showRemaining }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
@@ -428,6 +430,7 @@ internal fun BoxScope.TvPlayerControls(
                         ) {
                             if (overlayPreferences.nextPrevButtonsEnabled) {
                                 TvIconButton(
+                                    modifier = Modifier.focusProperties { left = FocusRequester.Cancel },
                                     icon = Icons.Rounded.SkipPrevious,
                                     contentDescription = previousLabel,
                                     onClick = playActions.onPrevious,
@@ -437,6 +440,12 @@ internal fun BoxScope.TvPlayerControls(
                             if (showFrameStep) {
                                 val previousFrameLabel = stringResource(R.string.previous_frame)
                                 TvIconButton(
+                                    modifier =
+                                        if (overlayPreferences.nextPrevButtonsEnabled) {
+                                            Modifier
+                                        } else {
+                                            Modifier.focusProperties { left = FocusRequester.Cancel }
+                                        },
                                     icon = Icons.Rounded.KeyboardArrowLeft,
                                     contentDescription = previousFrameLabel,
                                     onClick = { onStepFrame(false) },
@@ -444,6 +453,12 @@ internal fun BoxScope.TvPlayerControls(
                                 )
                             }
                             TvIconButton(
+                                modifier =
+                                    if (overlayPreferences.nextPrevButtonsEnabled || showFrameStep) {
+                                        Modifier
+                                    } else {
+                                        Modifier.focusProperties { left = FocusRequester.Cancel }
+                                    },
                                 icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = playPauseLabel,
                                 onClick = playActions.onPlayPause,

@@ -47,9 +47,11 @@ internal fun SubscriptionManagerItem(
             modifier
                 .fillMaxWidth()
                 .clip(MaterialTheme.shapes.medium)
+                // Background first: the focus tint and ring must paint over it,
+                // not under an opaque fill that hides them.
+                .background(MaterialTheme.colorScheme.surface)
                 .dpadFocusHighlight(MaterialTheme.shapes.medium)
                 .clickable(onClick = onClick)
-                .background(MaterialTheme.colorScheme.surface)
                 .padding(RowPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {

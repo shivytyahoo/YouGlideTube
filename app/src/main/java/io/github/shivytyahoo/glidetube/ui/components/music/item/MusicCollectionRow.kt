@@ -37,7 +37,9 @@ import io.github.shivytyahoo.glidetube.innertube.models.ArtistItem
 import io.github.shivytyahoo.glidetube.innertube.models.PlaylistItem
 import io.github.shivytyahoo.glidetube.innertube.models.SongItem
 import io.github.shivytyahoo.glidetube.innertube.models.YTItem
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowArtistShape
+import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 import io.github.shivytyahoo.glidetube.ui.screens.music.convertSongToMusicTrack
 
 /**
@@ -75,6 +77,8 @@ fun MusicCollectionRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .dpadFocusHighlight()
+                .onMenuKey { onMenuClick?.invoke() ?: onLongClick?.invoke() }
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -108,7 +112,7 @@ fun MusicCollectionRow(
             )
         }
         if (onMenuClick != null) {
-            IconButton(onClick = onMenuClick) {
+            IconButton(onClick = onMenuClick, modifier = Modifier.dpadFocusHighlight()) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = stringResource(R.string.more_options),

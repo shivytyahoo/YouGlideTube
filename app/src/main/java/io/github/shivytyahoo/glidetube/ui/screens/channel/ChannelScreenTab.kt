@@ -11,8 +11,10 @@ internal data class ChannelScreenTab(
     val kind: ChannelTabKind,
     val title: String,
     val params: String?,
-    val isAbout: Boolean = false,
-)
+) {
+    /** About is its own kind, so it can never collide with a real unrecognised tab. */
+    val isAbout: Boolean get() = kind == ChannelTabKind.About
+}
 
 /**
  * The tabs the screen renders, derived from the tabs the channel published.
@@ -36,7 +38,7 @@ internal fun channelScreenTabs(
             ChannelScreenTab(kind = descriptor.kind, title = title, params = params)
         }
     return if (header.hasAboutContent()) {
-        tabs + ChannelScreenTab(kind = ChannelTabKind.Unknown, title = aboutTitle, params = null, isAbout = true)
+        tabs + ChannelScreenTab(kind = ChannelTabKind.About, title = aboutTitle, params = null)
     } else {
         tabs
     }

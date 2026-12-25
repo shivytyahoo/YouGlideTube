@@ -83,6 +83,10 @@ class PlaylistDetailViewModel
         // Videos with a remove still running; only touched on the main thread.
         private val removingIds = mutableSetOf<String>()
 
+        // Moves run one at a time on the server; rapid drags queue instead of racing.
+        private val reorderMutex = Mutex()
+        private var reorderGeneration = 0
+
         private val isTv: Boolean by lazy { TvMemoryPolicy.isTv(context) }
 
         // TV paging: the token for the next page, the first page (for the complete-list
@@ -432,39 +436,57 @@ class PlaylistDetailViewModel
             }
         }
 
-        fun reorderVideos(orderedVideoIds: List<String>) {
+        /**
+         * [orderedKeys] are playlistSetVideoIds (falling back to video id where the
+         * server sent none): the same video can sit in a playlist twice, and keying
+         * by video id made such a list impossible to reorder at all.
+         */
+        fun reorderVideos(orderedKeys: List<String>) {
             val current = _uiState.value.videos
-            val move = playlistMove(current.map { it.id }, orderedVideoIds) ?: return
-            val moved = current.firstOrNull { it.id == move.first } ?: return
+
+            fun Video.key() = playlistSetVideoId ?: id
+            val move = playlistMove(current.map { it.key() }, orderedKeys) ?: return
+            val moved = current.firstOrNull { it.key() == move.first } ?: return
             val setVideoId = moved.playlistSetVideoId ?: return
             val successorSetVideoId =
-                move.second?.let { successorId ->
-                    current.firstOrNull { it.id == successorId }?.playlistSetVideoId ?: return
+                move.second?.let { successorKey ->
+                    current.firstOrNull { it.key() == successorKey }?.playlistSetVideoId ?: return
                 }
-            val reordered = orderedVideoIds.mapNotNull { id -> current.firstOrNull { it.id == id } }
+            val byKey = current.associateBy { it.key() }
+            val reordered = orderedKeys.mapNotNull { byKey[it] }
             if (reordered.size != current.size) return
             _uiState.update { it.copy(videos = reordered) }
+            val generation = ++reorderGeneration
             viewModelScope.launch {
-                val result = YouTube.movePlaylistVideo(playlistId, setVideoId, successorSetVideoId)
-                if (result.isFailure) {
-                    // The server refused: put the list back rather than show an order it does not hold.
-                    _uiState.update { it.copy(videos = current) }
-                    _messages.send(PlaylistUiMessage(stringRes = R.string.playlist_reorder_failed))
-                } else {
-                    playlistRepository.invalidateComplete(playlistId)
+                reorderMutex.withLock {
+                    val result = YouTube.movePlaylistVideo(playlistId, setVideoId, successorSetVideoId)
+                    if (result.isFailure) {
+                        // The server refused: put the list back rather than show an order
+                        // it does not hold — unless a newer drag already built on this
+                        // one, whose optimistic order a blind revert would clobber.
+                        if (generation == reorderGeneration) {
+                            _uiState.update { it.copy(videos = current) }
+                        }
+                        playlistRepository.invalidateComplete(playlistId)
+                        _messages.send(PlaylistUiMessage(stringRes = R.string.playlist_reorder_failed))
+                    } else {
+                        playlistRepository.invalidateComplete(playlistId)
+                    }
                 }
             }
         }
 
-        fun updatePlaylist(
-            name: String,
-            description: String,
-        ) {
+        /** Renames only: the account API has no description edit, so the dialog hides that field. */
+        fun updatePlaylist(name: String) {
+            val previousName = _uiState.value.playlistName
+            _uiState.update { it.copy(playlistName = name) }
             viewModelScope.launch {
-                // The account API renames only; the description stays as the account has it.
-                YouTube.renamePlaylist(playlistId, name)
-                accountPlaylists.refresh(force = true)
-                _uiState.update { it.copy(playlistName = name) }
+                if (YouTube.renamePlaylist(playlistId, name).isSuccess) {
+                    accountPlaylists.refresh(force = true)
+                } else {
+                    _uiState.update { it.copy(playlistName = previousName) }
+                    _messages.send(PlaylistUiMessage(stringRes = R.string.toast_failed_to_rename_playlist))
+                }
             }
         }
 
@@ -499,7 +521,6 @@ class PlaylistDetailViewModel
         /** Makes an account playlist and copies every video here onto it. */
         fun createAndMerge(
             name: String,
-            description: String,
             onDone: () -> Unit = {},
         ) {
             if (_isCreating.value) return

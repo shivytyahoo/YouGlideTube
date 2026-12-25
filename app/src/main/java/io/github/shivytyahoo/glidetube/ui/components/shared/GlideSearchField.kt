@@ -172,7 +172,7 @@ fun GlideSearchField(
                         state.clearText()
                         onClear?.invoke()
                     },
-                    modifier = Modifier.size(ClearButtonSize),
+                    modifier = Modifier.size(ClearButtonSize).dpadFocusHighlight(),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,

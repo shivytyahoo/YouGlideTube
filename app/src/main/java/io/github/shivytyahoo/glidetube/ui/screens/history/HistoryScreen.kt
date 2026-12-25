@@ -232,6 +232,9 @@ fun HistoryScreen(
                         onShortClick = { row, tapped -> onShortsQueue(viewModel.shortsRowSource(row, tapped)) },
                         onMusicClick = onMusicClick,
                         onRemove = onRemove,
+                        hasMorePages = uiState.hasMorePages && searchQuery.isBlank(),
+                        isLoadingMore = uiState.isLoadingMore,
+                        onLoadMore = viewModel::loadMoreHistory,
                     )
                 }
             }

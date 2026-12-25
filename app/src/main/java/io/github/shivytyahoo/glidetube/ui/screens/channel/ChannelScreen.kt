@@ -160,7 +160,7 @@ fun ChannelScreen(
         !dpad &&
             uiState.selectedTab != null &&
             uiState.selectedTab !in
-            setOf(ChannelTabKind.Home, ChannelTabKind.Posts, ChannelTabKind.Shorts, ChannelTabKind.Unknown)
+            setOf(ChannelTabKind.Home, ChannelTabKind.Posts, ChannelTabKind.Shorts, ChannelTabKind.About, ChannelTabKind.Unknown)
 
     LaunchedEffect(channelUrl) { viewModel.loadChannel(channelUrl) }
 
@@ -331,6 +331,9 @@ fun ChannelScreen(
                     onTimedChange = null,
                     onFilterChanged = { communityCommentSort = it },
                     onLoadReplies = viewModel::loadCommunityCommentReplies,
+                    onLoadMoreReplies = viewModel::loadMoreCommunityCommentReplies,
+                    highlightCommentId = communityUiState.highlightCommentId,
+                    isSignedIn = YouTube.isSignedIn(),
                     canPostComment =
                         YouTube.isSignedIn() &&
                             communityUiState.commentCreateParams.isNotEmpty(),
@@ -394,6 +397,25 @@ fun ChannelScreen(
                 onDeleteComment = { comment, onResult ->
                     viewModel.deleteCommunityComment(comment, onResult)
                 },
+                onRequireSignIn =
+                    if (!YouTube.isSignedIn()) {
+                        {
+                            io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                                .launchGoogleSignIn(context)
+                        }
+                    } else {
+                        null
+                    },
+                commentPostingUnavailable = YouTube.isSignedIn(),
+                onVoteUnavailable =
+                    if (!YouTube.isSignedIn()) {
+                        {
+                            io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                                .launchGoogleSignIn(context)
+                        }
+                    } else {
+                        null
+                    },
             )
         }
     }

@@ -41,6 +41,7 @@ import io.github.shivytyahoo.glidetube.data.local.MiniBarButton
 import io.github.shivytyahoo.glidetube.data.local.MiniCoverTap
 import io.github.shivytyahoo.glidetube.data.music.model.MusicTrack
 import io.github.shivytyahoo.glidetube.player.EnhancedMusicPlayerManager
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import kotlinx.coroutines.flow.conflate
 import kotlin.math.abs
 
@@ -108,6 +109,7 @@ internal fun MiniPlayerContent(
                                 Modifier
                                     .fillMaxHeight()
                                     .clip(CircleShape)
+                                    .dpadFocusHighlight(CircleShape)
                                     .clickable(
                                         interactionSource = null,
                                         indication = ripple(focusRingShape = CircleShape),

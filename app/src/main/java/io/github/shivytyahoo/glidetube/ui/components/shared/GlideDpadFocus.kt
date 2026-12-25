@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -29,6 +30,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -38,10 +40,12 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyEvent
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -105,6 +109,29 @@ fun Modifier.dpadFocusHighlight(shape: Shape = RectangleShape): Modifier {
             color = if (focused) ringColor else Color.Transparent,
             shape = highlightShape,
         )
+}
+
+/**
+ * A focus ring drawn over the item's own fill, for opaque Surfaces (TV icon buttons,
+ * letter keys, tabs) where [dpadFocusHighlight]'s tint and border paint underneath the
+ * surface colour and stay invisible. Draw-phase only: focus flips repaint, never
+ * relayout. A no-op unless [LocalDpadNavigation] is on.
+ */
+@Composable
+fun Modifier.dpadFocusRing(shape: Shape = RectangleShape): Modifier {
+    if (!LocalDpadNavigation.current) return this
+    var focused by remember { mutableStateOf(false) }
+    val ringShape = if (shape == RectangleShape) MaterialTheme.shapes.medium else shape
+    val ringColor = MaterialTheme.colorScheme.onSurface
+    return onFocusChanged { focused = it.hasFocus }
+        .drawWithContent {
+            drawContent()
+            if (focused) {
+                val strokeWidth = FocusHighlightRingWidth.toPx()
+                val outline = ringShape.createOutline(size, layoutDirection, this)
+                drawOutline(outline = outline, color = ringColor, style = Stroke(width = strokeWidth))
+            }
+        }
 }
 
 /**
@@ -219,23 +246,73 @@ fun Modifier.dpadShelfRow(
     }
 
 /**
- * Runs [onMenu] when the remote's Menu key is released while this item or something inside it holds
- * focus: the TV way to open an item's quick actions. A no-op unless [LocalDpadNavigation] is on.
+ * Runs [onMenu] for an item's quick actions on TV: the remote's Menu key, or holding
+ * Center/Enter — most TV remotes have no Menu key and cards hide their ⋮ on TV, so a
+ * held OK is the discoverable long-press. A short OK still clicks as before: the press
+ * is only consumed once it has clearly become a hold, and the release after a hold is
+ * swallowed so the menu does not also trigger the item. A no-op off a D-pad.
  */
 @Composable
-fun Modifier.onMenuKey(onMenu: () -> Unit): Modifier =
-    if (LocalDpadNavigation.current) {
-        onKeyEvent { event ->
-            if (event.key == Key.Menu && event.type == KeyEventType.KeyUp) {
+fun Modifier.onMenuKey(onMenu: () -> Unit): Modifier {
+    if (!LocalDpadNavigation.current) return this
+    var downAtMs by remember { mutableLongStateOf(0L) }
+    var menuFiredForPress by remember { mutableStateOf(false) }
+    return onPreviewKeyEvent { event ->
+        val isOk = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+        when {
+            event.key == Key.Menu && event.type == KeyEventType.KeyUp -> {
                 onMenu()
                 true
-            } else {
+            }
+
+            isOk && event.type == KeyEventType.KeyDown -> {
+                val native = event.nativeKeyEvent
+                if (native.repeatCount == 0) {
+                    downAtMs = native.eventTime
+                    menuFiredForPress = false
+                    false
+                } else if (!menuFiredForPress && native.eventTime - downAtMs >= MENU_HOLD_MS) {
+                    menuFiredForPress = true
+                    onMenu()
+                    true
+                } else {
+                    // Repeats before the hold threshold pass through (the click
+                    // machinery ignores them); repeats after it stay consumed.
+                    menuFiredForPress
+                }
+            }
+
+            isOk && event.type == KeyEventType.KeyUp -> {
+                val native = event.nativeKeyEvent
+                when {
+                    menuFiredForPress -> {
+                        menuFiredForPress = false
+                        true
+                    }
+
+                    // A remote that sends no repeats still gets its hold, on release.
+                    downAtMs != 0L && native.eventTime - downAtMs >= MENU_HOLD_MS -> {
+                        downAtMs = 0L
+                        onMenu()
+                        true
+                    }
+
+                    else -> {
+                        downAtMs = 0L
+                        false
+                    }
+                }
+            }
+
+            else -> {
                 false
             }
         }
-    } else {
-        this
     }
+}
+
+/** How long OK must be held on a card or row before its menu opens, matching touch long-press. */
+private const val MENU_HOLD_MS = 500L
 
 /**
  * Makes a row or grid one focus group that, on a D-pad, hands focus back to the item that last held

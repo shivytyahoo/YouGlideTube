@@ -5,7 +5,6 @@ import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
 class TvPlayerKeyMapperTest {
-
     @Test
     fun `media keys map to playback actions`() {
         assertThat(TvPlayerKeyMapper.map(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
@@ -56,19 +55,19 @@ class TvPlayerKeyMapperTest {
     }
 
     @Test
-    fun `hidden controls down reveals transport`() {
+    fun `hidden controls down opens up next on the first press`() {
         assertThat(TvPlayerKeyMapper.mapDpadWhenControlsHidden(KeyEvent.KEYCODE_DPAD_DOWN))
-            .isEqualTo(TvPlayerAction.SHOW_TRANSPORT)
+            .isEqualTo(TvPlayerAction.SHOW_UP_NEXT)
     }
 
     @Test
-    fun `hidden controls start scrubs and open up next`() {
+    fun `hidden controls start scrubs and up reveals transport`() {
         assertThat(TvPlayerKeyMapper.mapDpadWhenControlsHidden(KeyEvent.KEYCODE_DPAD_LEFT))
             .isEqualTo(TvPlayerAction.SCRUB_BACK)
         assertThat(TvPlayerKeyMapper.mapDpadWhenControlsHidden(KeyEvent.KEYCODE_DPAD_RIGHT))
             .isEqualTo(TvPlayerAction.SCRUB_FORWARD)
         assertThat(TvPlayerKeyMapper.mapDpadWhenControlsHidden(KeyEvent.KEYCODE_DPAD_UP))
-            .isEqualTo(TvPlayerAction.SHOW_UP_NEXT)
+            .isEqualTo(TvPlayerAction.SHOW_TRANSPORT)
     }
 
     @Test

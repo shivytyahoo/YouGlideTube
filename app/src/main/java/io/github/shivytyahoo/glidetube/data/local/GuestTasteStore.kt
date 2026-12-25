@@ -38,6 +38,7 @@ private const val TASTE_PERSIST_DEBOUNCE_MS = 3000L
 private const val CHANNEL_TRIM = 400
 private const val KEYWORD_TRIM = 900
 private const val BUCKET_TRIM = 150
+private const val SEEDED_TOPIC_SCORE = 3.0
 
 /**
  * Channel and keyword scores learned from local watching and searching. The scores are what
@@ -158,6 +159,25 @@ class GuestTasteStore
                     names = names.filterKeys { it in ch },
                     learnedPositions = learned,
                 )
+            }
+        }
+
+        /**
+         * The interests picked during onboarding, seeded as strong keywords so the guest
+         * feed starts from what the viewer said they like instead of starter topics.
+         * Seeding never lowers a score watching already earned.
+         */
+        fun seedTopics(topics: Collection<String>) {
+            val cleaned = topics.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (cleaned.isEmpty()) return
+            update { current ->
+                val decayed = decay(current)
+                val kw = decayed.kw.toMutableMap()
+                for (topic in cleaned) {
+                    val key = topic.lowercase()
+                    kw[key] = maxOf(kw[key] ?: 0.0, SEEDED_TOPIC_SCORE)
+                }
+                decayed.copy(kw = trim(kw, KEYWORD_TRIM))
             }
         }
 

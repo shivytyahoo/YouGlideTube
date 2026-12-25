@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -228,7 +229,14 @@ internal fun PlayerDetailSideColumn(
                             }
 
                             else -> {
+                                val relatedListState = rememberLazyListState()
+                                RelatedEndlessEffect(
+                                    listState = relatedListState,
+                                    relatedCount = uiState.relatedVideos.size,
+                                    onLoadMore = viewModel::loadMoreRelated,
+                                )
                                 LazyColumn(
+                                    state = relatedListState,
                                     modifier = paneModifier.dpadFocusGroup(),
                                     contentPadding = PaddingValues(bottom = 80.dp),
                                 ) {

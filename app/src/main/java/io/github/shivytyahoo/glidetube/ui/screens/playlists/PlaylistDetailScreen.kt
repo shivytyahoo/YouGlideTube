@@ -102,7 +102,7 @@ fun PlaylistDetailScreen(
             listState = listState,
             itemIndexOffset = if (twoPane || isSearching) 0 else 1,
             onMove = { from, to -> displayVideos = displayVideos.toMutableList().apply { add(to, removeAt(from)) } },
-            onDragStopped = { viewModel.reorderVideos(displayVideos.map { it.id }) },
+            onDragStopped = { viewModel.reorderVideos(displayVideos.map { it.playlistSetVideoId ?: it.id }) },
         )
 
     // Held while a drag is in progress, so a sync or metadata update can't replace the list mid-drag.
@@ -245,7 +245,7 @@ fun PlaylistDetailScreen(
                                 if (to in displayVideos.indices) {
                                     val moved = displayVideos.toMutableList().apply { add(to, removeAt(from)) }
                                     displayVideos = moved
-                                    viewModel.reorderVideos(moved.map { it.id })
+                                    viewModel.reorderVideos(moved.map { it.playlistSetVideoId ?: it.id })
                                 }
                             },
                             header = header,

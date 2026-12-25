@@ -47,6 +47,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel as EventChannel
 
@@ -69,6 +70,7 @@ class SubscriptionsViewModel
             private const val RELATIVE_TIME_TICK_MS = 60L * 1000L
             private const val MAX_FEED_VIDEOS = 300
             private const val SHED_ID = "subscriptions-enrichment"
+            private const val MAX_LOAD_MORE_PAGES = 5
         }
 
         private val _uiState = MutableStateFlow(SubscriptionsUiState())
@@ -87,6 +89,13 @@ class SubscriptionsViewModel
         private var hasStarted = false
         private var feedContinuation: String? = null
         private var isLoadingMoreFeed = false
+
+        // Refreshes are single-flight under this mutex; each request bumps the
+        // generation, so a refresh that was superseded while it fetched (or while
+        // it queued) drops its result instead of overwriting the newer feed, and a
+        // load-more page fetched for an older feed never appends to the new one.
+        private val refreshMutex = Mutex()
+        private val refreshGeneration = AtomicInteger(0)
 
         // Bulk lengths per channel, once per run: the Videos tab answers every on-screen video
         // of a channel in one request, so a channel is never fetched twice for the same feed.
@@ -256,17 +265,26 @@ class SubscriptionsViewModel
             // The whole screen runs off the account, exactly like YouTube: no local
             // subscription store, no per-channel RSS assembly. Signed out there is
             // nothing to refresh — the screen shows its sign-in empty state.
-            if (signedIn()) {
-                runServerRefresh(showLoading)
-            } else if (showLoading) {
-                _uiState.update { it.copy(isLoading = false) }
+            if (!signedIn()) {
+                if (showLoading) _uiState.update { it.copy(isLoading = false) }
+                return
+            }
+            val generation = refreshGeneration.incrementAndGet()
+            refreshMutex.withLock {
+                // A newer refresh queued behind this one: it will fetch the current
+                // truth itself, so this stale request does no work at all.
+                if (generation != refreshGeneration.get()) return@withLock
+                runServerRefresh(showLoading, generation)
             }
         }
 
         private fun signedIn(): Boolean = YouTube.isSignedIn()
 
         /** The account's own subscriptions feed (FEsubscriptions) plus its channel rail. */
-        private suspend fun runServerRefresh(showLoading: Boolean) {
+        private suspend fun runServerRefresh(
+            showLoading: Boolean,
+            generation: Int,
+        ) {
             if (showLoading) {
                 _uiState.update { it.copy(isLoading = true) }
             }
@@ -282,6 +300,7 @@ class SubscriptionsViewModel
                     continuation = page.continuation
                     pages++
                 } while (continuation != null && pages < 3)
+                if (generation != refreshGeneration.get()) return
                 if (videos.isEmpty() && pages == 0) {
                     // The feed could not be read at all: keep what is on screen and say so,
                     // instead of wiping the feed and stamping a fresh refresh time on it.
@@ -325,6 +344,7 @@ class SubscriptionsViewModel
                 // channel, even ones with no recent uploads); feed-derived channels the
                 // guide somehow missed are appended, never the other way around.
                 accountSubscriptions.awaitLoaded()
+                if (generation != refreshGeneration.get()) return
                 val guideChannels = accountSubscriptions.channels.value
                 if (guideChannels.isNotEmpty()) {
                     val known = guideChannels.map { it.id }.toSet()
@@ -332,7 +352,7 @@ class SubscriptionsViewModel
                 }
                 if (channels.isNotEmpty()) {
                     _uiState.update { it.copy(subscribedChannels = channels) }
-                    enrichMissingAvatars(channels)
+                    enrichMissingAvatars(channels, generation)
                 }
                 latestFeedVideos = videos
                 updateVideos(videos, channels.ifEmpty { _uiState.value.subscribedChannels })
@@ -347,8 +367,10 @@ class SubscriptionsViewModel
                     )
                 }
             } finally {
-                _uiState.update {
-                    it.copy(isLoading = false, refreshProcessedChannels = 0, refreshTotalChannels = 0)
+                if (generation == refreshGeneration.get()) {
+                    _uiState.update {
+                        it.copy(isLoading = false, refreshProcessedChannels = 0, refreshTotalChannels = 0)
+                    }
                 }
             }
         }
@@ -357,7 +379,10 @@ class SubscriptionsViewModel
          * Fills in avatars the feed pages did not carry, from each channel's own page, a few at
          * a time. The rail appears instantly with placeholders; photos land as they resolve.
          */
-        private fun enrichMissingAvatars(channels: List<Channel>) {
+        private fun enrichMissingAvatars(
+            channels: List<Channel>,
+            generation: Int,
+        ) {
             val missing = channels.filter { it.thumbnailUrl.isBlank() }
             if (missing.isEmpty()) return
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
@@ -379,7 +404,7 @@ class SubscriptionsViewModel
                             }.awaitAll()
                             .filter { !it.second.isNullOrBlank() }
                             .toMap()
-                    if (filled.isEmpty()) return@forEach
+                    if (filled.isEmpty() || generation != refreshGeneration.get()) return@forEach
                     _uiState.update { state ->
                         state.copy(
                             subscribedChannels =
@@ -562,7 +587,7 @@ class SubscriptionsViewModel
                     false,
                 )
                 viewModelScope.launch(PerformanceDispatcher.networkIO) {
-                    runServerRefresh(showLoading = false)
+                    runRefresh(force = true, showLoading = false)
                 }
                 return
             }
@@ -584,19 +609,30 @@ class SubscriptionsViewModel
          * grid keys rows by video id, so dropping the head keeps the visible anchor.
          */
         fun loadMoreFeed() {
-            val continuation = feedContinuation ?: return
-            if (isLoadingMoreFeed || !signedIn()) return
+            if (feedContinuation == null || isLoadingMoreFeed || !signedIn()) return
             isLoadingMoreFeed = true
+            val generation = refreshGeneration.get()
             _uiState.update { it.copy(isLoadingMore = true) }
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
                 try {
-                    val page = YouTube.serverSubscriptions(continuation).getOrNull() ?: return@launch
-                    feedContinuation = page.continuation
-                    val known = latestFeedVideos.mapTo(HashSet()) { it.id }
-                    val fresh = (page.videos + page.shorts).filter { it.id !in known }
-                    if (fresh.isNotEmpty()) {
-                        latestFeedVideos = TvMemoryPolicy.slideWindow(latestFeedVideos + fresh, MAX_FEED_VIDEOS)
-                        updateVideos(latestFeedVideos)
+                    // A page can repeat only videos already shown; stopping there
+                    // stalls paging forever, so keep walking (bounded) while a page
+                    // brings nothing fresh and a continuation remains.
+                    var pages = 0
+                    while (pages < MAX_LOAD_MORE_PAGES) {
+                        val continuation = feedContinuation ?: break
+                        if (generation != refreshGeneration.get()) break
+                        pages++
+                        val page = YouTube.serverSubscriptions(continuation).getOrNull() ?: break
+                        if (generation != refreshGeneration.get()) break
+                        feedContinuation = page.continuation
+                        val known = latestFeedVideos.mapTo(HashSet()) { it.id }
+                        val fresh = (page.videos + page.shorts).filter { it.id !in known }
+                        if (fresh.isNotEmpty()) {
+                            latestFeedVideos = TvMemoryPolicy.slideWindow(latestFeedVideos + fresh, MAX_FEED_VIDEOS)
+                            updateVideos(latestFeedVideos)
+                            break
+                        }
                     }
                 } finally {
                     isLoadingMoreFeed = false
@@ -637,7 +673,7 @@ class SubscriptionsViewModel
             if (!signedIn()) return
             accountSubscriptions.setSubscribed(channel, true)
             viewModelScope.launch(PerformanceDispatcher.networkIO) {
-                runServerRefresh(showLoading = false)
+                runRefresh(force = true, showLoading = false)
             }
         }
 

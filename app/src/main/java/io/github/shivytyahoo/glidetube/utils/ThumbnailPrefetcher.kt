@@ -20,6 +20,22 @@ import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
  * video is warmed once per home session, and gates the call on an unmetered network.
  */
 object ThumbnailPrefetcher {
+    /** Warmed ids kept per home session: enough for ten warm rounds, never unbounded. */
+    const val MAX_WARMED_THUMBNAIL_IDS = 240
+
+    /**
+     * The session's warmed-id set, eldest evicted past [MAX_WARMED_THUMBNAIL_IDS]: a long
+     * browse used to grow it without bound for the whole session. An evicted id may warm
+     * once more, which Coil's disk cache answers without a network fetch.
+     */
+    fun boundedWarmedIds(cap: Int = MAX_WARMED_THUMBNAIL_IDS): MutableSet<String> {
+        val map =
+            object : LinkedHashMap<String, Boolean>(16, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > cap
+            }
+        return java.util.Collections.newSetFromMap(map)
+    }
+
     /**
      * The videos past the first screen worth warming, in feed order. Pure, so the window is
      * unit-testable without Coil: the first screen is already on screen, the tail past

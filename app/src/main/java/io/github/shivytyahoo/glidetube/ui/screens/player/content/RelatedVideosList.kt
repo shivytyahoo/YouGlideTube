@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.local.PlayerRelatedCardStyle
@@ -14,6 +18,42 @@ import io.github.shivytyahoo.glidetube.ui.components.FeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.partialRowIndices
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.MediaVideoCard
 import io.github.shivytyahoo.glidetube.ui.components.shared.card.VideoCardLayout
+
+/**
+ * Whether the related list is close enough to its end to fetch the next Up Next page:
+ * the last visible row within [threshold] rows of the tail. Pure, so the trigger is
+ * pinned by tests instead of by scrolling a device.
+ */
+internal fun shouldLoadMoreRelated(
+    lastVisibleIndex: Int,
+    totalItems: Int,
+    threshold: Int = RELATED_LOAD_MORE_THRESHOLD,
+): Boolean = totalItems > 0 && lastVisibleIndex >= totalItems - 1 - threshold
+
+internal const val RELATED_LOAD_MORE_THRESHOLD = 5
+
+/**
+ * Endless Up Next for a scrolling related list: whenever the tail comes within the
+ * threshold, ask for the next continuation page. Re-armed by [relatedCount] so a short
+ * page that lands while the tail is still on screen fetches the following one; the
+ * loader itself drops in-flight repeats and stops at the lane's end.
+ */
+@Composable
+internal fun RelatedEndlessEffect(
+    listState: LazyListState,
+    relatedCount: Int,
+    onLoadMore: () -> Unit,
+) {
+    LaunchedEffect(listState, relatedCount) {
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            shouldLoadMoreRelated(
+                lastVisibleIndex = layout.visibleItemsInfo.lastOrNull()?.index ?: -1,
+                totalItems = layout.totalItemsCount,
+            )
+        }.collect { nearEnd -> if (nearEnd && relatedCount > 0) onLoadMore() }
+    }
+}
 
 /**
  * Related videos content for LazyListScope.

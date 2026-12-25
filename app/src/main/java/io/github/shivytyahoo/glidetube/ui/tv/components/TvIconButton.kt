@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusRing
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 
 /** Color set for [TvIconButton]; defaults come from the active theme. */
@@ -78,6 +79,7 @@ fun TvIconButton(
             modifier
                 .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier)
                 .onFocusChanged { onFocusChanged(it.isFocused) }
+                .dpadFocusRing(CircleShape)
                 .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
         shape = CircleShape,
         color = if (active) resolved.activeContainer else resolved.container,

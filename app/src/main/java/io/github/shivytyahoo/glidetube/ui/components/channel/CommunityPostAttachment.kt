@@ -211,12 +211,27 @@ private fun PostPoll(
     poll: PostAttachment.Poll,
     modifier: Modifier = Modifier,
 ) {
+    // No vote endpoint is parsed from the poll payload, so a choice cannot
+    // honestly cast a vote yet. Choices stay focusable and say so on tap,
+    // instead of looking tappable and doing nothing.
+    val context = LocalContext.current
+    val unavailable = stringResource(R.string.poll_voting_unavailable)
     Column(
         modifier = modifier.fillMaxWidth().padding(horizontal = PostHorizontalPadding),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         poll.choices.forEach { choice ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.medium)
+                        .dpadFocusHighlight(MaterialTheme.shapes.medium)
+                        .clickable {
+                            Toast.makeText(context, unavailable, Toast.LENGTH_SHORT).show()
+                        }.padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -268,6 +283,7 @@ private fun PostSharedVideo(
                 .fillMaxWidth()
                 .padding(horizontal = PostHorizontalPadding)
                 .clip(MaterialTheme.shapes.medium)
+                .dpadFocusHighlight(MaterialTheme.shapes.medium)
                 .clickable { onVideoClick(video) },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {

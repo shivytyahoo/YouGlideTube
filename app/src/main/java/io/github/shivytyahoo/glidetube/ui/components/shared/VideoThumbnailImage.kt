@@ -19,12 +19,47 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.memory.MemoryCache
+import coil3.network.HttpException
 import coil3.request.ImageRequest
 import io.github.shivytyahoo.glidetube.data.local.ThumbnailQuality
 import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.utils.ShivLog
 import io.github.shivytyahoo.glidetube.utils.ThumbnailUrlResolver
-import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Only a definitive "this thumbnail does not exist" answer may be remembered. A network
+ * hiccup, timeout or 5xx says nothing about the URL, and remembering it would leave the
+ * card blank long after the network recovered.
+ */
+internal fun shouldRememberThumbnailFailure(throwable: Throwable?): Boolean {
+    var current = throwable
+    while (current != null) {
+        if (current is HttpException) return current.response.code == 404 || current.response.code == 410
+        current = current.cause
+    }
+    return false
+}
+
+/** Bounded least-recently-used set: overflow evicts the oldest entries, never the whole memory. */
+internal class FailedThumbnailMemory(
+    private val maxRemembered: Int,
+) {
+    private val failed = LinkedHashMap<String, Unit>(0, 0.75f, true)
+
+    @Synchronized
+    fun contains(url: String): Boolean = failed[url] != null
+
+    /** True when [url] was newly remembered. */
+    @Synchronized
+    fun add(url: String): Boolean {
+        val isNew = failed.put(url, Unit) == null
+        while (failed.size > maxRemembered) failed.remove(failed.keys.first())
+        return isNew
+    }
+
+    @Synchronized
+    fun snapshot(): Set<String> = HashSet(failed.keys)
+}
 
 /**
  * Thumbnail URLs that already failed once (typically an hq720 that does not exist
@@ -36,10 +71,14 @@ import java.util.concurrent.ConcurrentHashMap
  */
 private object FailedThumbnailUrls {
     private const val PREFS = "thumbnail_failures"
-    private const val KEY = "failed_urls"
+
+    // v2 purges the v1 set, which remembered every error (network failures included),
+    // so poisoned entries cannot keep blanking cards after this fix lands.
+    private const val KEY = "failed_urls_v2"
+    private const val LEGACY_KEY = "failed_urls"
     private const val MAX_REMEMBERED = 2_000
 
-    private val failed = ConcurrentHashMap.newKeySet<String>()
+    private val failed = FailedThumbnailMemory(MAX_REMEMBERED)
 
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
@@ -49,17 +88,17 @@ private object FailedThumbnailUrls {
         synchronized(this) {
             if (prefs != null) return
             val loaded = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            failed += loaded.getStringSet(KEY, emptySet()).orEmpty()
+            loaded.getStringSet(KEY, emptySet()).orEmpty().forEach { failed.add(it) }
+            if (loaded.contains(LEGACY_KEY)) loaded.edit().remove(LEGACY_KEY).apply()
             prefs = loaded
         }
     }
 
-    fun contains(url: String): Boolean = url in failed
+    fun contains(url: String): Boolean = failed.contains(url)
 
     fun add(url: String) {
         if (!failed.add(url)) return
-        if (failed.size > MAX_REMEMBERED) failed.clear()
-        prefs?.edit()?.putStringSet(KEY, HashSet(failed))?.apply()
+        prefs?.edit()?.putStringSet(KEY, failed.snapshot())?.apply()
     }
 }
 
@@ -194,10 +233,12 @@ private fun SafeAsyncImage(
                     onImageKey?.invoke(state.result.memoryCacheKey)
                     onModelLoaded?.invoke(currentModel)
                 },
-                onError = {
+                onError = { state ->
                     val elapsed = System.currentTimeMillis() - startedAt
                     ShivLog.i("thumb error ms=$elapsed idx=$index of=${models.size} model=$currentModel")
-                    if (currentModel is String) FailedThumbnailUrls.add(currentModel)
+                    if (currentModel is String && shouldRememberThumbnailFailure(state.result.throwable)) {
+                        FailedThumbnailUrls.add(currentModel)
+                    }
                     index = if (index < models.lastIndex) index + 1 else models.size
                 },
             )

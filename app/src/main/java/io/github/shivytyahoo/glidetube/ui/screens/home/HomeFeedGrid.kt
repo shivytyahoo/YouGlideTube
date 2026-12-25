@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.VideoHistoryEntry
 import io.github.shivytyahoo.glidetube.data.model.Video
+import io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
 import io.github.shivytyahoo.glidetube.player.preview.FeedPreviewController
 import io.github.shivytyahoo.glidetube.ui.components.FeedGridLayout
 import io.github.shivytyahoo.glidetube.ui.components.home.ContinueWatchingShelf
@@ -57,6 +58,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.feedStripCardWidth
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberFeedGridPlan
 import io.github.shivytyahoo.glidetube.ui.tv.focus.ProvideTvRowPivot
 import io.github.shivytyahoo.glidetube.ui.tv.theme.LocalTvDimens
+import io.github.shivytyahoo.glidetube.utils.NetworkState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -569,18 +571,24 @@ private fun TvHomeShelfGrid(
     // cheaply stays off rather than janking the browse: the player only re-points at a
     // fixed 360p video-only stream (see playTvPreview), and the surface is a transparent
     // overlay on the unchanged thumbnail, so starting or stopping it never reflows a card.
+    val isLowRamTv = remember(context) { TvMemoryPolicy.isLowRamTv(context) }
     LaunchedEffect(tvFocusedVideoId, batterySaver) {
         val id = tvFocusedVideoId
         if (id == null) {
             FeedPreviewController.stop()
             return@LaunchedEffect
         }
-        if (batterySaver) {
+        // No preview on a low-RAM TV or a metered network, battery saver included:
+        // the decode plus extraction is browse jank there, not a nicety.
+        if (!tvPreviewAllowed(isLowRamTv, NetworkState.isMetered(context), batterySaver)) {
             FeedPreviewController.stop()
             tvPreviewTracker.onPreviewStopped()
             return@LaunchedEffect
         }
         delay(TV_PREVIEW_SETTLE_MS)
+        if (!tvPreviewAllowed(isLowRamTv, NetworkState.isMetered(context), batterySaver)) {
+            return@LaunchedEffect
+        }
         tvPreviewTracker.settledVideoId(SystemClock.uptimeMillis())?.let { settledId ->
             FeedPreviewController.playTvPreview(context, settledId)
         }

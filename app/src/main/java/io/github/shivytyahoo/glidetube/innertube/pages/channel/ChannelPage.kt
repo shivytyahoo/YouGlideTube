@@ -56,6 +56,9 @@ enum class ChannelTabKind {
     Releases,
     Store,
     Search,
+
+    /** The locally built About page; distinct from [Unknown] so a real unrecognised tab never collides with it. */
+    About,
     Unknown,
     ;
 
@@ -74,6 +77,6 @@ enum class ChannelTabKind {
                 Posts -> "EgVwb3N0c_IGBAoCSgA="
                 Store -> "EgVzdG9yZfIGBAoCGgA="
                 Search -> "EgZzZWFyY2jyBgQKAloA"
-                Releases, Unknown -> null
+                Releases, About, Unknown -> null
             }
 }

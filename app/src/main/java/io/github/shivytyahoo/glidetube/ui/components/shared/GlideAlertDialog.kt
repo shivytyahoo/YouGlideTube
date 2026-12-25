@@ -141,8 +141,10 @@ private fun DialogButtons(
             verticalArrangement = Arrangement.spacedBy(ButtonSpacing),
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                confirmButton()
-                dismissButton?.invoke()
+                // Each action carries its own focus ring: callers hand in bare text
+                // buttons, whose own focus indication is invisible across a room.
+                Box(modifier = Modifier.dpadFocusRing()) { confirmButton() }
+                dismissButton?.let { Box(modifier = Modifier.dpadFocusRing()) { it() } }
             }
         }
     }

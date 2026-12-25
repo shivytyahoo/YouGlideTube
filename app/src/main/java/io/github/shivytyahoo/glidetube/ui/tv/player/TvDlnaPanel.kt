@@ -31,10 +31,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.dlna.DlnaCastManager
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.DlnaDevicePickerContent
+import io.github.shivytyahoo.glidetube.ui.screens.player.state.VideoPlayerUiState
 
 /**
  * The cast picker in the TV side panel. Discovery starts from the More panel (or the
@@ -45,6 +45,7 @@ import io.github.shivytyahoo.glidetube.ui.components.videoplayer.DlnaDevicePicke
 @Composable
 internal fun TvDlnaPanel(
     video: Video,
+    uiState: VideoPlayerUiState,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -90,18 +91,16 @@ internal fun TvDlnaPanel(
             isCasting = isCasting,
             videoTitle = video.title,
             onDeviceSelected = { device ->
-                DlnaCastManager.castStreamInfo(
+                // The real playing formats, not the player's media URI: that URI is the
+                // lowest video-only rung and cast silently. DLNA gets AVC variants plus
+                // AAC audio as HLS, or the muxed live HLS URL as the only fallback.
+                DlnaCastManager.castFormats(
                     device = device,
                     title = video.title,
-                    streamInfo = null,
-                    currentPlayerUrl =
-                        EnhancedPlayerManager
-                            .getInstance()
-                            .getPlayer()
-                            ?.currentMediaItem
-                            ?.localConfiguration
-                            ?.uri
-                            ?.toString(),
+                    videoFormats = uiState.innerTubeVideoFormats,
+                    audioFormats = uiState.innerTubeAudioFormats,
+                    hlsUrl = uiState.hlsUrl,
+                    durationSeconds = video.duration.toLong(),
                 )
             },
         )

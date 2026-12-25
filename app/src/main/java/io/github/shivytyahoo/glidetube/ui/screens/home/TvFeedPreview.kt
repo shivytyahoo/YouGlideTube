@@ -20,6 +20,17 @@ internal const val TV_PREVIEW_SETTLE_MS = 500L
  */
 internal fun tvPreviewVideoId(video: Video): String? = video.id.takeIf { it.isNotBlank() && !video.isLive && !video.isUpcoming }
 
+/**
+ * Whether a TV feed preview may start at all: never on a low-RAM TV (the extra decode
+ * and extraction are exactly what its browse cannot spare), never on a metered network,
+ * and never under battery saver. There is no previews setting to honour beyond these.
+ */
+internal fun tvPreviewAllowed(
+    isLowRamTv: Boolean,
+    isMeteredNetwork: Boolean,
+    batterySaver: Boolean,
+): Boolean = !isLowRamTv && !isMeteredNetwork && !batterySaver
+
 /** What the settle tracker decides when focus moves or time passes. */
 internal sealed interface TvFeedPreviewDecision {
     /** A running or pending preview must stop right now: focus moved or left the feed. */

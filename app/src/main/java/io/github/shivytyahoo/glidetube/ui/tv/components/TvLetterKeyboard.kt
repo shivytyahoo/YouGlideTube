@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusRing
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
 import kotlinx.coroutines.launch
 
@@ -232,6 +233,7 @@ private fun TvLetterKey(
             modifier
                 .bringIntoViewRequester(bringIntoView)
                 .onFocusChanged { if (it.isFocused) scope.launch { bringIntoView.bringIntoView() } }
+                .dpadFocusRing(RoundedCornerShape(10.dp))
                 .focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,

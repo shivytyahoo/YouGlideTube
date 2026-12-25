@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,20 +19,26 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -42,6 +49,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.dlna.DlnaCastManager
+import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.rememberVideoShareAction
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerSheet
 import io.github.shivytyahoo.glidetube.utils.youtubeWatchUrl
@@ -49,6 +57,8 @@ import io.github.shivytyahoo.glidetube.utils.youtubeWatchUrl
 /**
  * The TV player's overflow: the phone player's share, copy-link, queue, chapters,
  * segment-submit, background-play and cast actions, which had no way in from the remote.
+ * Channel and Subscribe live here too: on a short screen (480dp, 360dp, or 540dp with
+ * chapters) the title block drops its channel row, and this panel is the only way in.
  * Rows appear only when they can do something (a queue exists, the video has chapters,
  * segment submitting is on), so nothing here is a dead end.
  */
@@ -61,6 +71,9 @@ internal fun TvPlayerMorePanel(
     onOpenSheet: (PlayerSheet) -> Unit,
     onClose: () -> Unit,
     onBackgroundPlay: (() -> Unit)?,
+    onOpenChannel: (String) -> Unit = {},
+    isSubscribed: Boolean = false,
+    onToggleSubscription: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -95,6 +108,21 @@ internal fun TvPlayerMorePanel(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(bottom = 12.dp),
         )
+        if (video.channelId.isNotBlank()) {
+            MorePanelRow(
+                icon = Icons.Outlined.AccountCircle,
+                label = video.channelName,
+                onClick = {
+                    onClose()
+                    onOpenChannel(video.channelId)
+                },
+            )
+            MorePanelRow(
+                icon = Icons.Outlined.Subscriptions,
+                label = stringResource(if (isSubscribed) R.string.subscribed else R.string.subscribe),
+                onClick = onToggleSubscription,
+            )
+        }
         MorePanelRow(
             icon = Icons.Outlined.Share,
             label = stringResource(R.string.share),
@@ -130,12 +158,18 @@ internal fun TvPlayerMorePanel(
             )
         }
         if (sbSubmitEnabled && !isLive) {
+            var sbFocused by remember { mutableStateOf(false) }
             Surface(
                 onClick = { onOpenSheet(PlayerSheet.SbSubmit) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp)
+                        .onFocusChanged { sbFocused = it.isFocused },
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
+                border = morePanelFocusBorder(sbFocused),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp),
@@ -172,6 +206,18 @@ internal fun TvPlayerMorePanel(
     }
 }
 
+/**
+ * The focused row's ring. It rides the Surface's own border, drawn over its fill:
+ * a highlight modifier outside the Surface paints under that fill and stays invisible.
+ */
+@Composable
+private fun morePanelFocusBorder(focused: Boolean): BorderStroke? =
+    if (focused && LocalDpadNavigation.current) {
+        BorderStroke(2.dp, MaterialTheme.colorScheme.onSurface)
+    } else {
+        null
+    }
+
 /** One overflow action: icon and label on a focusable panel row. */
 @Composable
 private fun MorePanelRow(
@@ -179,12 +225,18 @@ private fun MorePanelRow(
     label: String,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
+                .onFocusChanged { focused = it.isFocused },
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = morePanelFocusBorder(focused),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp),

@@ -1,5 +1,6 @@
 package io.github.shivytyahoo.glidetube.data.account
 
+import io.github.shivytyahoo.glidetube.data.local.AccountHistoryCapture
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -16,6 +17,7 @@ class OAuthSessionManager
     @Inject
     constructor(
         private val store: AccountCookieStore,
+        private val accountHistoryCapture: AccountHistoryCapture,
     ) {
         // Concurrent 401s all reach refreshNow together; one refresh serves them all.
         private val refreshMutex = Mutex()
@@ -62,6 +64,7 @@ class OAuthSessionManager
         }
 
         fun signOut() {
+            accountHistoryCapture.clear()
             store.clearOAuth()
             YouTube.oauthAccessToken = null
             YouTube.oauthRefreshToken = null

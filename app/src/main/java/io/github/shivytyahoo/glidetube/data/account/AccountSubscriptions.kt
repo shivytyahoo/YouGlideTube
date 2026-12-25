@@ -43,7 +43,7 @@ class AccountSubscriptions
         val ids: StateFlow<Set<String>> = _ids.asStateFlow()
 
         @Volatile
-        private var loadedForCookie: Int? = null
+        private var loadedForSession: String? = null
 
         @Volatile
         private var loading = false
@@ -58,7 +58,7 @@ class AccountSubscriptions
         fun resetForAccountSwitch() {
             _channels.value = emptyList()
             _ids.value = emptySet()
-            loadedForCookie = null
+            loadedForSession = null
         }
 
         /** Loads the guide once per signed-in session; a different session reloads. */
@@ -67,12 +67,21 @@ class AccountSubscriptions
                 if (_ids.value.isNotEmpty()) {
                     _ids.value = emptySet()
                     _channels.value = emptyList()
-                    loadedForCookie = null
+                    loadedForSession = null
                 }
                 return
             }
-            val cookieKey = YouTube.cookie?.hashCode()
-            if (loading || (loadedForCookie != null && loadedForCookie == cookieKey)) return
+            // Session identity, not the cookie: a TV-code account has no cookie,
+            // and keying on it made every OAuth account share the null key.
+            val sessionKey = YouTube.sessionCacheKey()
+            if (loading || (loadedForSession != null && loadedForSession == sessionKey)) return
+            if (loadedForSession != null && loadedForSession != sessionKey) {
+                // A different account: its predecessor's membership must not
+                // paint while the new guide loads.
+                _channels.value = emptyList()
+                _ids.value = emptySet()
+                loadedForSession = null
+            }
             loading = true
             scope.launch {
                 try {
@@ -92,7 +101,7 @@ class AccountSubscriptions
                     // means the network blinked, and an empty list remembered as fact is
                     // the old bug in new clothes — the next ensureLoaded must retry.
                     if (guide != null || list.isNotEmpty()) {
-                        loadedForCookie = YouTube.cookie?.hashCode()
+                        loadedForSession = YouTube.sessionCacheKey()
                     }
                 } finally {
                     loading = false
@@ -149,7 +158,7 @@ class AccountSubscriptions
                 val result = YouTube.subscribeChannel(channel.id, subscribed)
                 ShivLog.i("subToggleResult id=${channel.id.take(8)} ok=${result.isSuccess}")
                 if (result.isFailure) {
-                    loadedForCookie = null
+                    loadedForSession = null
                     ensureLoaded()
                 }
             }
@@ -177,7 +186,7 @@ interface AccountSubscriptionsEntryPoint {
 
 /** Warms the account subscription list at startup, when the user asked for a startup refresh. */
 fun warmAccountSubscriptions(context: android.content.Context) {
-    if (YouTube.cookie == null) return
+    if (!YouTube.isSignedIn()) return
     dagger.hilt.android.EntryPointAccessors
         .fromApplication<AccountSubscriptionsEntryPoint>(context.applicationContext)
         .accountSubscriptions()

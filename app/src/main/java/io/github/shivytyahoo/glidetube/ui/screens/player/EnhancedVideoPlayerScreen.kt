@@ -3,6 +3,7 @@ package io.github.shivytyahoo.glidetube.ui.screens.player
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -34,6 +35,7 @@ import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.PlaylistQ
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.PlaylistQueueDockDefaults
 import io.github.shivytyahoo.glidetube.ui.components.videoplayer.sheet.PlaylistQueuePaneCard
 import io.github.shivytyahoo.glidetube.ui.screens.player.content.PlayerDetailSideColumn
+import io.github.shivytyahoo.glidetube.ui.screens.player.content.RelatedEndlessEffect
 import io.github.shivytyahoo.glidetube.ui.screens.player.content.VideoInfoContent
 import io.github.shivytyahoo.glidetube.ui.screens.player.content.relatedListUsesGrid
 import io.github.shivytyahoo.glidetube.ui.screens.player.content.relatedVideosContent
@@ -237,8 +239,17 @@ internal fun EnhancedVideoPlayerScreen(
                 // Kept through fullscreen: the layout hides the page there, and keeping the list
                 // means leaving fullscreen, or waiting for the turn into it, never shows it empty.
                 if (!isInPipMode) {
+                    val relatedListState = rememberLazyListState()
+                    if (showRelatedVideos) {
+                        RelatedEndlessEffect(
+                            listState = relatedListState,
+                            relatedCount = uiState.relatedVideos.size,
+                            onLoadMore = viewModel::loadMoreRelated,
+                        )
+                    }
                     LazyColumn(
-                        Modifier.fillMaxSize().dpadFocusGroup(),
+                        state = relatedListState,
+                        modifier = Modifier.fillMaxSize().dpadFocusGroup(),
                         contentPadding = PaddingValues(bottom = maxOf(ListEndPadding, dockReserve + QueueDockGap)),
                     ) {
                         item {

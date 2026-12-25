@@ -5,8 +5,6 @@ import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,10 +45,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -83,7 +78,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FeedShelfActions
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedShelfSections
 import io.github.shivytyahoo.glidetube.ui.components.shared.FeedShelfSlots
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
-import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadUpExitTo
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -169,7 +164,10 @@ internal fun ChannelContent(
     // search can be opened and closed from wherever the remote is.
     var searchTabKind by rememberSaveable { mutableStateOf<String?>(null) }
     val searchScopedHere = uiState.searchActive && searchTabKind == settledTab.kind.name
-    val showFilterBar = !settledTab.isAbout && (activeFilters.isNotEmpty() || LocalDpadNavigation.current)
+    // The bar carries channel search, so it shows on every tab but About, on
+    // phone as on TV: gating it on the tab having filters left Home, Posts
+    // and Playlists with no search entry at all on a phone.
+    val showFilterBar = !settledTab.isAbout
 
     fun toggleSearch() {
         if (searchScopedHere) {
@@ -369,6 +367,10 @@ internal fun ChannelContent(
                 when {
                     tab.isAbout -> {
                         ChannelReadingPane {
+                            // No whole-column focus stop eating Up/Down: the description,
+                            // each link and the more-info block are their own stops, and
+                            // focus brings each into view as the remote walks them. Up
+                            // out of the pane returns to the tab row.
                             LazyColumn(
                                 state = aboutListState,
                                 modifier =
@@ -378,40 +380,8 @@ internal fun ChannelContent(
                                             if (dpad) {
                                                 Modifier
                                                     .focusRequester(contentFocusFor(tab.kind))
-                                                    .dpadFocusHighlight()
-                                                    .focusable()
-                                                    .onKeyEvent { event ->
-                                                        if (event.type != KeyEventType.KeyDown) {
-                                                            false
-                                                        } else {
-                                                            when (event.key) {
-                                                                Key.DirectionDown -> {
-                                                                    coroutineScope.launch {
-                                                                        aboutListState.animateScrollBy(ABOUT_SCROLL_STEP_PX)
-                                                                    }
-                                                                    true
-                                                                }
-
-                                                                Key.DirectionUp -> {
-                                                                    if (aboutListState.firstVisibleItemIndex == 0 &&
-                                                                        aboutListState.firstVisibleItemScrollOffset == 0
-                                                                    ) {
-                                                                        contentUpFocus.requestFocus()
-                                                                        true
-                                                                    } else {
-                                                                        coroutineScope.launch {
-                                                                            aboutListState.animateScrollBy(-ABOUT_SCROLL_STEP_PX)
-                                                                        }
-                                                                        true
-                                                                    }
-                                                                }
-
-                                                                else -> {
-                                                                    false
-                                                                }
-                                                            }
-                                                        }
-                                                    }
+                                                    .dpadUpExitTo(contentUpFocus)
+                                                    .focusGroup()
                                             } else {
                                                 Modifier
                                             },
@@ -452,7 +422,8 @@ internal fun ChannelContent(
                                 appendFailed = communityUiState.postsAppendFailed,
                                 listState = postsListState,
                                 contentPadding = listPadding,
-                                onAuthorClick = { onChannelClick(header.id) },
+                                // The author is this channel; tapping it must not reopen the same page.
+                                onAuthorClick = null,
                                 onCommentsClick = onCommunityPostComments,
                                 onShareClick = onCommunityPostShare,
                                 onLikeClick = onCommunityPostLike,
@@ -509,7 +480,7 @@ internal fun ChannelContent(
                                     post = { post, compact ->
                                         CommunityPostCard(
                                             post = post,
-                                            onAuthorClick = { onChannelClick(header.id) },
+                                            onAuthorClick = null,
                                             onCommentsClick = { onCommunityPostComments(post) },
                                             onShareClick = { onCommunityPostShare(post) },
                                             onLikeClick = { onCommunityPostLike(post) },
@@ -549,6 +520,9 @@ internal fun ChannelContent(
                             onShortClick = onShortClick,
                             onPlaylistClick = onPlaylistClick,
                             onChannelClick = onChannelClick,
+                            onPostComments = onCommunityPostComments,
+                            onPostShare = onCommunityPostShare,
+                            onPostLike = onCommunityPostLike,
                         )
                     }
                 }
@@ -638,5 +612,3 @@ private fun sectionTarget(
     val index = tabs.indexOfFirst { it.params == params }
     return if (index >= 0) SectionTarget.Tab(index) else null
 }
-
-private const val ABOUT_SCROLL_STEP_PX = 320f

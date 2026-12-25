@@ -8,6 +8,7 @@ import io.github.shivytyahoo.glidetube.data.paging.FeedTabPagingSource
 import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelFilterGroup
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelTabKind
+import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItemOwner
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedShelf
@@ -55,6 +56,9 @@ internal class ChannelTabController(
     private var browseId: String = ""
     private var owner: FeedItemOwner = FeedItemOwner()
 
+    /** Bumped on every reset, so a previous channel's in-flight tab load can never land on this one. */
+    private var generation = 0
+
     /** The AI Filter, live: a flip rebuilds loaded paged tabs and re-publishes shelf tabs. */
     private var aiFilterEnabled: Boolean = false
 
@@ -95,6 +99,7 @@ internal class ChannelTabController(
     ) {
         this.browseId = browseId
         this.owner = owner
+        generation++
         lastBuilds.clear()
         rawSections.clear()
         _states.value = emptyMap()
@@ -141,9 +146,13 @@ internal class ChannelTabController(
         params: String,
     ) {
         if (_states.value[kind]?.loaded == true) return
+        val loadGeneration = generation
+        val loadBrowseId = browseId
+        val loadOwner = owner
         _states.update { it + (kind to (it[kind] ?: ChannelTabState()).copy(isLoading = true)) }
         scope.launch(PerformanceDispatcher.networkIO) {
-            val page = YouTube.channelTab(browseId, params, owner, kind).getOrNull()
+            val page = YouTube.channelTab(loadBrowseId, params, loadOwner, kind).getOrNull()
+            if (generation != loadGeneration) return@launch
             rawSections[kind] = page?.sections.orEmpty()
             _states.update { states ->
                 val current = states[kind] ?: ChannelTabState()
@@ -205,6 +214,9 @@ internal class ChannelTabController(
         continuation: String?,
         selected: List<Int>,
     ) {
+        val buildGeneration = generation
+        val buildBrowseId = browseId
+        val buildOwner = owner
         lastBuilds[kind] = LastBuild(params, continuation, selected)
         val pager =
             Pager(
@@ -218,13 +230,15 @@ internal class ChannelTabController(
                     ),
                 pagingSourceFactory = {
                     FeedTabPagingSource(
-                        browseId = browseId,
+                        browseId = buildBrowseId,
                         params = params,
                         kind = kind,
                         sortToken = continuation,
-                        owner = owner,
+                        owner = buildOwner,
                         aiFilterEnabled = aiFilterEnabled,
-                        onPageLoaded = { page -> publish(kind, page.filters, page.sections) },
+                        onPageLoaded = { page ->
+                            if (generation == buildGeneration) publish(kind, page.filters, page.sections)
+                        },
                     )
                 },
             ).flow.cachedIn(scope)
@@ -232,6 +246,47 @@ internal class ChannelTabController(
         _states.update { states ->
             val current = states[kind] ?: ChannelTabState()
             states + (kind to current.copy(items = pager, selected = selected))
+        }
+    }
+
+    /**
+     * Patches the Home shelf's copy of a post after a like toggle or a new
+     * comment. The shelf holds its own [FeedItem.PostItem], so without this
+     * the card the user just tapped kept showing the old state while the
+     * Posts tab showed the new one. Only the engagement fields move; the
+     * shelf copy's own text and attachment stay.
+     */
+    fun patchPost(source: CommunityPost) {
+        fun List<FeedShelf>.patched(): List<FeedShelf> =
+            map { shelf ->
+                if (shelf.items.none { it is FeedItem.PostItem && it.post.id == source.id }) {
+                    shelf
+                } else {
+                    shelf.copy(
+                        items =
+                            shelf.items.map { item ->
+                                if (item is FeedItem.PostItem && item.post.id == source.id) {
+                                    FeedItem.PostItem(
+                                        item.post.copy(
+                                            isLiked = source.isLiked,
+                                            likeCountText = source.likeCountText,
+                                            commentCountText = source.commentCountText,
+                                        ),
+                                    )
+                                } else {
+                                    item
+                                }
+                            },
+                    )
+                }
+            }
+        rawSections.keys.toList().forEach { kind ->
+            rawSections[kind] = rawSections[kind].orEmpty().patched()
+        }
+        _states.update { states ->
+            states.mapValues { (_, state) ->
+                if (state.sections.isEmpty()) state else state.copy(sections = state.sections.patched())
+            }
         }
     }
 

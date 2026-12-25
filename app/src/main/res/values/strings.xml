@@ -3336,6 +3336,7 @@
     <string name="toast_playlist_deleted">Playlist deleted</string>
     <string name="toast_failed_to_delete_playlist">Failed to delete playlist</string>
     <string name="toast_playlist_renamed">Playlist renamed</string>
+    <string name="toast_failed_to_rename_playlist">Could not rename the playlist</string>
     <string name="toast_starting_playlist_download">Starting download for %1$s…</string>
     <plurals name="toast_downloaded_tracks_from_playlist">
         <item quantity="one">Downloaded %1$d track from %2$s</item>
@@ -4422,6 +4423,8 @@
     <!-- Google account -->
     <string name="sign_in">Sign in</string>
     <string name="sign_in_to_comment">Sign in to comment</string>
+    <string name="comment_posting_unavailable">Commenting isn't available here right now</string>
+    <string name="poll_voting_unavailable">Poll voting isn't available in the app yet</string>
     <string name="shorts_sign_in_to_vote">Sign in to vote on comments</string>
     <string name="sign_in_to_subscribe_title">Sign in to subscribe</string>
     <string name="sign_in_to_subscribe_message">Subscriptions live on your Google account, just like YouTube. Sign in and this channel joins your account subscriptions.</string>

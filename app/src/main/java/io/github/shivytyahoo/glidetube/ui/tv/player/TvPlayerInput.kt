@@ -19,6 +19,11 @@ internal class TvPlayerInput(
     private val onInteraction: () -> Unit,
     private val onDownFromControls: () -> Boolean,
     /**
+     * The title block's channel/subscribe row holds focus: Down from there must walk to
+     * the seek bar below it, not skip the whole transport into Up Next.
+     */
+    private val titleRowFocused: () -> Boolean = { false },
+    /**
      * A centred action surface (load error, premiere reminder, sponsor skip, a dialog) owns
      * Center and the D-pad while it shows: the root preview must not toggle playback under
      * its focused button. Dedicated media keys still work.
@@ -66,8 +71,14 @@ internal class TvPlayerInput(
                 else -> null
             }
         if (action == null) {
+            // Only keys the transport ring actually handles count as interaction:
+            // Back, volume and the like must not keep the controls alive.
+            if (keyCode !in RING_KEYS) return false
             onInteraction()
-            val opensUpNext = keyCode == KeyEvent.KEYCODE_DPAD_DOWN && overlayMode() == TvOverlayMode.TRANSPORT && !seekBarFocused()
+            // Down opens Up Next from anywhere in the bottom ring, the seek bar
+            // included; only the title row above it walks down geometrically.
+            val opensUpNext =
+                keyCode == KeyEvent.KEYCODE_DPAD_DOWN && overlayMode() == TvOverlayMode.TRANSPORT && !titleRowFocused()
             return opensUpNext && onDownFromControls()
         }
         perform(action, repeatCount)
@@ -75,6 +86,18 @@ internal class TvPlayerInput(
     }
 
     private companion object {
+        /** Keys that move or activate focus inside the transport ring. */
+        val RING_KEYS =
+            setOf(
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER,
+            )
+
         val BLOCKING_OVERLAY_KEYS =
             setOf(
                 KeyEvent.KEYCODE_DPAD_CENTER,

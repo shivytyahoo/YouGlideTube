@@ -107,6 +107,9 @@ fun TvNavRail(
     // Explicit foot routes: geometric search cannot see a tab scrolled out of the
     // rail's tab column, so Down from the last tab and Up from the foot are wired.
     val lastTabRequester = remember { FocusRequester() }
+    // Now Playing owns its requester: sharing the last tab's made one of the two
+    // unreachable by the wired Down/Up chain (and Down skipped it entirely).
+    val nowPlayingRequester = remember { FocusRequester() }
     val notificationsRequester = remember { FocusRequester() }
     val settingsRequester = remember { FocusRequester() }
     val towardRail = railFocusDirection(LocalLayoutDirection.current)
@@ -163,6 +166,7 @@ fun TvNavRail(
                 // Music keeps playing under the browse screens; its entry sits right under Music (after the last
                 // tab when Music is hidden) and is the one stop away from the full player.
                 val nowPlayingAfter = tabs.lastOrNull { it == GlideTab.Music } ?: tabs.lastOrNull()
+                val nowPlayingFollowsLastTab = nowPlayingTitle != null && nowPlayingAfter == tabs.lastOrNull()
                 tabs.forEach { tab ->
                     val selected = tab.route == selectedRoute
                     TvRailItem(
@@ -177,7 +181,14 @@ fun TvNavRail(
                                     if (tab == tabs.lastOrNull()) {
                                         Modifier
                                             .focusRequester(lastTabRequester)
-                                            .focusProperties { down = notificationsRequester }
+                                            .focusProperties {
+                                                down =
+                                                    if (nowPlayingFollowsLastTab) {
+                                                        nowPlayingRequester
+                                                    } else {
+                                                        notificationsRequester
+                                                    }
+                                            }
                                     } else {
                                         Modifier
                                     },
@@ -189,13 +200,18 @@ fun TvNavRail(
                             expanded = expanded,
                             onClick = onOpenNowPlaying,
                             modifier =
-                                if (tab == tabs.lastOrNull()) {
-                                    Modifier
-                                        .focusRequester(lastTabRequester)
-                                        .focusProperties { down = notificationsRequester }
-                                } else {
-                                    Modifier
-                                },
+                                Modifier
+                                    .focusRequester(nowPlayingRequester)
+                                    .then(
+                                        if (tab == tabs.lastOrNull()) {
+                                            Modifier.focusProperties {
+                                                up = lastTabRequester
+                                                down = notificationsRequester
+                                            }
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                         )
                     }
                 }
@@ -203,6 +219,9 @@ fun TvNavRail(
             // Notifications and Settings stay outside the scrolling tabs, pinned to the rail's
             // floor together with Settings last, as the official TV rail places it.
             Column {
+                val nowPlayingAfterLastTab =
+                    nowPlayingTitle != null &&
+                        (tabs.lastOrNull { it == GlideTab.Music } ?: tabs.lastOrNull()) == tabs.lastOrNull()
                 val notificationsSelected = selectedRoute == TV_NOTIFICATIONS_ROUTE
                 TvRailItem(
                     selected = notificationsSelected,
@@ -214,7 +233,7 @@ fun TvNavRail(
                         (if (notificationsSelected) Modifier.focusRequester(selectedRequester) else Modifier)
                             .focusRequester(notificationsRequester)
                             .focusProperties {
-                                up = lastTabRequester
+                                up = if (nowPlayingAfterLastTab) nowPlayingRequester else lastTabRequester
                                 down = settingsRequester
                             },
                 )

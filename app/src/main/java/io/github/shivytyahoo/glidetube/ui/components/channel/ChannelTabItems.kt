@@ -29,6 +29,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedColumns
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelTabKind
+import io.github.shivytyahoo.glidetube.innertube.pages.renderer.CommunityPost
 import io.github.shivytyahoo.glidetube.innertube.pages.renderer.FeedItem
 import io.github.shivytyahoo.glidetube.ui.components.PlaylistCard
 import io.github.shivytyahoo.glidetube.ui.components.PlaylistCardLayout
@@ -72,6 +73,9 @@ internal fun ChannelTabItems(
     onShortClick: (String) -> Unit,
     onPlaylistClick: (String) -> Unit,
     onChannelClick: (String) -> Unit,
+    onPostComments: (CommunityPost) -> Unit = {},
+    onPostShare: (CommunityPost) -> Unit = {},
+    onPostLike: (CommunityPost) -> Unit = {},
 ) {
     if (pagingItems == null || pagingItems.loadState.refresh is LoadState.Loading) {
         Box(
@@ -211,7 +215,20 @@ internal fun ChannelTabItems(
                         ChannelRow(channel = item.channel, onClick = { onChannelClick(item.channel.id) })
                     }
 
-                    is FeedItem.PostItem, null -> {
+                    is FeedItem.PostItem -> {
+                        // A post in a tab grid renders as a post, full row:
+                        // dropping it left a blank gap in the grid.
+                        CommunityPostCard(
+                            post = item.post,
+                            onAuthorClick = null,
+                            onCommentsClick = { onPostComments(item.post) },
+                            onShareClick = { onPostShare(item.post) },
+                            onLikeClick = { onPostLike(item.post) },
+                            onVideoClick = onVideoClick,
+                        )
+                    }
+
+                    null -> {
                         Unit
                     }
                 }

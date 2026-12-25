@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.shivytyahoo.glidetube.data.model.Video
-import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.dlna.DlnaCastManager
 import io.github.shivytyahoo.glidetube.player.state.EnhancedPlayerState
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaDownloadDialog
@@ -97,19 +96,16 @@ internal fun PlayerDialogsContainer(
             isCasting = DlnaCastManager.isCasting,
             videoTitle = video.title,
             onDeviceSelected = { device ->
-                val currentPlayerUrl =
-                    EnhancedPlayerManager
-                        .getInstance()
-                        .getPlayer()
-                        ?.currentMediaItem
-                        ?.localConfiguration
-                        ?.uri
-                        ?.toString()
-                DlnaCastManager.castStreamInfo(
+                // The real playing formats, not the player's media URI: that URI is the
+                // lowest video-only rung and cast silently. DLNA gets AVC variants plus
+                // AAC audio as HLS, or the muxed live HLS URL as the only fallback.
+                DlnaCastManager.castFormats(
                     device = device,
                     title = video.title,
-                    streamInfo = null,
-                    currentPlayerUrl = currentPlayerUrl,
+                    videoFormats = uiState.innerTubeVideoFormats,
+                    audioFormats = uiState.innerTubeAudioFormats,
+                    hlsUrl = uiState.hlsUrl,
+                    durationSeconds = video.duration.toLong(),
                 )
                 screenState.closeSheet()
             },

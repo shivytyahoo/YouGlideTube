@@ -33,6 +33,7 @@ import io.github.shivytyahoo.glidetube.data.audio.eq.EqFilterType
 import io.github.shivytyahoo.glidetube.data.audio.eq.EqLimits
 import io.github.shivytyahoo.glidetube.data.audio.eq.roundToDecimals
 import io.github.shivytyahoo.glidetube.ui.components.shared.connectedButtonShapes
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
@@ -67,7 +68,7 @@ internal fun EqBandEditor(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f).padding(start = 12.dp),
             )
-            IconButton(onClick = onRemove) {
+            IconButton(onClick = onRemove, modifier = Modifier.dpadFocusHighlight()) {
                 Icon(Icons.Outlined.Delete, contentDescription = stringResource(R.string.eq_remove_band))
             }
         }
@@ -97,6 +98,7 @@ internal fun EqBandEditor(
             onValueChange = { onChange(band.copy(frequency = it.roundToInt().toDouble())) },
             slider = {
                 Slider(
+                    modifier = Modifier.dpadFocusHighlight(),
                     value = EqFilterMath.fractionOf(band.frequency).toFloat(),
                     onValueChange = { onChange(band.copy(frequency = EqFilterMath.frequencyAt(it.toDouble()).roundToInt().toDouble())) },
                 )
@@ -114,6 +116,7 @@ internal fun EqBandEditor(
                 onValueChange = { onChange(band.copy(gain = it.roundToDecimals(1))) },
                 slider = {
                     Slider(
+                        modifier = Modifier.dpadFocusHighlight(),
                         value = band.gain.toFloat(),
                         onValueChange = { onChange(band.copy(gain = it.toDouble().roundToDecimals(1))) },
                         valueRange = EqLimits.MIN_GAIN.toFloat()..EqLimits.MAX_GAIN.toFloat(),
@@ -131,6 +134,7 @@ internal fun EqBandEditor(
             onValueChange = { onChange(band.copy(q = it.roundToDecimals(2))) },
             slider = {
                 Slider(
+                    modifier = Modifier.dpadFocusHighlight(),
                     value = qToFraction(band.q),
                     onValueChange = { onChange(band.copy(q = fractionToQ(it).roundToDecimals(2))) },
                 )
@@ -162,7 +166,7 @@ private fun EqFilterTypeGroup(
                         onSelected(type)
                     },
                     shapes = connectedButtonShapes(index = index, count = types.size),
-                    modifier = Modifier.weight(1f).semantics { contentDescription = name },
+                    modifier = Modifier.weight(1f).dpadFocusHighlight().semantics { contentDescription = name },
                 ) {
                     Icon(painter = painterResource(type.iconRes), contentDescription = null)
                 }

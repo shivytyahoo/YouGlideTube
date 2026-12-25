@@ -10,19 +10,23 @@ import org.junit.Test
 class TvPlayerInputTest {
     private var mode = TvOverlayMode.HIDDEN
     private var blocking = false
+    private var seekFocused = false
+    private var titleFocused = false
+    private var interactions = 0
     private val performed = mutableListOf<TvPlayerAction>()
     private var downRequests = 0
     private val input =
         TvPlayerInput(
             overlayMode = { mode },
-            seekBarFocused = { false },
+            seekBarFocused = { seekFocused },
             isScrubbing = { false },
             perform = { action, _ -> performed += action },
-            onInteraction = {},
+            onInteraction = { interactions++ },
             onDownFromControls = {
                 downRequests++
                 true
             },
+            titleRowFocused = { titleFocused },
             blockingOverlay = { blocking },
         )
 
@@ -61,5 +65,32 @@ class TvPlayerInputTest {
         mode = TvOverlayMode.TRANSPORT
         assertThat(down(KeyEvent.KEYCODE_DPAD_DOWN)).isTrue()
         assertThat(downRequests).isEqualTo(1)
+    }
+
+    @Test
+    fun `down from the seek bar asks for up next`() {
+        mode = TvOverlayMode.TRANSPORT
+        seekFocused = true
+        assertThat(down(KeyEvent.KEYCODE_DPAD_DOWN)).isTrue()
+        assertThat(downRequests).isEqualTo(1)
+    }
+
+    @Test
+    fun `down from the title row walks to the seek bar instead`() {
+        mode = TvOverlayMode.TRANSPORT
+        titleFocused = true
+        assertThat(down(KeyEvent.KEYCODE_DPAD_DOWN)).isFalse()
+        assertThat(downRequests).isEqualTo(0)
+    }
+
+    @Test
+    fun `unhandled keys do not count as interaction`() {
+        mode = TvOverlayMode.TRANSPORT
+        assertThat(down(KeyEvent.KEYCODE_VOLUME_UP)).isFalse()
+        assertThat(down(KeyEvent.KEYCODE_BACK)).isFalse()
+        assertThat(interactions).isEqualTo(0)
+        // A ring key the focused button handles still resets the auto-hide.
+        assertThat(down(KeyEvent.KEYCODE_DPAD_LEFT)).isFalse()
+        assertThat(interactions).isEqualTo(1)
     }
 }

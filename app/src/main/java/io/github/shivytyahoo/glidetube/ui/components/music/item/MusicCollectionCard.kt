@@ -41,6 +41,8 @@ import io.github.shivytyahoo.glidetube.ui.components.currentGridThumbnailHeight
 import io.github.shivytyahoo.glidetube.ui.components.music.common.MusicNowPlayingOverlay
 import io.github.shivytyahoo.glidetube.ui.components.music.common.isTrackPlaying
 import io.github.shivytyahoo.glidetube.ui.components.shared.DownloadedBadge
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.onMenuKey
 import io.github.shivytyahoo.glidetube.ui.components.shared.titleMarquee
 
 /**
@@ -78,6 +80,8 @@ fun MusicCollectionCard(
         modifier =
             modifier
                 .then(if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier.width(thumbnailHeight * aspectRatio))
+                .dpadFocusHighlight(shape)
+                .onMenuKey { onLongClick?.invoke() }
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -140,7 +144,7 @@ fun MusicCollectionCard(
 fun BoxScope.MusicCardOverflowButton(onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.align(Alignment.TopEnd),
+        modifier = Modifier.align(Alignment.TopEnd).dpadFocusHighlight(),
     ) {
         Icon(
             imageVector = Icons.Default.MoreVert,

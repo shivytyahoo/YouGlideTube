@@ -32,6 +32,7 @@ import io.github.shivytyahoo.glidetube.data.model.Comment
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
+import io.github.shivytyahoo.glidetube.ui.components.shared.formatAuthorName
 import io.github.shivytyahoo.glidetube.ui.screens.player.VideoPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.player.dialogs.PlayerCommentsPanelHost
 import io.github.shivytyahoo.glidetube.ui.screens.player.state.PlayerCommentsUiState
@@ -85,6 +86,7 @@ internal fun TvCommentsPanel(
                     onPosted = { replyTarget = null },
                     submitLabel = stringResource(R.string.reply),
                     titleText = stringResource(R.string.reply),
+                    initialText = target?.let { "${formatAuthorName(it.author)} " }.orEmpty(),
                     placeholderText = stringResource(R.string.add_reply_placeholder),
                     modifier = Modifier.fillMaxSize(),
                 )

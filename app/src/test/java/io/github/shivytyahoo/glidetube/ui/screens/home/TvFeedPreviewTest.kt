@@ -136,6 +136,14 @@ class TvFeedPreviewTest {
         assertThat(tracker.settledVideoId(nowMs = 100L)).isEqualTo("a")
     }
 
+    @Test
+    fun `preview is allowed only on a capable tv on an unmetered network`() {
+        assertThat(tvPreviewAllowed(isLowRamTv = false, isMeteredNetwork = false, batterySaver = false)).isTrue()
+        assertThat(tvPreviewAllowed(isLowRamTv = true, isMeteredNetwork = false, batterySaver = false)).isFalse()
+        assertThat(tvPreviewAllowed(isLowRamTv = false, isMeteredNetwork = true, batterySaver = false)).isFalse()
+        assertThat(tvPreviewAllowed(isLowRamTv = false, isMeteredNetwork = false, batterySaver = true)).isFalse()
+    }
+
     private fun video(
         id: String,
         isLive: Boolean = false,

@@ -243,6 +243,10 @@ class HomeViewModel
         /** A refresh that failed while the old feed stayed on screen. */
         internal val refreshFailures: Flow<Unit> = refreshFailureEvents.receiveAsFlow()
 
+        private fun emitRefreshFailureIfVideosOnScreen() {
+            if (_uiState.value.videos.isNotEmpty()) refreshFailureEvents.trySend(Unit)
+        }
+
         @Volatile
         private var lastVisibleVideoIndex = -1
         private var savedInterestJob: Job? = null
@@ -904,6 +908,7 @@ class HomeViewModel
                         // guest shell is empty again, but the last feed on disk is still
                         // the user's own, so keep showing it instead of blanking home.
                         if (!YouTube.isSignedIn() && _uiState.value.videos.isNotEmpty()) {
+                            emitRefreshFailureIfVideosOnScreen()
                             _uiState.update { state ->
                                 state.copy(
                                     isLoading = false,
@@ -919,6 +924,7 @@ class HomeViewModel
                         // instead of being shown a sign-in prompt. Signed out, the feed
                         // still comes from the same anonymous browse as the desktop app,
                         // so there is no sign-in landing to fall back to.
+                        emitRefreshFailureIfVideosOnScreen()
                         _uiState.update { state ->
                             state.copy(
                                 isLoading = false,
@@ -1170,7 +1176,9 @@ class HomeViewModel
                 val appendedIds = appendedPage.mapTo(HashSet()) { it.id }
                 state.copy(
                     videos = updated,
-                    hasMorePages = true,
+                    // Only claim more pages when a source can actually serve one:
+                    // a server feed whose continuation just ran out is finished.
+                    hasMorePages = serverContinuation != null || isGuestEngineFeed || isGuestFallbackFeed,
                     origins = (state.origins + origins.filterKeys { it in appendedIds }).filterKeys { it in keptIds },
                 )
             }

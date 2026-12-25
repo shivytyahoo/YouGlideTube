@@ -65,6 +65,9 @@ fun PlayerCommentsPanel(
     onEditComment: (Comment, String, (Boolean) -> Unit) -> Unit = { _, _, _ -> },
     onDeleteComment: (Comment, (Boolean) -> Unit) -> Unit = { _, _ -> },
     onRequireSignIn: (() -> Unit)? = null,
+    onVoteUnavailable: (() -> Unit)? = null,
+    /** Signed in but the section carried no composer token: say so, not "sign in". */
+    commentPostingUnavailable: Boolean = false,
     /** D-pad surfaces type on their own letter keyboard, so reply and edit leave the list. */
     onReplyWithKeyboard: ((Comment) -> Unit)? = null,
     onEditWithKeyboard: ((Comment) -> Unit)? = null,
@@ -138,6 +141,7 @@ fun PlayerCommentsPanel(
             tint = tint,
             onReplyWithKeyboard = onReplyWithKeyboard,
             onEditWithKeyboard = onEditWithKeyboard,
+            onVoteUnavailable = onVoteUnavailable,
             highlightCommentId = highlightCommentId,
             modifier = Modifier.fillMaxWidth().weight(1f),
         )
@@ -158,6 +162,14 @@ fun PlayerCommentsPanel(
             ) {
                 Text(text = stringResource(R.string.sign_in_to_comment))
             }
+        } else if (!canPostComment && commentPostingUnavailable && !isLoading) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+            Text(
+                text = stringResource(R.string.comment_posting_unavailable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            )
         }
     }
 }

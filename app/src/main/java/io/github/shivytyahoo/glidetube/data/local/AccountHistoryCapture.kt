@@ -28,6 +28,10 @@ internal fun cappedAccountHistory(entries: List<VideoHistoryEntry>): List<VideoH
  * snapshot is what the signed-out screen merges with the session's own plays.
  * Kept apart from SessionHistory on purpose — its synthetic stamps must never
  * outrank real watch times in the signed-in merge.
+ *
+ * The snapshot belongs to one account: sign-out and account change clear it
+ * ([clear]), so a guest or the next account never sees the previous account's
+ * history.
  */
 @Singleton
 class AccountHistoryCapture
@@ -42,11 +46,17 @@ class AccountHistoryCapture
         private val captureFile: File
             get() = File(context.filesDir, "account_history.json")
 
+        // Bumped by clear() so a restore still reading the old file cannot
+        // resurrect the previous account's snapshot after it was cleared.
+        @Volatile
+        private var generation = 0
+
         init {
             ioScope.launch { restore() }
         }
 
         private suspend fun restore() {
+            val startedGeneration = generation
             val decoded =
                 runCatching {
                     withContext(Dispatchers.IO) {
@@ -55,7 +65,9 @@ class AccountHistoryCapture
                         historyJson.decodeFromString<List<VideoHistoryEntry>>(file.readText())
                     }
                 }.getOrElse { emptyList() }
-            if (decoded.isNotEmpty()) entries.value = cappedAccountHistory(decoded)
+            if (decoded.isNotEmpty() && startedGeneration == generation) {
+                entries.value = cappedAccountHistory(decoded)
+            }
         }
 
         suspend fun save(serverEntries: List<VideoHistoryEntry>) {
@@ -70,5 +82,12 @@ class AccountHistoryCapture
                     }
                 }
             }
+        }
+
+        /** Drops the snapshot in memory and on disk: sign-out and account change. */
+        fun clear() {
+            generation++
+            entries.value = emptyList()
+            ioScope.launch { runCatching { captureFile.delete() } }
         }
     }

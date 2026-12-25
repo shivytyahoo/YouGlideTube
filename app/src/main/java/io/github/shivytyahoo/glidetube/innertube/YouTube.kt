@@ -271,6 +271,32 @@ object YouTube {
     fun isSignedIn(): Boolean = !cookie.isNullOrBlank() || hasOAuthSession()
 
     /**
+     * A stable identity for per-account caches, whichever session is active.
+     * Keying a cache on the cookie alone made every TV-code (OAuth) account
+     * share the null key, so one account's cached answer served the next.
+     * The refresh token names the OAuth account across access-token rotation;
+     * the page id separates brand channels riding the same session.
+     */
+    fun sessionCacheKey(): String? =
+        when {
+            !cookie.isNullOrBlank() -> {
+                "cookie:${cookie.hashCode()}:${dataSyncId.orEmpty().hashCode()}"
+            }
+
+            !oauthRefreshToken.isNullOrBlank() -> {
+                "oauth:${oauthRefreshToken.hashCode()}:${pageIdToken.orEmpty().hashCode()}"
+            }
+
+            !oauthAccessToken.isNullOrBlank() -> {
+                "oauth-access:${oauthAccessToken.hashCode()}:${pageIdToken.orEmpty().hashCode()}"
+            }
+
+            else -> {
+                null
+            }
+        }
+
+    /**
      * The client the session's own calls use: cookie sessions browse as WEB,
      * OAuth (TV-code) sessions as the Fire TV identity — the client their
      * token was issued to (a WEB-context browse carrying an OAuth token 400s,
@@ -769,12 +795,22 @@ object YouTube {
                     .orEmpty()
             if (appendedItems.isNotEmpty()) {
                 appendedItems.forEach { richItem ->
+                    // Search answers in the same lockupViewModel shape the Videos
+                    // tab parses; reading only videoRenderer dropped every result.
+                    richItem.richItemRenderer
+                        ?.content
+                        ?.lockupViewModel
+                        ?.let { parseLockupViewModel(it, channelId, channelName, channelThumbnailUrl, isLive = false) }
+                        ?.let { videos.add(it) }
                     richItem.richItemRenderer
                         ?.content
                         ?.videoRenderer
                         ?.let { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
                         ?.let { videos.add(it) }
                     richItem.itemSectionRenderer?.contents?.forEach { sectionItem ->
+                        sectionItem.lockupViewModel
+                            ?.let { parseLockupViewModel(it, channelId, channelName, channelThumbnailUrl, isLive = false) }
+                            ?.let { videos.add(it) }
                         sectionItem.videoRenderer
                             ?.let { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
                             ?.let { videos.add(it) }
@@ -796,9 +832,14 @@ object YouTube {
                 sectionContents
                     .mapNotNull { it.itemSectionRenderer?.contents }
                     .flatten()
-                    .mapNotNull { it.videoRenderer }
-                    .mapNotNull { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
-                    .forEach { videos.add(it) }
+                    .forEach { item ->
+                        item.lockupViewModel
+                            ?.let { parseLockupViewModel(it, channelId, channelName, channelThumbnailUrl, isLive = false) }
+                            ?.let { videos.add(it) }
+                        item.videoRenderer
+                            ?.let { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
+                            ?.let { videos.add(it) }
+                    }
                 if (nextContinuation == null) {
                     nextContinuation = response.continuationContents
                         ?.sectionListContinuation
@@ -819,6 +860,11 @@ object YouTube {
                 response.continuationContents?.richGridContinuation?.contents?.forEach { richItem ->
                     richItem.richItemRenderer
                         ?.content
+                        ?.lockupViewModel
+                        ?.let { parseLockupViewModel(it, channelId, channelName, channelThumbnailUrl, isLive = false) }
+                        ?.let { videos.add(it) }
+                    richItem.richItemRenderer
+                        ?.content
                         ?.videoRenderer
                         ?.let { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
                         ?.let { videos.add(it) }
@@ -830,7 +876,7 @@ object YouTube {
                 }
             }
 
-            ChannelVideoSearchResult(videos = videos, continuation = nextContinuation)
+            ChannelVideoSearchResult(videos = videos.distinctBy { it.id }, continuation = nextContinuation)
         }
 
     suspend fun channelVideos(
@@ -1080,13 +1126,15 @@ object YouTube {
         }
 
     /**
-     * A post browse that travels signed-in when a cookie session exists, and falls back
+     * A post browse that travels signed-in when a session exists, and falls back
      * to the guest path when it does not or when the authed call fails. The guest path
      * answers reads but carries no engagement endpoints — a signed-in post list or
      * comment section fetched as guest has no like endpoints, no composer token and no
      * vote or reply commands, which is exactly how post like/comment/reply stayed dead
-     * while video comments (authed) worked. OAuth-only sessions stay guest: a TV-issued
-     * token in a WEB context is refused with 400.
+     * while video comments (authed) worked. A TV-code (OAuth) session browses as
+     * the Fire TV identity with login, the same rule the channel browse follows:
+     * a TV-issued token in a WEB context is refused with 400, but staying guest
+     * left every post action dead for that whole sign-in method.
      */
     private suspend fun postBrowse(
         client: YouTubeClient,
@@ -1096,11 +1144,17 @@ object YouTube {
         canonicalBaseUrl: String?,
         guest: suspend () -> HttpResponse,
     ): HttpResponse {
-        if (cookie.isNullOrBlank()) return guest()
+        if (!isSignedIn()) return guest()
+        val authedClient =
+            if (cookie.isNullOrBlank() && hasOAuthSession()) {
+                YouTubeClient.TV_FIRETV
+            } else {
+                client
+            }
         val authed =
             runCatching {
                 innerTube.browseMainSite(
-                    client = client.copy(loginSupported = true),
+                    client = authedClient.copy(loginSupported = true),
                     browseId = browseId,
                     params = params,
                     continuation = continuation,
@@ -1428,6 +1482,11 @@ object YouTube {
         tabContent?.richGridRenderer?.contents?.forEach { richItem ->
             richItem.richItemRenderer
                 ?.content
+                ?.lockupViewModel
+                ?.let { parseLockupViewModel(it, channelId, channelName, channelThumbnailUrl, isLive = false) }
+                ?.let { videos.add(it) }
+            richItem.richItemRenderer
+                ?.content
                 ?.videoRenderer
                 ?.let { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
                 ?.let { videos.add(it) }
@@ -1443,9 +1502,14 @@ object YouTube {
             sectionContents
                 .mapNotNull { it.itemSectionRenderer?.contents }
                 .flatten()
-                .mapNotNull { it.videoRenderer }
-                .mapNotNull { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
-                .forEach { videos.add(it) }
+                .forEach { item ->
+                    item.lockupViewModel
+                        ?.let { parseLockupViewModel(it, channelId, channelName, channelThumbnailUrl, isLive = false) }
+                        ?.let { videos.add(it) }
+                    item.videoRenderer
+                        ?.let { parseVideoRenderer(it, channelId, channelName, channelThumbnailUrl) }
+                        ?.let { videos.add(it) }
+                }
             if (continuation == null) {
                 continuation =
                     sectionContents
@@ -1458,7 +1522,7 @@ object YouTube {
         }
 
         Log.d("ChannelSearch", "videos=${videos.size}, hasContinuation=${continuation != null}")
-        return ChannelVideoSearchResult(videos = videos, continuation = continuation)
+        return ChannelVideoSearchResult(videos = videos.distinctBy { it.id }, continuation = continuation)
     }
 
     private fun parseVideoRenderer(
@@ -3046,10 +3110,12 @@ object YouTube {
         channelId: String,
         subscribe: Boolean,
     ) = runCatching {
+        // The session's own client, not WEB_REMIX: a TV-code token belongs to
+        // the TV identity, and the music client refused it.
         if (subscribe) {
-            innerTube.subscribeChannel(WEB_REMIX, channelId)
+            innerTube.subscribeChannel(sessionClient(), channelId)
         } else {
-            innerTube.unsubscribeChannel(WEB_REMIX, channelId)
+            innerTube.unsubscribeChannel(sessionClient(), channelId)
         }
     }
 

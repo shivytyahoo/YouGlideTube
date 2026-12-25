@@ -704,11 +704,38 @@ internal class CommentsPager(
                     Log.e(TAG, "Error voting on comment", e)
                     false
                 }
-            // A refused vote must not stay on screen: put the parsed state back.
-            if (!ok) replaceComment(comment)
+            // A refused vote must not stay on screen: put the vote fields back
+            // on the current row. The whole snapshot would also undo a reply,
+            // edit or token refresh that landed while the vote was in flight.
+            if (!ok) {
+                _comments.value =
+                    _comments.value.mapVoteFields(comment)
+            }
             votesInFlight.remove(comment.id)
         }
     }
+
+    private fun List<Comment>.mapVoteFields(source: Comment): List<Comment> =
+        map { current ->
+            when {
+                current.id == source.id -> {
+                    current.copy(
+                        isLiked = source.isLiked,
+                        isDisliked = source.isDisliked,
+                        likeCount = source.likeCount,
+                        likeCountLikedText = source.likeCountLikedText,
+                    )
+                }
+
+                current.replies.isNotEmpty() -> {
+                    current.copy(replies = current.replies.mapVoteFields(source))
+                }
+
+                else -> {
+                    current
+                }
+            }
+        }
 
     private fun replaceComment(updated: Comment) {
         _comments.value = _comments.value.replaceCommentById(updated)

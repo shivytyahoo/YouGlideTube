@@ -135,4 +135,76 @@ class AddressFamilyTest {
         val dns = AddressFamilyDns(delegate, coldLookupTimeoutMs = 50, log = {})
         dns.lookup("capped.example.com")
     }
+
+    @Test
+    fun abandonedFlightDoesNotOverwriteAFresherAnswer() {
+        val stale = InetAddress.getByName("1.1.1.1")
+        val fresh = InetAddress.getByName("8.8.8.8")
+        val calls = AtomicInteger()
+        val delegate =
+            Dns {
+                when (calls.incrementAndGet()) {
+                    1 -> {
+                        listOf(stale)
+                    }
+
+                    2 -> {
+                        // The abandoned flight: returns late with the old answer.
+                        Thread.sleep(900)
+                        listOf(stale)
+                    }
+
+                    else -> {
+                        listOf(fresh)
+                    }
+                }
+            }
+        val dns =
+            AddressFamilyDns(
+                delegate,
+                cacheTtlMs = 0,
+                flightAbandonMs = 150,
+                refreshBackoffMs = 0,
+                log = {},
+            )
+        assertEquals(listOf(stale), dns.lookup("superseded.example.com"))
+        assertEquals(listOf(stale), dns.lookup("superseded.example.com"))
+        Thread.sleep(400)
+        // Abandoned by now: this lookup starts the flight that lands the fresh answer.
+        assertEquals(listOf(stale), dns.lookup("superseded.example.com"))
+        Thread.sleep(200)
+        assertEquals(listOf(fresh), dns.lookup("superseded.example.com"))
+        // The abandoned flight returns around here; it must not clobber the fresh answer.
+        Thread.sleep(600)
+        assertEquals(listOf(fresh), dns.lookup("superseded.example.com"))
+    }
+
+    @Test
+    fun answerPastTheStaleCapWaitsForARefresh() {
+        val stale = InetAddress.getByName("1.1.1.1")
+        val fresh = InetAddress.getByName("8.8.8.8")
+        val calls = AtomicInteger()
+        val delegate =
+            Dns {
+                if (calls.incrementAndGet() == 1) {
+                    listOf(stale)
+                } else {
+                    Thread.sleep(300)
+                    listOf(fresh)
+                }
+            }
+        val dns =
+            AddressFamilyDns(
+                delegate,
+                cacheTtlMs = 0,
+                maxStaleMs = 100,
+                refreshBackoffMs = 0,
+                log = {},
+            )
+        assertEquals(listOf(stale), dns.lookup("toostale.example.com"))
+        Thread.sleep(200)
+        // Too stale to serve blind: this lookup waits out the refresh instead of
+        // returning the old answer immediately.
+        assertEquals(listOf(fresh), dns.lookup("toostale.example.com"))
+    }
 }

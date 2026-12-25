@@ -2,6 +2,7 @@ package io.github.shivytyahoo.glidetube.data.account
 
 import io.github.shivytyahoo.glidetube.data.engagement.FeedInvalidationBus
 import io.github.shivytyahoo.glidetube.data.engagement.SessionLikeState
+import io.github.shivytyahoo.glidetube.data.local.AccountHistoryCapture
 import io.github.shivytyahoo.glidetube.data.local.HomeFeedCacheRepository
 import io.github.shivytyahoo.glidetube.data.music.MusicSessionLibrary
 import io.github.shivytyahoo.glidetube.data.repository.YouTubeRepository
@@ -36,6 +37,7 @@ class AccountSessionManager
         private val musicSessionLibrary: MusicSessionLibrary,
         private val youTubeRepository: YouTubeRepository,
         private val homeFeedCacheRepository: HomeFeedCacheRepository,
+        private val accountHistoryCapture: AccountHistoryCapture,
     ) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -228,6 +230,7 @@ class AccountSessionManager
 
         /** Every account-scoped cache resets, so the new account never sees the old one's data. */
         private fun resetAccountScopedState() {
+            accountHistoryCapture.clear()
             accountSubscriptions.resetForAccountSwitch()
             accountPlaylists.invalidate()
             sessionLikes.resetForAccountSwitch()

@@ -33,6 +33,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.toVideo
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
+import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.GlobalPlayerState
 import io.github.shivytyahoo.glidetube.player.shorts.ShortsPlayerPool
 import io.github.shivytyahoo.glidetube.ui.OnTabReselected
@@ -271,6 +272,17 @@ fun ShortsScreen(
                 }
             },
             onLoadReplies = { viewModel.loadCommentReplies(it) },
+            onLoadMoreReplies = { viewModel.loadMoreCommentReplies(it) },
+            isSignedIn = YouTube.isSignedIn(),
+            onRequireSignIn =
+                if (!YouTube.isSignedIn()) {
+                    {
+                        io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                            .launchGoogleSignIn(context)
+                    }
+                } else {
+                    null
+                },
             canPostComment = canPostComment,
             onPostComment = viewModel::postComment,
             onToggleLike = viewModel::toggleCommentLike,

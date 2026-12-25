@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import android.os.SystemClock
 import android.util.Log
+import io.github.shivytyahoo.glidetube.innertube.models.response.PlayerResponse
 import io.github.shivytyahoo.glidetube.player.stream.VideoCodecUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -319,7 +320,8 @@ object DlnaCastManager {
                             mime = "video/mp4",
                             codec = stream.codec?.takeIf { it.isNotBlank() } ?: "avc1.64001F",
                         )
-                    }.filter { it.url.isNotEmpty() }
+                    }.filter { it.url.isNotEmpty() && it.height <= MAX_CAST_HEIGHT }
+                    .distinctBy { it.height }
 
             val bestAudio =
                 streamInfo.audioStreams
@@ -353,18 +355,141 @@ object DlnaCastManager {
                     streamInfo.videoStreams
                         ?.filter { it.height > 0 }
                         ?.maxByOrNull { VideoCodecUtils.qualityHeightFromStream(it) }
-                val muxedUrl = bestMuxed?.let { it.content ?: it.url } ?: currentPlayerUrl
+                // Only a muxed stream may fall back: the player's own URI is the lowest
+                // video-only rung of the adaptive ladder, and casting it plays silently.
+                val muxedUrl =
+                    bestMuxed?.let { it.content ?: it.url }
+                        ?: currentPlayerUrl?.takeIf { isCastableFallbackUrl(it) }
                 if (muxedUrl != null && muxedUrl.isNotEmpty() && !muxedUrl.startsWith("local://")) {
                     Log.d(TAG, "Fallback to pre-muxed: ${bestMuxed?.let(VideoCodecUtils::qualityHeightFromStream)}p")
                     castTo(device = device, title = title, fallbackVideoUrl = muxedUrl)
                 }
             }
+        } else if (currentPlayerUrl != null && isCastableFallbackUrl(currentPlayerUrl)) {
+            castTo(device = device, title = title, fallbackVideoUrl = currentPlayerUrl)
         } else {
-            if (currentPlayerUrl != null && currentPlayerUrl.isNotEmpty() && !currentPlayerUrl.startsWith("local://")) {
-                castTo(device = device, title = title, fallbackVideoUrl = currentPlayerUrl)
-            }
+            Log.w(TAG, "Cast refused: no muxed/HLS stream with audio to send")
         }
     }
+
+    /**
+     * Casts the playing video from its real InnerTube formats: AVC variants up to
+     * [MAX_CAST_HEIGHT] plus the best AAC audio as an HLS master playlist through the
+     * proxy, so the renderer gets picture and sound at a quality it can decode. When
+     * separate streams are unusable the only fallback is a muxed/HLS URL ([hlsUrl]);
+     * a video-only rung is never sent on its own.
+     */
+    fun castFormats(
+        device: DlnaDevice,
+        title: String,
+        videoFormats: List<PlayerResponse.StreamingData.Format>,
+        audioFormats: List<PlayerResponse.StreamingData.Format>,
+        hlsUrl: String?,
+        durationSeconds: Long,
+    ) {
+        val variants = selectCastVariants(videoFormats)
+        val audio = selectCastAudioFormat(audioFormats)
+        val audioUrl = audio?.url
+        if (variants.isNotEmpty() && audio != null && !audioUrl.isNullOrEmpty()) {
+            Log.d(TAG, "HLS cast: ${variants.size} variants, audio=${(audio.averageBitrate ?: audio.bitrate) / 1000}kbps")
+            castTo(
+                device = device,
+                title = title,
+                videoVariants = variants,
+                audioUrl = audioUrl,
+                audioMime = "audio/mp4",
+                audioBitrate = (audio.averageBitrate ?: audio.bitrate).takeIf { it > 0 } ?: 128_000,
+                audioCodec = codecFromMimeType(audio.mimeType) ?: "mp4a.40.2",
+                durationSeconds = durationSeconds,
+            )
+        } else if (!hlsUrl.isNullOrEmpty() && isCastableFallbackUrl(hlsUrl)) {
+            castTo(device = device, title = title, fallbackVideoUrl = hlsUrl)
+        } else {
+            Log.w(TAG, "Cast refused: no AVC+AAC pair and no muxed/HLS fallback")
+        }
+    }
+
+    /**
+     * AVC/MP4 variants a DLNA renderer can decode, one lightest copy per height, capped
+     * at [MAX_CAST_HEIGHT] — above that most renderers refuse or stutter, and the HLS
+     * ladder already lets them step down. A ladder with nothing at or under the cap
+     * keeps its smallest rung rather than casting nothing.
+     */
+    internal fun selectCastVariants(formats: List<PlayerResponse.StreamingData.Format>): List<CastStreamVariant> {
+        val avc =
+            formats.filter { format ->
+                !format.url.isNullOrEmpty() &&
+                    (format.height ?: 0) > 0 &&
+                    format.mimeType.contains("video/mp4", true) &&
+                    format.mimeType.contains("avc", true)
+            }
+        val capped =
+            avc
+                .filter {
+                    (it.height ?: 0) <= MAX_CAST_HEIGHT
+                }.ifEmpty { avc.minByOrNull { it.height ?: Int.MAX_VALUE }?.let(::listOf).orEmpty() }
+        return capped
+            .groupBy { it.height ?: 0 }
+            .mapNotNull { (_, group) -> group.minByOrNull { it.averageBitrate ?: it.bitrate } }
+            .sortedByDescending { it.height ?: 0 }
+            .map { format ->
+                val height = format.height ?: 0
+                CastStreamVariant(
+                    url = format.url.orEmpty(),
+                    width = format.width?.takeIf { it > 0 } ?: (height * 16 / 9),
+                    height = height,
+                    bitrate = (format.averageBitrate ?: format.bitrate).takeIf { it > 0 } ?: 2_500_000,
+                    mime = "video/mp4",
+                    codec = codecFromMimeType(format.mimeType) ?: "avc1.64001F",
+                )
+            }
+    }
+
+    /** The AAC track for the cast: original first, never the DRC copy, best bitrate. */
+    internal fun selectCastAudioFormat(formats: List<PlayerResponse.StreamingData.Format>): PlayerResponse.StreamingData.Format? =
+        formats
+            .filter { format ->
+                !format.url.isNullOrEmpty() &&
+                    (
+                        format.mimeType.contains("mp4a", true) ||
+                            format.mimeType.contains("audio/mp4", true) ||
+                            format.mimeType.contains("audio/m4a", true)
+                    )
+            }.sortedWith(
+                compareByDescending<PlayerResponse.StreamingData.Format> { it.isOriginal }
+                    .thenBy { it.isDynamicRangeCompressed }
+                    .thenByDescending { it.averageBitrate ?: it.bitrate },
+            ).firstOrNull()
+
+    /**
+     * Whether a single URL may be cast alone: an HLS playlist or a muxed (audio+video)
+     * stream. An adaptive googlevideo rung is video-only and would play silently, so it
+     * is refused; the muxed itags are the progressive copies that carry sound.
+     */
+    internal fun isCastableFallbackUrl(url: String): Boolean {
+        if (url.isEmpty() || url.startsWith("local://")) return false
+        if (url.contains(".m3u8")) return true
+        val itag =
+            Regex("[?&]itag=(\d+)")
+                .find(url)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+        if (itag != null) return itag in MUXED_ITAGS
+        // A googlevideo URL with no itag is still an adaptive rung; anything else
+        // (a local file, a direct media link) carries its own audio.
+        return !url.contains("googlevideo.com")
+    }
+
+    private fun codecFromMimeType(mimeType: String): String? =
+        Regex("codecs=\"([^\"]+)\"")
+            .find(mimeType)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?.substringBefore(',')
+
+    private const val MAX_CAST_HEIGHT = 1080
+    private val MUXED_ITAGS = setOf(18, 22, 37)
 
     fun castTo(
         device: DlnaDevice,
@@ -399,10 +524,8 @@ object DlnaCastManager {
                             "(${videoVariants.size} variants, audio=${audioBitrate / 1000}kbps)",
                     )
                 } else {
-                    val url =
-                        fallbackVideoUrl
-                            ?: videoVariants.firstOrNull()?.url
-                            ?: return@launch
+                    // Never a lone video variant: without its audio rendition it is silent.
+                    val url = fallbackVideoUrl?.takeIf { isCastableFallbackUrl(it) } ?: return@launch
                     contentType = guessContentType(url, "video/mp4")
                     castUrl = proxy.registerStream(url, contentType)
                     Log.i(TAG, "Casting single stream via proxy: $castUrl")

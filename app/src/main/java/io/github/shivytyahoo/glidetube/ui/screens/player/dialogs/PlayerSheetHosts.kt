@@ -34,6 +34,7 @@ import io.github.shivytyahoo.glidetube.data.model.LiveChatMessage
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.model.toVideo
 import io.github.shivytyahoo.glidetube.data.model.uploadDateMillis
+import io.github.shivytyahoo.glidetube.innertube.YouTube
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
 import io.github.shivytyahoo.glidetube.player.state.SubtitleOption
 import io.github.shivytyahoo.glidetube.ui.components.layout.navigation.LocalMediaNavigator
@@ -287,6 +288,8 @@ internal fun PlayerCommentsPanelHost(
         onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
         onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
         onRequireSignIn = onRequireSignIn,
+        onVoteUnavailable = onRequireSignIn,
+        commentPostingUnavailable = YouTube.isSignedIn(),
         onReplyWithKeyboard = onReplyWithKeyboard,
         onEditWithKeyboard = onEditWithKeyboard,
         showInlineComposer = showInlineComposer,

@@ -64,8 +64,8 @@ internal fun PlaylistDetailDialogs(
                 showDescription = false,
                 icon = Icons.Default.Edit,
                 onDismiss = onDismiss,
-                onConfirm = { name, description ->
-                    viewModel.updatePlaylist(name, description)
+                onConfirm = { name, _ ->
+                    viewModel.updatePlaylist(name)
                     onDismiss()
                 },
             )
@@ -127,8 +127,8 @@ internal fun PlaylistDetailDialogs(
                     isBusy = isCreating,
                     showDescription = false,
                     onDismiss = { creating = false },
-                    onConfirm = { name, description ->
-                        viewModel.createAndMerge(name, description) {
+                    onConfirm = { name, _ ->
+                        viewModel.createAndMerge(name) {
                             creating = false
                             onDismiss()
                         }

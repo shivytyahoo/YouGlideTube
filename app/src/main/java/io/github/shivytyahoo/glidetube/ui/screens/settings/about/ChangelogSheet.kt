@@ -266,8 +266,8 @@ private fun ReleaseHeader(
             modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .dpadFocusHighlight(shape)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .dpadFocusHighlight(shape)
                 .clickable(onClickLabel = toggleLabel, role = Role.Button, onClick = onToggle)
                 .padding(horizontal = RowPadding, vertical = HeaderVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,

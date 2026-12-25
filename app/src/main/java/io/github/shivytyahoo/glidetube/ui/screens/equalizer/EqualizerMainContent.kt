@@ -58,6 +58,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSegmentedGap
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSidePanes
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSwitchRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideToggleOption
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowRowGroupShape
 import kotlin.math.roundToInt
 
@@ -415,6 +416,7 @@ private fun ManualPreamp(
             Text(formatGain(value), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Slider(
+            modifier = Modifier.dpadFocusHighlight(),
             value = value.toFloat(),
             onValueChange = { onValueChange(it.toDouble()) },
             valueRange = EqLimits.MIN_PREAMP.toFloat()..EqLimits.MAX_PREAMP.toFloat(),
@@ -438,6 +440,7 @@ private fun StereoWidthSlider(
             )
         }
         Slider(
+            modifier = Modifier.dpadFocusHighlight(),
             value = value.toFloat(),
             onValueChange = { onValueChange(it.toDouble()) },
             valueRange = EqLimits.MIN_STEREO_WIDTH.toFloat()..EqLimits.MAX_STEREO_WIDTH.toFloat(),
@@ -466,6 +469,7 @@ private fun BalanceSlider(
             )
         }
         Slider(
+            modifier = Modifier.dpadFocusHighlight(),
             value = value.toFloat(),
             onValueChange = { onValueChange(it.toDouble()) },
             valueRange = EqLimits.MIN_BALANCE.toFloat()..EqLimits.MAX_BALANCE.toFloat(),

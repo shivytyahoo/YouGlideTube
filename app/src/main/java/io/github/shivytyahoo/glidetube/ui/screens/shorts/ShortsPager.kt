@@ -1,6 +1,7 @@
 package io.github.shivytyahoo.glidetube.ui.screens.shorts
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -205,7 +207,9 @@ internal fun BoxScope.ShortsPager(
                                         Key.DirectionDown -> pagerState.currentPage + 1
                                         else -> return@onKeyEvent false
                                     }
-                                if (target !in 0 until pagerState.pageCount) return@onKeyEvent false
+                                // At either end the key is consumed: letting it fall through
+                                // handed focus to an off-screen page or out of the reel.
+                                if (target !in 0 until pagerState.pageCount) return@onKeyEvent true
                                 scope.launch { pagerState.animateScrollToPage(target) }
                                 true
                             }
@@ -217,9 +221,20 @@ internal fun BoxScope.ShortsPager(
         key = { shorts[it].id },
     ) { page ->
         val short = shorts[page]
+        val isActivePage = page == pagerState.currentPage
         ShortsReelPage(
+            // Adjacent pages stay composed (beyondViewportPageCount) with their rail and
+            // metadata clickable: without this, directional search landed on an
+            // off-screen page's chrome and focus vanished. Only the active reel's
+            // chrome joins the D-pad ring; touch is untouched.
+            modifier =
+                if (enableDpadPaging && !isActivePage) {
+                    Modifier.focusProperties { canFocus = false }.focusGroup()
+                } else {
+                    Modifier
+                },
             short = short,
-            isActive = page == pagerState.currentPage,
+            isActive = isActivePage,
             pageIndex = page,
             viewModel = viewModel,
             settings = reelSettings,

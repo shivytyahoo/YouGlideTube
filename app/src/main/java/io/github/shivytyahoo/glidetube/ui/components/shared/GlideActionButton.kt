@@ -51,7 +51,7 @@ fun GlideActionButton(
             },
         contentPadding = ButtonDefaults.contentPaddingFor(height, leading != null, trailing != null),
         modifier =
-            modifier.heightIn(min = height).then(
+            modifier.heightIn(min = height).dpadFocusRing(shapes.shape).then(
                 if (progress != null) {
                     Modifier.clip(shapes.shape).drawBehind {
                         drawRect(colors.secondaryContainer)

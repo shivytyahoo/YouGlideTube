@@ -151,7 +151,7 @@ internal class PlayerSecondaryMetadataLoader(
     private val watchInfoLoad = ConcurrentLoad()
 
     /**
-     * TV-only continuation paging for Up Next. The first page's token comes from the watch
+     * Continuation paging for Up Next, TV and phone alike. The first page's token comes from the watch
      * response already cached for it; each page hands the loader the next token, and a page with
      * no next token ends the lane. A call while a page is in flight is dropped, and a call for a
      * new video or a new load re-arms from the first page's token. The combined list is published
@@ -184,6 +184,7 @@ internal class PlayerSecondaryMetadataLoader(
     fun loadMoreRelated(
         videoId: String,
         loadToken: Long,
+        maxRetained: Int = TvMemoryPolicy.TV_UP_NEXT_MAX,
     ) {
         if (moreRelatedVideoId != videoId || moreRelatedLoadToken != loadToken) {
             moreRelatedVideoId = videoId
@@ -223,7 +224,7 @@ internal class PlayerSecondaryMetadataLoader(
                         shortsEnabled = shortsEnabled(),
                         exclusions = exclusions(),
                         aiFilterEnabled = aiFilterEnabled(),
-                        maxRetained = TvMemoryPolicy.TV_UP_NEXT_MAX,
+                        maxRetained = maxRetained,
                         alreadySeen = moreRelatedSeenIds,
                         protectedHeadCount = moreRelatedProtectedHeadCount,
                     )

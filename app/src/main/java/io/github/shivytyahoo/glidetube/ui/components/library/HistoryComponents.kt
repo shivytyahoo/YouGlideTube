@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -25,11 +26,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -63,6 +66,7 @@ private val ItemSpacing = 4.dp
 private const val DAYS_IN_WEEK = 7
 private const val MILLIS_PER_DAY = 24L * 60L * 60L * 1000L
 private const val SECTION_HEADER_KEY_PREFIX = "header-"
+private const val LOAD_MORE_TRIGGER_ITEMS = 5
 private val ScrollbarInset = 8.dp
 
 @Composable
@@ -163,6 +167,9 @@ internal fun HistoryList(
     onShortClick: (row: List<Video>, tapped: Video) -> Unit,
     onMusicClick: (MusicTrack, List<MusicTrack>) -> Unit,
     onRemove: (VideoHistoryEntry) -> Unit,
+    hasMorePages: Boolean = false,
+    isLoadingMore: Boolean = false,
+    onLoadMore: () -> Unit = {},
 ) {
     val groupedEntries =
         remember(entries) {
@@ -174,6 +181,15 @@ internal fun HistoryList(
         }
     val today = remember(entries) { startOfDay(System.currentTimeMillis()) }
     val listState = rememberLazyListState()
+
+    LaunchedEffect(listState, hasMorePages, isLoadingMore) {
+        if (!hasMorePages || isLoadingMore) return@LaunchedEffect
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
+            layout.totalItemsCount > 0 && lastVisible >= layout.totalItemsCount - LOAD_MORE_TRIGGER_ITEMS
+        }.collect { nearEnd -> if (nearEnd) onLoadMore() }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val thumbnailWidth = remember(maxWidth) { libraryListThumbnailWidth(maxWidth) }
@@ -251,6 +267,16 @@ internal fun HistoryList(
                                 modifier = animateMediaListItem(),
                             )
                         }
+                    }
+                }
+            }
+            if (isLoadingMore) {
+                item(key = "history-loading-more", contentType = "loading") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(SectionHeaderPadding),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
                     }
                 }
             }

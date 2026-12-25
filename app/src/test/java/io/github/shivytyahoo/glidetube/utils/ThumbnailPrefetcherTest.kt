@@ -57,4 +57,12 @@ class ThumbnailPrefetcherTest {
         assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_FIRST_SCREEN).isEqualTo(48)
         assertThat(TvMemoryPolicy.TV_THUMBNAIL_PREFETCH_MAX).isEqualTo(24)
     }
+
+    @Test
+    fun `warmed ids are capped with the eldest evicted`() {
+        val warmed = ThumbnailPrefetcher.boundedWarmedIds(cap = 3)
+        warmed.addAll(listOf("a", "b", "c", "d"))
+        assertThat(warmed).containsExactly("b", "c", "d")
+        assertThat(ThumbnailPrefetcher.MAX_WARMED_THUMBNAIL_IDS).isEqualTo(240)
+    }
 }

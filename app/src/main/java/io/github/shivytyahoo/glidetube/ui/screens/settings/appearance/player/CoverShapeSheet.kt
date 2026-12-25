@@ -119,8 +119,8 @@ private fun ShapeCell(
         modifier =
             Modifier
                 .clip(MaterialTheme.shapes.large)
-                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .background(if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                .dpadFocusHighlight(MaterialTheme.shapes.large)
                 .then(pick)
                 .padding(vertical = 12.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

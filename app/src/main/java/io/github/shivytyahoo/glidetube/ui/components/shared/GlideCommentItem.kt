@@ -561,6 +561,7 @@ private fun RepliesToggle(
             Modifier
                 .padding(top = 4.dp)
                 .clip(CircleShape)
+                .dpadFocusHighlight(CircleShape)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {

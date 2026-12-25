@@ -6,7 +6,7 @@ internal object MusicQueuePlanner {
     fun currentQueueIndex(
         queueIds: List<String>,
         playerIndex: Int,
-        currentTrackId: String?
+        currentTrackId: String?,
     ): Int {
         if (playerIndex in queueIds.indices && queueIds[playerIndex] == currentTrackId) {
             return playerIndex
@@ -20,7 +20,7 @@ internal object MusicQueuePlanner {
     fun playNextInsertionIndex(
         queueIds: List<String>,
         playerIndex: Int,
-        currentTrackId: String?
+        currentTrackId: String?,
     ): Int {
         val currentIndex = currentQueueIndex(queueIds, playerIndex, currentTrackId)
         return if (currentIndex == INDEX_UNSET) {
@@ -30,12 +30,42 @@ internal object MusicQueuePlanner {
         }
     }
 
+    /**
+     * Where a manual Next lands: the following track, wrapping to the head only under
+     * repeat-all. [INDEX_UNSET] at the queue end otherwise — the caller then asks the
+     * radio to extend instead of doing nothing.
+     */
+    fun nextIndex(
+        queueSize: Int,
+        currentIndex: Int,
+        repeatAll: Boolean,
+    ): Int =
+        when {
+            queueSize <= 0 || currentIndex !in 0 until queueSize -> INDEX_UNSET
+            currentIndex < queueSize - 1 -> currentIndex + 1
+            repeatAll -> 0
+            else -> INDEX_UNSET
+        }
+
+    /** Where a manual Previous lands: the prior track, wrapping to the tail under repeat-all. */
+    fun previousIndex(
+        queueSize: Int,
+        currentIndex: Int,
+        repeatAll: Boolean,
+    ): Int =
+        when {
+            queueSize <= 0 || currentIndex !in 0 until queueSize -> INDEX_UNSET
+            currentIndex > 0 -> currentIndex - 1
+            repeatAll -> queueSize - 1
+            else -> INDEX_UNSET
+        }
+
     fun shouldForcePendingPlayNext(
         isAutomaticTransition: Boolean,
         pendingMediaId: String?,
         pendingPlayerIndex: Int,
         actualMediaId: String?,
-        actualPlayerIndex: Int
+        actualPlayerIndex: Int,
     ): Boolean {
         val pendingIndexMissed = pendingPlayerIndex != INDEX_UNSET && pendingPlayerIndex != actualPlayerIndex
         return isAutomaticTransition &&

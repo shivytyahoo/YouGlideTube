@@ -51,6 +51,9 @@ internal class ChannelCommunityController(
 
     private var channel: ChannelContext? = null
 
+    /** Bumped on every reset, so a load started for the previous channel can never land on this one. */
+    private var generation = 0
+
     /** A notification tap's post, waiting for the post list to load before it can open. */
     private var pendingPostId: String? = null
     private var pendingHighlightCommentId: String? = null
@@ -84,10 +87,20 @@ internal class ChannelCommunityController(
         channelName: String,
         avatarUrl: String,
     ) {
+        // A notification tap names its post before the channel has loaded, so
+        // the pending request is already waiting when this first reset runs;
+        // clearing it here is what made the tap land on a plain Community tab.
+        // It survives the first reset (and a reload of the same channel), and
+        // only a switch to a different channel drops it.
+        val keepPending = channel == null || channel?.id == channelId
         channel = ChannelContext(channelId, channelName, avatarUrl)
-        pendingPostId = null
-        pendingHighlightCommentId = null
+        generation++
+        if (!keepPending) {
+            pendingPostId = null
+            pendingHighlightCommentId = null
+        }
         _state.value = ChannelCommunityUiState()
+        if (pendingPostId != null) ensurePostsLoaded()
     }
 
     fun ensurePostsLoaded() {
@@ -95,6 +108,7 @@ internal class ChannelCommunityController(
         val stateSnapshot = _state.value
         if (stateSnapshot.postsLoaded || stateSnapshot.isLoadingPosts) return
 
+        val loadGeneration = generation
         scope.launch(PerformanceDispatcher.networkIO) {
             _state.update { it.copy(isLoadingPosts = true, postsErrorLog = null) }
             YouTube
@@ -104,7 +118,7 @@ internal class ChannelCommunityController(
                     channelSnapshot.avatarUrl,
                 ).fold(
                     onSuccess = { page ->
-                        if (channel?.id != channelSnapshot.id) return@fold
+                        if (generation != loadGeneration || channel?.id != channelSnapshot.id) return@fold
                         _state.update {
                             it.copy(
                                 posts = page.posts,
@@ -126,7 +140,7 @@ internal class ChannelCommunityController(
                     },
                     onFailure = { error ->
                         Log.e(TAG, "Failed to load community posts", error)
-                        if (channel?.id == channelSnapshot.id) {
+                        if (generation == loadGeneration && channel?.id == channelSnapshot.id) {
                             _state.update {
                                 it.copy(
                                     postsLoaded = true,
@@ -154,6 +168,7 @@ internal class ChannelCommunityController(
         val channelSnapshot = channel ?: return
         val continuation = _state.value.postsContinuation ?: return
         if (_state.value.isLoadingMorePosts) return
+        val loadGeneration = generation
 
         scope.launch(PerformanceDispatcher.networkIO) {
             _state.update { it.copy(isLoadingMorePosts = true, postsAppendFailed = false) }
@@ -164,7 +179,7 @@ internal class ChannelCommunityController(
                     channelSnapshot.avatarUrl,
                 ).fold(
                     onSuccess = { page ->
-                        if (channel?.id != channelSnapshot.id) return@fold
+                        if (generation != loadGeneration || channel?.id != channelSnapshot.id) return@fold
                         _state.update {
                             it.copy(
                                 posts = TvMemoryPolicy.slideWindow((it.posts + page.posts).distinctBy(CommunityPost::id), maxRetained),
@@ -255,7 +270,10 @@ internal class ChannelCommunityController(
 
     private val votesInFlight = mutableSetOf<String>()
 
-    fun togglePostLike(post: CommunityPost) {
+    fun togglePostLike(
+        post: CommunityPost,
+        onPostChanged: (CommunityPost) -> Unit = {},
+    ) {
         val endpoint = if (post.isLiked) post.unlikeAction else post.likeAction
         if (endpoint.isNullOrBlank()) {
             ShivLog.i("postLike tap no endpoint")
@@ -270,24 +288,52 @@ internal class ChannelCommunityController(
                 isLiked = !post.isLiked,
                 likeCountText = adjustLikeCountText(post.likeCountText, if (post.isLiked) -1 else 1),
             )
-        _state.update { state ->
-            state.copy(posts = state.posts.map { if (it.id == post.id) optimistic else it })
-        }
+        applyPostVote(optimistic)
+        // The same post can sit in the Home shelf as its own copy; patching
+        // only this list left the shelf showing the old state (split-brain).
+        onPostChanged(optimistic)
         scope.launch(PerformanceDispatcher.networkIO) {
             val ok = YouTube.likePost(endpoint).isSuccess
             if (!ok) {
                 Log.e(TAG, "Failed to like community post")
-                _state.update { state ->
-                    state.copy(posts = state.posts.map { if (it.id == post.id) post else it })
-                }
+                // Roll back the vote fields only, on the current copy: putting
+                // the whole snapshot back would undo a comment count or any
+                // other change that landed while the vote was in flight.
+                applyPostVote(post)
+                onPostChanged(post)
             }
             votesInFlight.remove("post:${post.id}")
+        }
+    }
+
+    /** Applies [source]'s vote fields to every copy of the post this controller holds. */
+    private fun applyPostVote(source: CommunityPost) {
+        _state.update { state ->
+            state.copy(
+                posts =
+                    state.posts.map { current ->
+                        if (current.id == source.id) {
+                            current.copy(isLiked = source.isLiked, likeCountText = source.likeCountText)
+                        } else {
+                            current
+                        }
+                    },
+                activePost =
+                    state.activePost?.let { current ->
+                        if (current.id == source.id) {
+                            current.copy(isLiked = source.isLiked, likeCountText = source.likeCountText)
+                        } else {
+                            current
+                        }
+                    },
+            )
         }
     }
 
     fun postPostComment(
         text: String,
         onResult: (Boolean) -> Unit,
+        onPostChanged: (CommunityPost) -> Unit = {},
     ) {
         val candidates = _state.value.commentCreateParams
         val post = _state.value.activePost
@@ -306,7 +352,29 @@ internal class ChannelCommunityController(
                 }
             }
             onResult(posted)
-            if (posted) openComments(post)
+            if (posted) {
+                // The count on the card moves with the comment, in this list
+                // and in the Home shelf's copy alike.
+                val counted =
+                    post.copy(
+                        commentCountText =
+                            adjustLikeCountText(post.commentCountText.ifBlank { "0" }, 1),
+                    )
+                _state.update { state ->
+                    state.copy(
+                        posts =
+                            state.posts.map { current ->
+                                if (current.id == post.id) {
+                                    current.copy(commentCountText = counted.commentCountText)
+                                } else {
+                                    current
+                                }
+                            },
+                    )
+                }
+                onPostChanged(counted)
+                openComments(counted)
+            }
         }
     }
 
@@ -366,7 +434,9 @@ internal class ChannelCommunityController(
             val ok = YouTube.performCommentAction(endpoint).isSuccess
             if (!ok) {
                 Log.e(TAG, "Failed to vote on community post comment")
-                replacePostComment(comment)
+                // Vote fields only: the whole snapshot would undo a reply or
+                // edit that landed while the vote was in flight.
+                replacePostCommentVoteFields(comment)
             }
             votesInFlight.remove("comment:${comment.id}")
         }
@@ -454,6 +524,37 @@ internal class ChannelCommunityController(
         }
     }
 
+    private fun replacePostCommentVoteFields(source: Comment) {
+        _state.update { state ->
+            state.copy(
+                comments =
+                    state.comments.mapVoteFields(source),
+            )
+        }
+    }
+
+    private fun List<Comment>.mapVoteFields(source: Comment): List<Comment> =
+        map { current ->
+            when {
+                current.id == source.id -> {
+                    current.copy(
+                        isLiked = source.isLiked,
+                        isDisliked = source.isDisliked,
+                        likeCount = source.likeCount,
+                        likeCountLikedText = source.likeCountLikedText,
+                    )
+                }
+
+                current.replies.isNotEmpty() -> {
+                    current.copy(replies = current.replies.mapVoteFields(source))
+                }
+
+                else -> {
+                    current
+                }
+            }
+        }
+
     private fun replacePostComment(updated: Comment) {
         _state.update { state ->
             state.copy(comments = state.comments.replaceById(updated))
@@ -469,26 +570,24 @@ internal class ChannelCommunityController(
             }
         }
 
+    /**
+     * Inserts [reply] flat under its top-level ancestor. YouTube stores one
+     * level of replies, and the thread renders that flat list (nesting by the
+     * `@handle` mention): inserting into a reply's own `replies` put a
+     * reply-to-a-reply where nothing renders it, so it posted and vanished.
+     */
     private fun List<Comment>.insertReply(
         parentId: String,
         reply: Comment,
     ): List<Comment> =
         map { current ->
-            when {
-                current.id == parentId -> {
-                    current.copy(
-                        replies = current.replies + reply,
-                        replyCount = current.replyCount + 1,
-                    )
-                }
-
-                current.replies.isNotEmpty() -> {
-                    current.copy(replies = current.replies.insertReply(parentId, reply))
-                }
-
-                else -> {
-                    current
-                }
+            if (current.id == parentId || current.replies.any { it.id == parentId }) {
+                current.copy(
+                    replies = current.replies + reply,
+                    replyCount = current.replyCount + 1,
+                )
+            } else {
+                current
             }
         }
 

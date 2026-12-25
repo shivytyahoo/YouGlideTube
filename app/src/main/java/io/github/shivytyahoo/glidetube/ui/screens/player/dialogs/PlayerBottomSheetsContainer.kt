@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -57,6 +58,7 @@ internal fun PlayerBottomSheetsContainer(
     onMediaSheetProgressChange: (Float) -> Unit = {},
 ) {
     val visibleComments = commentsUiState.visibleComments(screenState)
+    val context = LocalContext.current
 
     val handleSeek: (Long) -> Unit =
         remember {
@@ -105,6 +107,25 @@ internal fun PlayerBottomSheetsContainer(
             onPostReply = { comment, text, onResult -> viewModel.postCommentReply(comment, text, onResult) },
             onEditComment = { comment, text, onResult -> viewModel.editComment(comment, text, onResult) },
             onDeleteComment = { comment, onResult -> viewModel.deleteComment(comment, onResult) },
+            onRequireSignIn =
+                if (!YouTube.isSignedIn()) {
+                    {
+                        io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                            .launchGoogleSignIn(context)
+                    }
+                } else {
+                    null
+                },
+            onVoteUnavailable =
+                if (!YouTube.isSignedIn()) {
+                    {
+                        io.github.shivytyahoo.glidetube.ui.screens.settings.account
+                            .launchGoogleSignIn(context)
+                    }
+                } else {
+                    null
+                },
+            commentPostingUnavailable = YouTube.isSignedIn(),
         )
     }
 

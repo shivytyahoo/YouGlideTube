@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.data.topics.TopicCatalog
 import io.github.shivytyahoo.glidetube.data.topics.TopicCategory
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusRing
 import io.github.shivytyahoo.glidetube.ui.components.topicCategoryIcon
 import io.github.shivytyahoo.glidetube.ui.components.topicCategoryNameRes
 import kotlinx.coroutines.delay
@@ -163,7 +164,7 @@ private fun TopicTile(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = container,
-        modifier = modifier.height(TileHeight),
+        modifier = modifier.height(TileHeight).dpadFocusRing(RoundedCornerShape(14.dp)),
     ) {
         Box(
             modifier =

@@ -59,6 +59,14 @@ object EnhancedMusicPlayerManager {
     @Volatile
     var pendingRadioSeedId: String? = null
 
+    /**
+     * Registered by the music service: a manual Next at the queue end (repeat off) asks
+     * it to extend the radio into the queue. Returns true when the queue grew at once;
+     * when the extension is still fetching, the service advances on append instead.
+     */
+    @Volatile
+    var onManualNextAtQueueEnd: (() -> Boolean)? = null
+
     private val _radioLoading = MutableStateFlow(false)
 
     /** True while the service is seeding or topping up the station, for the queue sheet's spinner. */
@@ -853,11 +861,26 @@ object EnhancedMusicPlayerManager {
     fun playNext() {
         val queue = _queue.value
         val idx = currentPlaybackQueueIndex()
+        val nextIdx = MusicQueuePlanner.nextIndex(queue.size, idx, repeatAll = _repeatMode.value == RepeatMode.ALL)
 
-        if (idx != -1 && idx < queue.size - 1) {
-            val nextTrack = queue[idx + 1]
+        if (nextIdx != MusicQueuePlanner.INDEX_UNSET) {
+            val nextTrack = queue[nextIdx]
             setPendingTrack(nextTrack)
             scope.launch { _playerEvents.emit(PlayerEvent.RequestPlayTrack(nextTrack)) }
+            return
+        }
+        // Queue end with repeat off: Next used to be dead here. Ask the service to
+        // extend the radio into the queue; if it grew at once, play the first new
+        // track, and if the fetch is still running the service advances on append.
+        if (idx == -1 || queue.isEmpty()) return
+        if (onManualNextAtQueueEnd?.invoke() == true) {
+            val grown = _queue.value
+            val grownNext = MusicQueuePlanner.nextIndex(grown.size, idx, repeatAll = false)
+            if (grownNext != MusicQueuePlanner.INDEX_UNSET) {
+                val nextTrack = grown[grownNext]
+                setPendingTrack(nextTrack)
+                scope.launch { _playerEvents.emit(PlayerEvent.RequestPlayTrack(nextTrack)) }
+            }
         }
     }
 
@@ -871,8 +894,9 @@ object EnhancedMusicPlayerManager {
                 return@launch
             }
 
-            if (idx > 0) {
-                val prevTrack = queue[idx - 1]
+            val prevIdx = MusicQueuePlanner.previousIndex(queue.size, idx, repeatAll = _repeatMode.value == RepeatMode.ALL)
+            if (prevIdx != MusicQueuePlanner.INDEX_UNSET) {
+                val prevTrack = queue[prevIdx]
                 setPendingTrack(prevTrack)
                 _playerEvents.emit(PlayerEvent.RequestPlayTrack(prevTrack))
             }

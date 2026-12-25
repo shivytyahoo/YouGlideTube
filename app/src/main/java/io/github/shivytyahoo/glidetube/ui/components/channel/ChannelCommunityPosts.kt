@@ -42,7 +42,7 @@ internal fun ChannelCommunityPosts(
     appendFailed: Boolean = false,
     listState: LazyListState,
     contentPadding: PaddingValues,
-    onAuthorClick: () -> Unit,
+    onAuthorClick: (() -> Unit)?,
     onCommentsClick: (CommunityPost) -> Unit,
     onShareClick: (CommunityPost) -> Unit,
     onLikeClick: (CommunityPost) -> Unit = {},

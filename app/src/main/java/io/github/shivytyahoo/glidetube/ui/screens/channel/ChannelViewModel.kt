@@ -55,6 +55,10 @@ class ChannelViewModel
         ) {
             if (YouTube.isSignedIn()) {
                 accountSubscriptions.setSubscribed(channel, subscribed)
+            } else {
+                // A featured row's Subscribe was a dead tap for a guest; ask
+                // for the account the same way the header button does.
+                _uiState.update { it.copy(showSignInPrompt = true) }
             }
         }
 
@@ -88,6 +92,17 @@ class ChannelViewModel
                 maxRetained = TvMemoryPolicy.retainedWindow(TvMemoryPolicy.isTv(appContext)),
             )
         private var requestedChannelUrl: String? = null
+
+        /** Bumped per channel load, so a slower earlier load can never overwrite a newer channel. */
+        private var loadGeneration = 0
+
+        /**
+         * A notification tap's post, named before the channel (and its tabs)
+         * loaded. Held here and re-applied once the tabs resolve, because the
+         * community controller's reset during load used to drop it.
+         */
+        private var pendingPostId: String? = null
+        private var pendingHighlightCommentId: String? = null
         internal val communityUiState: StateFlow<ChannelCommunityUiState> = communityController.state
 
         private val tabController = ChannelTabController(viewModelScope, isTv = TvMemoryPolicy.isTv(appContext))
@@ -142,6 +157,7 @@ class ChannelViewModel
         fun loadChannel(channelUrl: String) {
             if (!shouldLoadChannel(_uiState.value, requestedChannelUrl, channelUrl)) return
             requestedChannelUrl = channelUrl
+            val generation = ++loadGeneration
             accountSubscriptions.ensureLoaded()
             val directId = youtubeChannelBrowseId(channelUrl)
             val vanityUrl = youtubeChannelUrl(channelUrl)
@@ -155,12 +171,21 @@ class ChannelViewModel
                 val browseId =
                     directId ?: YouTube.resolveChannelId(checkNotNull(vanityUrl)).getOrElse { error ->
                         Log.e(TAG, "Failed to resolve $vanityUrl", error)
-                        _uiState.update { it.copy(error = appContext.getString(R.string.error_channel_link_not_found), isLoading = false) }
+                        if (generation == loadGeneration) {
+                            _uiState.update {
+                                it.copy(
+                                    error = appContext.getString(R.string.error_channel_link_not_found),
+                                    isLoading = false,
+                                )
+                            }
+                        }
                         return@launch
                     }
+                if (generation != loadGeneration) return@launch
 
                 YouTube.channel(browseId).fold(
                     onSuccess = { page ->
+                        if (generation != loadGeneration) return@fold
                         val header = page.header
                         // A walled or otherwise degraded browse still parses: the header comes back
                         // blank and no tabs resolve. That is a failed load, not an empty channel —
@@ -188,8 +213,18 @@ class ChannelViewModel
                         communityController.reset(channelId, header.title, header.avatarUrl)
                         loadSubscriptionState(channelId, header.subscribed)
                         onTabsResolved()
+                        // Re-apply the notification tap now the tabs exist: the
+                        // Community tab opens and its post comments follow.
+                        pendingPostId?.let { postId ->
+                            val highlight = pendingHighlightCommentId
+                            pendingPostId = null
+                            pendingHighlightCommentId = null
+                            selectTab(ChannelTabKind.Posts)
+                            communityController.openCommentsById(postId, highlight)
+                        }
                     },
                     onFailure = { error ->
+                        if (generation != loadGeneration) return@fold
                         Log.e(TAG, "Failed to load channel", error)
                         _uiState.update {
                             it.copy(
@@ -212,6 +247,7 @@ class ChannelViewModel
         }
 
         private fun ensureTabLoaded(kind: ChannelTabKind) {
+            if (kind == ChannelTabKind.About) return
             if (kind == ChannelTabKind.Posts) {
                 communityController.ensurePostsLoaded()
                 return
@@ -310,13 +346,19 @@ class ChannelViewModel
         fun openCommunityPostCommentsById(
             postId: String,
             highlightCommentId: String? = null,
-        ) = communityController.openCommentsById(postId, highlightCommentId)
+        ) {
+            if (_uiState.value.header == null) {
+                pendingPostId = postId
+                pendingHighlightCommentId = highlightCommentId
+            }
+            communityController.openCommentsById(postId, highlightCommentId)
+        }
 
         fun closeCommunityPostComments() = communityController.closeComments()
 
         fun toggleCommunityPostLike(post: CommunityPost) {
             if (YouTube.isSignedIn()) {
-                communityController.togglePostLike(post)
+                communityController.togglePostLike(post, onPostChanged = tabController::patchPost)
             } else {
                 _uiState.update { it.copy(showSignInPrompt = true) }
             }
@@ -325,7 +367,7 @@ class ChannelViewModel
         fun postCommunityPostComment(
             text: String,
             onResult: (Boolean) -> Unit,
-        ) = communityController.postPostComment(text, onResult)
+        ) = communityController.postPostComment(text, onResult, onPostChanged = tabController::patchPost)
 
         fun toggleCommunityCommentLike(comment: Comment) = communityController.togglePostCommentVote(comment, like = true)
 
@@ -430,6 +472,13 @@ class ChannelViewModel
                                 channelThumbnailUrl = header.avatarUrl,
                                 query = trimmed,
                             )
+                        // A slower earlier query must never overwrite a newer
+                        // one, even if its cancellation landed after the fetch.
+                        if (_uiState.value.channelId != channelId ||
+                            _uiState.value.searchQuery.trim() != trimmed
+                        ) {
+                            return@launch
+                        }
                         result.fold(
                             onSuccess = { page ->
                                 _uiState.update {
@@ -457,6 +506,10 @@ class ChannelViewModel
                                 }
                             },
                         )
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        // Cancellation is how a newer query supersedes this
+                        // one; swallowing it painted a stale error over it.
+                        throw e
                     } catch (e: Exception) {
                         Log.e(TAG, "Channel search error", e)
                         _uiState.update {

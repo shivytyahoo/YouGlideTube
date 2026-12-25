@@ -48,30 +48,42 @@ object TvPlayerKeyMapper {
     /**
      * D-pad handling while the controls overlay is hidden. Center follows the Android TV
      * convention and toggles playback while revealing the transport, left/right start a scrub
-     * with the seek bar focused, and up reveals with the up-next rail focused.
+     * with the seek bar focused, down reveals with the up-next rail focused (the first Down
+     * always lands on Up Next, as on the official TV player) and up reveals the transport.
      */
-    fun mapDpadWhenControlsHidden(keyCode: Int): TvPlayerAction? = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_CENTER,
-        KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_NUMPAD_ENTER -> TvPlayerAction.TOGGLE_PLAYBACK
-        KeyEvent.KEYCODE_DPAD_LEFT -> TvPlayerAction.SCRUB_BACK
-        KeyEvent.KEYCODE_DPAD_RIGHT -> TvPlayerAction.SCRUB_FORWARD
-        KeyEvent.KEYCODE_DPAD_UP -> TvPlayerAction.SHOW_UP_NEXT
-        KeyEvent.KEYCODE_DPAD_DOWN -> TvPlayerAction.SHOW_TRANSPORT
-        else -> null
-    }
+    fun mapDpadWhenControlsHidden(keyCode: Int): TvPlayerAction? =
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            -> TvPlayerAction.TOGGLE_PLAYBACK
+
+            KeyEvent.KEYCODE_DPAD_LEFT -> TvPlayerAction.SCRUB_BACK
+
+            KeyEvent.KEYCODE_DPAD_RIGHT -> TvPlayerAction.SCRUB_FORWARD
+
+            KeyEvent.KEYCODE_DPAD_UP -> TvPlayerAction.SHOW_TRANSPORT
+
+            KeyEvent.KEYCODE_DPAD_DOWN -> TvPlayerAction.SHOW_UP_NEXT
+
+            else -> null
+        }
 
     /**
      * D-pad handling while the seek bar itself is focused. Up/down stay unmapped
      * so Compose focus moves between the seek bar, transport row, and rail.
      */
-    fun mapDpadWhenSeekBarFocused(keyCode: Int): TvPlayerAction? = when (keyCode) {
-        KeyEvent.KEYCODE_DPAD_LEFT -> TvPlayerAction.SCRUB_BACK
-        KeyEvent.KEYCODE_DPAD_RIGHT -> TvPlayerAction.SCRUB_FORWARD
-        KeyEvent.KEYCODE_DPAD_CENTER,
-        KeyEvent.KEYCODE_ENTER,
-        KeyEvent.KEYCODE_NUMPAD_ENTER -> TvPlayerAction.COMMIT_SCRUB
-        else -> null
-    }
+    fun mapDpadWhenSeekBarFocused(keyCode: Int): TvPlayerAction? =
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> TvPlayerAction.SCRUB_BACK
 
+            KeyEvent.KEYCODE_DPAD_RIGHT -> TvPlayerAction.SCRUB_FORWARD
+
+            KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_ENTER,
+            KeyEvent.KEYCODE_NUMPAD_ENTER,
+            -> TvPlayerAction.COMMIT_SCRUB
+
+            else -> null
+        }
 }

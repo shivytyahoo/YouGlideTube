@@ -120,7 +120,9 @@ fun GlideTvApp(
     // A low-RAM TV gets no blur either: the per-frame full-screen blur costs frames
     // the feed needs, and the surfaces underneath are opaque already.
     val backgroundHaze = rememberHazeState()
-    val isLowRamTv = remember(context) { TvMemoryPolicy.isWeakTv(context) }
+    // Either signal drops the blur: a weak chip with a big heap and a low-RAM
+    // (memory-class) TV with a decent chip both jank under a full-screen blur.
+    val isLowRamTv = remember(context) { TvMemoryPolicy.isLowRamTv(context) || TvMemoryPolicy.isWeakTv(context) }
     val hazeEnabled = TvMemoryPolicy.hazeEnabled(isLowRamTv)
     val hazeState: HazeState? = if (hazeEnabled) backgroundHaze else null
     val onboardingDone by preferences.onboardingDone.collectAsStateWithLifecycle(initialValue = null)

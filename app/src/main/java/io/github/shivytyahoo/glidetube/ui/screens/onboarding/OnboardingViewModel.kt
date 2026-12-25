@@ -4,6 +4,8 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.shivytyahoo.glidetube.data.local.GuestTasteStore
+import io.github.shivytyahoo.glidetube.data.local.LibraryLocalStore
 import io.github.shivytyahoo.glidetube.data.local.PlayerPreferences
 import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.paging.ChannelSearch
@@ -43,6 +45,8 @@ class OnboardingViewModel
         private val savedState: SavedStateHandle,
         private val channelSearch: ChannelSearch,
         private val preferences: PlayerPreferences,
+        private val guestTasteStore: GuestTasteStore,
+        private val libraryLocalStore: LibraryLocalStore,
         favouriteArtists: FavouriteArtistsStore,
         artistCatalog: FavouriteArtistCatalog,
     ) : ViewModel() {
@@ -105,6 +109,7 @@ class OnboardingViewModel
                 return
             }
             val subscribed = _state.value.isSubscribed(channel.id)
+            val wasNotifying = channel.id in _state.value.notifying
             edit { state ->
                 state.copy(
                     subscribed =
@@ -118,7 +123,23 @@ class OnboardingViewModel
                 )
             }
             viewModelScope.launch {
-                YouTube.subscribeChannel(channel.id, !subscribed)
+                val result = YouTube.subscribeChannel(channel.id, !subscribed)
+                if (result.isFailure) {
+                    // The account refused: roll the optimistic toggle back and point at
+                    // sign-in, instead of showing a subscription that never landed.
+                    edit { state ->
+                        state.copy(
+                            subscribed =
+                                if (subscribed) {
+                                    if (state.isSubscribed(channel.id)) state.subscribed else state.subscribed + channel
+                                } else {
+                                    state.subscribed.filterNot { it.id == channel.id }
+                                },
+                            notifying = if (wasNotifying) state.notifying + channel.id else state.notifying - channel.id,
+                            showSignInPrompt = true,
+                        )
+                    }
+                }
             }
         }
 
@@ -149,6 +170,15 @@ class OnboardingViewModel
             if (completion != null) return
             completion =
                 viewModelScope.launch {
+                    // What was picked here must outlive onboarding: interests seed the
+                    // guest taste, and each channel's bell choice lands in the same
+                    // muted set the background notification check honours. A subscribed
+                    // channel left un-belled is muted; belled ones notify.
+                    val state = _state.value
+                    guestTasteStore.seedTopics(state.topics)
+                    state.subscribed.forEach { channel ->
+                        libraryLocalStore.setChannelNotificationsEnabled(channel.id, channel.id in state.notifying)
+                    }
                     preferences.setOnboardingDone(true)
                     _state.update { it.copy(completed = true) }
                 }

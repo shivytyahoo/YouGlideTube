@@ -17,10 +17,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadDownKeyTo
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusRing
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,6 +75,14 @@ internal fun ChannelTabRow(
                     modifier =
                         Modifier
                             .height(44.dp)
+                            // Select on focus on a D-pad: Down is routed to the
+                            // settled tab's content, so a focused-but-unselected
+                            // tab would send Down into the wrong tab entirely.
+                            .onFocusChanged { state ->
+                                if (dpad && state.isFocused && selectedIndex != index) {
+                                    onTabSelected(index)
+                                }
+                            }.dpadFocusRing()
                             .then(if (selectedIndex == index) Modifier.focusRequester(selectedTabFocus) else Modifier),
                     selectedContentColor = MaterialTheme.colorScheme.onSurface,
                     unselectedContentColor = MaterialTheme.extendedColors.textSecondary,

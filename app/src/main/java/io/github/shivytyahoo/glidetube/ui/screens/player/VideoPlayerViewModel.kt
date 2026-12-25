@@ -499,14 +499,27 @@ class VideoPlayerViewModel
         }
 
         /**
-         * TV-only: fetches the next page of Up Next for the video on screen. The phone never
-         * calls it, so its related lane stays one page. Safe to call before the first page
-         * lands — the loader drops the call until the watch response carries a token.
+         * Fetches the next page of Up Next for the video on screen: TV calls it eagerly
+         * and as the rail nears its end, the phone list calls it near its end so Up Next
+         * pages endlessly there too. Safe to call before the first page lands — the
+         * loader drops the call until the watch response carries a token, and drops
+         * repeats while a page is in flight or the lane is exhausted. The TV window
+         * slides inside its memory cap; the phone retains every page it scrolled.
          */
-        fun loadMoreRelatedTv() {
+        fun loadMoreRelated() {
             val videoId = _uiState.value.cachedVideo?.id ?: return
-            collaborators.secondaryMetadata.loadMoreRelated(videoId, loads.token)
+            val maxRetained =
+                if (io.github.shivytyahoo.glidetube.player.TvMemoryPolicy
+                        .isTv(context)
+                ) {
+                    io.github.shivytyahoo.glidetube.player.TvMemoryPolicy.TV_UP_NEXT_MAX
+                } else {
+                    Int.MAX_VALUE
+                }
+            collaborators.secondaryMetadata.loadMoreRelated(videoId, loads.token, maxRetained)
         }
+
+        fun loadMoreRelatedTv() = loadMoreRelated()
 
         /** TV Up Next browsing anchor: appends land freely, head trimming stays behind it. */
         fun setTvUpNextProtectedHeadCount(count: Int) {

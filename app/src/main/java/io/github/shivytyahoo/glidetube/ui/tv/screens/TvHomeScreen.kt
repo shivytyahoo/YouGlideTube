@@ -96,7 +96,7 @@ fun TvHomeScreen(
     // them reads from disk instead of opening a network fetch per card. The warm uses the
     // same effective quality the cards use, runs only on an unmetered network, and each video
     // is warmed once per home session.
-    val warmedThumbnailIds = remember { mutableSetOf<String>() }
+    val warmedThumbnailIds = remember { ThumbnailPrefetcher.boundedWarmedIds() }
     LaunchedEffect(uiState.videos) {
         val quality =
             TvMemoryPolicy.thumbnailQualityForTv(PlayerPreferences(context).currentThumbnailQuality())

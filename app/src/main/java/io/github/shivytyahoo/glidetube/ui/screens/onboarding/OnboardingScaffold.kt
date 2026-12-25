@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.ui.components.layout.LocalFlowBottomInsets
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideActionButton
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.drawSegmentedProgress
 
 /** Draws the current step's hero at the given size; the screen builds it so it can be shared between steps. */
@@ -73,7 +74,7 @@ internal fun OnboardingTopBar(
     ) {
         if (!step.showsProgress) return@Row
         StepProgress(step, Modifier.weight(1f))
-        TextButton(onClick = onSkip) { Text(stringResource(R.string.onboarding_btn_skip)) }
+        TextButton(onClick = onSkip, modifier = Modifier.dpadFocusHighlight()) { Text(stringResource(R.string.onboarding_btn_skip)) }
     }
 }
 
@@ -141,7 +142,7 @@ internal fun OnboardingBottomBar(
         FilledTonalIconButton(
             onClick = onBack,
             shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()),
+            modifier = Modifier.size(IconButtonDefaults.mediumContainerSize()).dpadFocusHighlight(),
         ) {
             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.onboarding_btn_back))
         }

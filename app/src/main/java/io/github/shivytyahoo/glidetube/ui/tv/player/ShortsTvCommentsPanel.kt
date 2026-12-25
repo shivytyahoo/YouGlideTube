@@ -39,6 +39,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.FocusLiftDefaults
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideCommentsList
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.focusLift
+import io.github.shivytyahoo.glidetube.ui.components.shared.formatAuthorName
 import io.github.shivytyahoo.glidetube.ui.tv.components.TvSignInDialog
 
 /**
@@ -58,7 +59,11 @@ internal fun ShortsTvCommentsPanel(
     onTimedChange: ((Boolean) -> Unit)?,
     onFilterChanged: (CommentSortFilter) -> Unit,
     onLoadReplies: (Comment) -> Unit,
+    onLoadMoreReplies: (Comment) -> Unit,
     canPostComment: Boolean,
+    /** Signed in but no composer token: say commenting is unavailable, not "sign in". */
+    isSignedIn: Boolean = false,
+    highlightCommentId: String? = null,
     onPostComment: (String, (Boolean) -> Unit) -> Unit,
     onToggleLike: (Comment) -> Unit,
     onToggleDislike: (Comment) -> Unit,
@@ -76,6 +81,7 @@ internal fun ShortsTvCommentsPanel(
     var replyTarget by remember { mutableStateOf<Comment?>(null) }
     var editTarget by remember { mutableStateOf<Comment?>(null) }
     var showSignIn by remember { mutableStateOf(false) }
+    var showVoteUnavailable by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val composerInteractionSource = remember { MutableInteractionSource() }
     BackHandler(enabled = composing || replyTarget != null || editTarget != null) {
@@ -105,6 +111,9 @@ internal fun ShortsTvCommentsPanel(
                     onPosted = { replyTarget = null },
                     submitLabel = stringResource(R.string.reply),
                     titleText = stringResource(R.string.reply),
+                    // A reply answers its author; the mention is what nests it
+                    // in the flat thread, as on the phone composer.
+                    initialText = target?.let { "${formatAuthorName(it.author)} " }.orEmpty(),
                     placeholderText = stringResource(R.string.add_reply_placeholder),
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -190,6 +199,15 @@ internal fun ShortsTvCommentsPanel(
                             )
                         }
                     }
+                } else if (isSignedIn) {
+                    if (!isLoading) {
+                        Text(
+                            text = stringResource(R.string.comment_posting_unavailable),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        )
+                    }
                 } else {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
                     Button(
@@ -199,6 +217,14 @@ internal fun ShortsTvCommentsPanel(
                         Text(text = stringResource(R.string.sign_in_to_comment))
                     }
                 }
+                if (showVoteUnavailable) {
+                    Text(
+                        text = stringResource(R.string.comment_posting_unavailable),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
                 GlideCommentsList(
                     comments = comments,
                     isLoading = isLoading,
@@ -206,7 +232,8 @@ internal fun ShortsTvCommentsPanel(
                     selectedFilter = selectedFilter,
                     onSeekMs = {},
                     onLoadReplies = onLoadReplies,
-                    onLoadMoreReplies = onLoadReplies,
+                    onLoadMoreReplies = onLoadMoreReplies,
+                    highlightCommentId = highlightCommentId,
                     onAuthorClick = onAuthorClick,
                     onAvatarClick = onAuthorClick,
                     onToggleLike = onToggleLike,
@@ -216,7 +243,9 @@ internal fun ShortsTvCommentsPanel(
                     onDeleteComment = onDeleteComment,
                     onReplyWithKeyboard = { replyTarget = it },
                     onEditWithKeyboard = { editTarget = it },
-                    onVoteUnavailable = { showSignIn = true },
+                    onVoteUnavailable = {
+                        if (isSignedIn) showVoteUnavailable = true else showSignIn = true
+                    },
                     isLoadingMore = isLoadingMore,
                     onLoadMore = onLoadMore,
                     hasMore = hasMore,

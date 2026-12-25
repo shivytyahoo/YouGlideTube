@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -151,6 +152,7 @@ fun TvPlayerScreen(
     val upNextFocusRequester = remember { FocusRequester() }
     val countdownFocusRequester = remember { FocusRequester() }
     var seekBarFocused by remember { mutableStateOf(false) }
+    var titleRowFocused by remember { mutableStateOf(false) }
     var upNextShown by remember { mutableStateOf(false) }
     // Up Next was asked for while its videos were still loading: honoured on arrival
     // while the transport is still up, dropped when the controls hide.
@@ -279,6 +281,14 @@ fun TvPlayerScreen(
                     targetCommentId = pending.targetCommentId,
                 ),
             )
+        }
+    }
+
+    fun toggleSubscription() {
+        if (!YouTube.isSignedIn()) {
+            showSignIn = true
+        } else {
+            viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl)
         }
     }
 
@@ -411,6 +421,7 @@ fun TvPlayerScreen(
                 isScrubbing = { scrubController.current.isScrubbing },
                 perform = ::perform,
                 onInteraction = overlayController::onUserInteraction,
+                titleRowFocused = { titleRowFocused },
                 onDownFromControls = {
                     // Down opens Up Next only when it has cards. While they load the
                     // request is remembered (auto-hide keeps running, focus stays put);
@@ -479,12 +490,16 @@ fun TvPlayerScreen(
     LaunchedEffect(video.id) {
         rootFocusRequester.requestFocus()
     }
-    // TV grows Up Next eagerly: one continuation page once the first page lands, so the rail
-    // already holds more than the first page when the remote opens it. The loader drops the
+    // The Up Next continuation page loads on the rail's first open, not eagerly per
+    // video: most watches never open the rail, and the extra page cost a network round
+    // trip (and its decode) on every video start on a 2 GB TV. The loader drops the
     // call while a page is in flight or before the first page's token exists.
-    val relatedLoaded = uiState.relatedVideos.isNotEmpty()
-    LaunchedEffect(video.id, relatedLoaded) {
-        if (relatedLoaded) viewModel.loadMoreRelatedTv()
+    var upNextContinuationLoaded by remember(video.id) { mutableStateOf(false) }
+    LaunchedEffect(upNextShown, video.id) {
+        if (upNextShown && !upNextContinuationLoaded) {
+            upNextContinuationLoaded = true
+            viewModel.loadMoreRelatedTv()
+        }
     }
     val upNextHasContent = queueVideos.drop(currentQueueIndex + 1).isNotEmpty() || uiState.relatedVideos.isNotEmpty()
     LaunchedEffect(upNextShown, upNextHasContent) {
@@ -571,12 +586,25 @@ fun TvPlayerScreen(
                 // Pure black edge to edge: the letterbox around the video is black in
                 // every resize mode, never the theme colour.
                 .background(Color.Black)
-                .focusRequester(rootFocusRequester)
-                .focusable()
                 .onPreviewKeyEvent { event ->
                     input.onKey(event.type, event.nativeKeyEvent.keyCode, event.nativeKeyEvent.repeatCount)
                 },
     ) {
+        // The invisible focus sink the D-pad rests on while the controls are hidden, so
+        // playback keys reach the root preview above. It is a sibling of the controls,
+        // never their ancestor, and it leaves the focus ring entirely while the
+        // transport or a panel is up: directional search from a ring edge used to land
+        // on this full-screen node and strand the remote on nothing visible.
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .focusRequester(rootFocusRequester)
+                    .focusProperties {
+                        canFocus =
+                            overlayState.mode == TvOverlayMode.HIDDEN || overlayState.mode == TvOverlayMode.SEEK
+                    }.focusable(),
+        )
         // The video frame is computed from the resize mode and the decoded aspect ratio, and
         // laid out at exactly that size: fillMaxSize(fraction) can only shrink to the screen —
         // its fraction is clamped to 0..1 — so the old 2x frame never grew past it, and the
@@ -707,22 +735,18 @@ fun TvPlayerScreen(
                             TvPlayerChannelButton(
                                 video = video,
                                 onClick = { onOpenChannel(video.channelId) },
+                                onFocusChanged = { titleRowFocused = it },
                                 focusRequester = channelFocusRequester,
                                 downFocusRequester =
                                     if (playerState.isLive) playPauseFocusRequester else seekBarFocusRequester,
                             )
                             TvPlayerTextButton(
+                                onFocusChanged = { titleRowFocused = it },
                                 text =
                                     stringResource(
                                         if (uiState.isSubscribed) R.string.subscribed else R.string.subscribe,
                                     ),
-                                onClick = {
-                                    if (!YouTube.isSignedIn()) {
-                                        showSignIn = true
-                                    } else {
-                                        viewModel.toggleSubscription(video.channelId, video.channelName, video.channelThumbnailUrl)
-                                    }
-                                },
+                                onClick = ::toggleSubscription,
                                 downFocusRequester =
                                     if (playerState.isLive) playPauseFocusRequester else seekBarFocusRequester,
                             )
@@ -854,6 +878,8 @@ fun TvPlayerScreen(
             // without create params must not be told to sign in again.
             onRequireSignIn = if (!YouTube.isSignedIn()) ({ showSignIn = true }) else null,
             onBackgroundPlay = onMinimize,
+            isSubscribed = uiState.isSubscribed,
+            onToggleSubscription = ::toggleSubscription,
         )
 
         // A focus group, not a plain box: requesting focus lands on the countdown's
@@ -913,6 +939,7 @@ private fun TvPlayerTextButton(
     text: String,
     onClick: () -> Unit,
     icon: ImageVector? = null,
+    onFocusChanged: (Boolean) -> Unit = {},
     /** Down from the title block lands on the seek bar, never skipping past it. */
     downFocusRequester: FocusRequester? = null,
 ) {
@@ -923,9 +950,14 @@ private fun TvPlayerTextButton(
         contentPadding = PaddingValues(horizontal = 16.dp),
         modifier =
             Modifier
+                .onFocusChanged { onFocusChanged(it.isFocused) }
                 .then(
                     downFocusRequester?.let { target ->
-                        Modifier.focusProperties { down = target }
+                        Modifier.focusProperties {
+                            down = target
+                            // The title row's right edge clamps instead of escaping.
+                            right = FocusRequester.Cancel
+                        }
                     } ?: Modifier,
                 ).focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
     ) {
@@ -950,6 +982,7 @@ private fun TvPlayerChannelButton(
     video: Video,
     onClick: () -> Unit,
     focusRequester: FocusRequester,
+    onFocusChanged: (Boolean) -> Unit = {},
     /** Down from the title block lands on the seek bar, never skipping past it. */
     downFocusRequester: FocusRequester? = null,
 ) {
@@ -961,9 +994,14 @@ private fun TvPlayerChannelButton(
         modifier =
             Modifier
                 .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChanged(it.isFocused) }
                 .then(
                     downFocusRequester?.let { target ->
-                        Modifier.focusProperties { down = target }
+                        Modifier.focusProperties {
+                            down = target
+                            // The title row's left edge clamps instead of escaping.
+                            left = FocusRequester.Cancel
+                        }
                     } ?: Modifier,
                 ).focusLift(interactionSource, FocusLiftDefaults.SMALL_SCALE),
     ) {

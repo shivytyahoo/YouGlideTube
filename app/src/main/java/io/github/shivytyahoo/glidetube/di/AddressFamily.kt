@@ -52,6 +52,7 @@ class AddressFamilyDns(
     private val cacheTtlMs: Long = CACHE_TTL_MS,
     private val flightAbandonMs: Long = FLIGHT_ABANDON_MS,
     private val refreshBackoffMs: Long = REFRESH_BACKOFF_MS,
+    private val maxStaleMs: Long = MAX_STALE_MS,
     private val log: (String) -> Unit = { ShivLog.i(it) },
 ) : Dns {
     override fun lookup(hostname: String): List<InetAddress> {
@@ -82,14 +83,18 @@ class AddressFamilyDns(
         val now = System.currentTimeMillis()
         val cached = cache[key]
         if (cached != null && now - cached.first < cacheTtlMs) return cached.second
-        val flight = flightFor(key, hostname, allowStart = cached == null)
-        if (cached != null) {
+        // Past the stale cap the answer is too old to serve blind: the caller waits
+        // like a cold lookup (bounded by the cold cap), falling back to the stale
+        // answer only if that wait fails.
+        val tooStale = cached != null && now - cached.first > maxStaleMs
+        val flight = flightFor(key, hostname, allowStart = cached == null || tooStale)
+        if (cached != null && !tooStale) {
             if (flight != null && flight.second) {
                 log("dns host=$hostname outcome=stale-serve ageMs=${now - cached.first}")
             }
             return cached.second
         }
-        // No cached answer: flightFor always starts (or joins) a flight here.
+        // No usable cached answer: flightFor always starts (or joins) a flight here.
         val task = checkNotNull(flight).first
         val started = System.currentTimeMillis()
         return try {
@@ -118,8 +123,8 @@ class AddressFamilyDns(
      * joins the dead flight and the cached answer ages for hours (2026-12-21:
      * i.ytimg.com served a 2.65-hour-old answer, thumbnails crawling to a stale
      * edge). Abandoning only unregisters the flight so the next request can start
-     * a fresh one; if the parked lookup ever returns, its answer still lands in
-     * the cache. Starts are backed off per host so a stalling resolver cannot
+     * a fresh one; if the parked lookup ever returns, its answer lands only if no
+     * newer flight has landed since (see the cache write below). Starts are backed off per host so a stalling resolver cannot
      * pile up parked threads faster than one per [refreshBackoffMs].
      */
     private fun flightFor(
@@ -139,10 +144,26 @@ class AddressFamilyDns(
                 FutureTask<List<InetAddress>> {
                     try {
                         val resolved = delegate.lookup(hostname)
-                        cache[key] = System.currentTimeMillis() to resolved
-                        val ms = System.currentTimeMillis() - startedAt
-                        if (ms > SLOW_LOOKUP_LOG_MS) log("dns host=$hostname outcome=refresh-ok ms=$ms")
-                        resolved
+                        // An abandoned flight that finally returns must not overwrite a
+                        // fresher answer a later flight already landed: land only when
+                        // nothing newer than this flight's start is cached.
+                        var landed = false
+                        cache.compute(key) { _, existing ->
+                            if (existing == null || existing.first < startedAt) {
+                                landed = true
+                                System.currentTimeMillis() to resolved
+                            } else {
+                                existing
+                            }
+                        }
+                        if (!landed) {
+                            log("dns host=$hostname outcome=refresh-superseded")
+                            cache[key]?.second ?: resolved
+                        } else {
+                            val ms = System.currentTimeMillis() - startedAt
+                            if (ms > SLOW_LOOKUP_LOG_MS) log("dns host=$hostname outcome=refresh-ok ms=$ms")
+                            resolved
+                        }
                     } catch (e: Exception) {
                         log("dns host=$hostname outcome=refresh-fail ms=${System.currentTimeMillis() - startedAt}")
                         throw e
@@ -179,6 +200,7 @@ class AddressFamilyDns(
         const val SLOW_LOOKUP_LOG_MS = 1_000L
         const val FLIGHT_ABANDON_MS = 20_000L
         const val REFRESH_BACKOFF_MS = 30_000L
+        const val MAX_STALE_MS = 10 * 60_000L
         val cache = ConcurrentHashMap<String, Pair<Long, List<InetAddress>>>()
         val inFlight = ConcurrentHashMap<String, FutureTask<List<InetAddress>>>()
         val lastFlightStart = ConcurrentHashMap<String, Long>()

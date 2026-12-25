@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +73,12 @@ fun GlideCommentsBottomSheet(
     /** A notification tap's target: the list scrolls to it once loaded, and the row is highlighted. */
     highlightCommentId: String? = null,
     onEditWithKeyboard: ((Comment) -> Unit)? = null,
+    /** Guest tap on a vote: explain with the sign-in prompt instead of silence. */
+    onVoteUnavailable: (() -> Unit)? = null,
+    /** Set for a guest: the sheet offers sign-in instead of hiding the composer. */
+    onRequireSignIn: (() -> Unit)? = null,
+    /** Signed in but the section carried no composer token: say so, not "sign in". */
+    commentPostingUnavailable: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val sheetState = rememberFlowBottomSheetState()
@@ -122,6 +129,7 @@ fun GlideCommentsBottomSheet(
             onEditComment = onEditComment,
             onDeleteComment = onDeleteComment,
             onEditWithKeyboard = onEditWithKeyboard,
+            onVoteUnavailable = onVoteUnavailable,
             isLoadingMore = isLoadingMore,
             onLoadMore = onLoadMore,
             hasMore = hasMore,
@@ -136,6 +144,22 @@ fun GlideCommentsBottomSheet(
         if (canPostComment && onPostComment != null) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
             CommentsSheetComposer(onPost = onPostComment)
+        } else if (onRequireSignIn != null) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+            Button(
+                onClick = onRequireSignIn,
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            ) {
+                Text(text = stringResource(R.string.sign_in_to_comment))
+            }
+        } else if (commentPostingUnavailable && !isLoading) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+            Text(
+                text = stringResource(R.string.comment_posting_unavailable),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+            )
         }
     }
 }

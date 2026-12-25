@@ -124,6 +124,7 @@ internal fun EqBassBoostSlider(
             )
         }
         Slider(
+            modifier = Modifier.dpadFocusHighlight(),
             value = value.toFloat(),
             onValueChange = { onValueChange(it.roundToInt().toDouble()) },
             valueRange = 0f..EqLimits.MAX_BASS_BOOST.toFloat(),

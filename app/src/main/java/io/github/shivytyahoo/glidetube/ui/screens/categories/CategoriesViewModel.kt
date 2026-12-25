@@ -83,6 +83,8 @@ class CategoriesViewModel
         private data class GridKey(
             val browseId: String,
             val params: String,
+            // Bumped on refresh so re-emitting the same grid actually reloads it.
+            val attempt: Int = 0,
         )
 
         private data class CacheKey(
@@ -218,6 +220,13 @@ class CategoriesViewModel
 
         fun refresh() {
             val state = _uiState.value
+            // Inside a shelf's "see all", refresh reloads that grid in place instead
+            // of dropping the reader back to the destination's shelves.
+            val openGrid = gridKey.value
+            if (state.openShelfTitle != null && openGrid != null) {
+                gridKey.value = openGrid.copy(attempt = openGrid.attempt + 1)
+                return
+            }
             cache.remove(CacheKey(state.selected, state.subTabParams()))
             load(state.selected, params = state.subTabParams())
         }

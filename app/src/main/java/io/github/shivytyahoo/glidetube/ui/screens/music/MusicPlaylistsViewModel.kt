@@ -156,9 +156,16 @@ class MusicPlaylistsViewModel
             newName: String,
         ) {
             viewModelScope.launch {
-                YouTube.renamePlaylist(playlistId, newName)
+                val renamed = YouTube.renamePlaylist(playlistId, newName).isSuccess
                 accountPlaylists.refresh()
-                Toast.makeText(context, context.getString(R.string.toast_playlist_renamed), Toast.LENGTH_SHORT).show()
+                Toast
+                    .makeText(
+                        context,
+                        context.getString(
+                            if (renamed) R.string.toast_playlist_renamed else R.string.toast_failed_to_rename_playlist,
+                        ),
+                        Toast.LENGTH_SHORT,
+                    ).show()
             }
         }
     }

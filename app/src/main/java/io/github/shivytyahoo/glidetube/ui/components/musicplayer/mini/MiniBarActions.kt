@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -48,6 +49,7 @@ import io.github.shivytyahoo.glidetube.ui.components.musicplayer.sheet.MusicPlay
 import io.github.shivytyahoo.glidetube.ui.components.musicplayer.sheet.PlayerPanel
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaPlayPauseButton
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaSleepTimerSheet
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.music.MusicPlayerViewModel
 import io.github.shivytyahoo.glidetube.ui.screens.music.sharedMusicPlayerViewModel
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -221,7 +223,7 @@ private fun MiniBarIcon(
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick = onClick) {
+    IconButton(onClick = onClick, modifier = Modifier.dpadFocusHighlight()) {
         Icon(
             imageVector = icon,
             contentDescription = label,

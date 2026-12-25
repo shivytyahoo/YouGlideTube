@@ -33,6 +33,7 @@ import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSectionHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSegmentedGap
 import io.github.shivytyahoo.glidetube.ui.components.shared.MediaChannelSubscribeRow
 import io.github.shivytyahoo.glidetube.ui.components.shared.dismissKeyboardOnPress
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.components.shared.flowSegmentShape
 import io.github.shivytyahoo.glidetube.utils.formatSubscriberCount
 
@@ -163,6 +164,7 @@ private fun SignInPromptCard() {
                 style = MaterialTheme.typography.bodyMedium,
             )
             androidx.compose.material3.TextButton(
+                modifier = Modifier.dpadFocusHighlight(),
                 onClick = {
                     io.github.shivytyahoo.glidetube.ui.screens.settings.account
                         .launchGoogleSignIn(context)

@@ -29,4 +29,11 @@ class PlaylistMoveTest {
         assertThat(playlistMove(listOf("a", "b"), listOf("a", "c"))).isNull()
         assertThat(playlistMove(listOf("a", "a", "b"), listOf("a", "b", "a"))).isNull()
     }
+
+    @Test
+    fun `the same video twice reorders by its distinct playlist entry keys`() {
+        // Video ids would be [a, a, b] and unmovable; setVideoIds are distinct.
+        assertThat(playlistMove(listOf("set1", "set2", "set3"), listOf("set2", "set3", "set1")))
+            .isEqualTo("set1" to null)
+    }
 }

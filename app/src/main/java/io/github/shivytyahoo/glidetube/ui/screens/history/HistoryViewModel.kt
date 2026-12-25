@@ -50,6 +50,7 @@ private const val ENRICHMENT_CHUNK_DELAY_MS = 300L
 // Clear All loads at most 3 history pages a pass and the server keeps a
 // continuation past the third, so one pass can never empty a long history.
 private const val MAX_CLEAR_PASSES = 10
+private const val MAX_LOAD_MORE_PAGES = 5
 
 enum class HistoryContentFilter {
     All,
@@ -105,6 +106,11 @@ class HistoryViewModel
 
         /** The Clear-all token the last FEhistory page carried, if the server sent one. */
         private var clearHistoryToken: String? = null
+
+        // The continuation past the pages already loaded, so scrolling can keep
+        // paging the account history instead of stopping at the first pages.
+        private var serverContinuation: String? = null
+        private val isLoadingMore = AtomicBoolean(false)
 
         // Report 29 killed the fallback twice the moment the user left the
         // History screen: viewModelScope dies with the screen and cancels
@@ -341,13 +347,68 @@ class HistoryViewModel
                     )
                 }
             clearHistoryToken = clearToken
+            serverContinuation = continuation
             ShivLog.i("historyTokens clear=${clearToken != null} src=$clearTokenSource removes=${removeTokens.size} videos=${videos.size}")
             serverEntriesState.value = entries
             serverShortsState.value = shortVideos
             // Snapshot the account list now: without this a logout drops every
             // server row, and the signed-out screen would show session plays only.
             accountHistoryCapture.save(entries)
-            _uiState.update { it.copy(isLoading = false) }
+            _uiState.update { it.copy(isLoading = false, hasMorePages = continuation != null) }
+        }
+
+        /**
+         * Appends the next account-history page. A page that only repeats entries
+         * already shown does not stall paging: the walk continues (bounded) while
+         * nothing fresh landed and a continuation remains.
+         */
+        fun loadMoreHistory() {
+            if (!YouTube.isSignedIn() || serverContinuation == null) return
+            if (!isLoadingMore.compareAndSet(false, true)) return
+            _uiState.update { it.copy(isLoadingMore = true) }
+            viewModelScope.launch(PerformanceDispatcher.networkIO) {
+                try {
+                    var pages = 0
+                    while (pages < MAX_LOAD_MORE_PAGES) {
+                        val continuation = serverContinuation ?: break
+                        pages++
+                        val page = YouTube.serverHistory(continuation).getOrNull() ?: break
+                        serverContinuation = page.continuation
+                        val known = serverEntriesState.value.mapTo(HashSet()) { it.videoId }
+                        val freshVideos = (page.videos + page.shorts).filter { it.id !in known }
+                        if (freshVideos.isNotEmpty()) {
+                            // Synthetic stamps continue below the oldest loaded entry,
+                            // keeping the server's newest-first order.
+                            val base = serverEntriesState.value.minOfOrNull { it.timestamp } ?: System.currentTimeMillis()
+                            val freshEntries =
+                                freshVideos.mapIndexed { index, video ->
+                                    VideoHistoryEntry(
+                                        videoId = video.id,
+                                        position = 0,
+                                        duration = video.duration.toLong(),
+                                        timestamp = base - (index + 1) * 1_000L,
+                                        title = video.title,
+                                        thumbnailUrl = video.thumbnailUrl,
+                                        channelName = video.channelName,
+                                        channelId = video.channelId,
+                                        isShort = video.isShort,
+                                        removeFeedbackToken = page.removeTokens[video.id],
+                                    )
+                                }
+                            serverEntriesState.value = serverEntriesState.value + freshEntries
+                            serverShortsState.value =
+                                serverShortsState.value + page.shorts.associateBy { it.id }
+                            accountHistoryCapture.save(serverEntriesState.value)
+                            break
+                        }
+                    }
+                } finally {
+                    isLoadingMore.set(false)
+                    _uiState.update {
+                        it.copy(isLoadingMore = false, hasMorePages = serverContinuation != null)
+                    }
+                }
+            }
         }
 
         fun setSearchQuery(query: String) {
@@ -465,9 +526,12 @@ class HistoryViewModel
                     viewHistory.clearAllHistory()
                     accountHistoryCapture.save(emptyList())
                     clearHistoryToken = null
+                    serverContinuation = null
                     serverEntriesState.value = emptyList()
                     serverShortsState.value = emptyMap()
-                    _uiState.update { it.copy(historyEntries = emptyList(), shortVideos = emptyMap()) }
+                    _uiState.update {
+                        it.copy(historyEntries = emptyList(), shortVideos = emptyMap(), hasMorePages = false)
+                    }
                 } finally {
                     isClearing.set(false)
                 }
@@ -602,4 +666,6 @@ data class HistoryUiState(
     val shortVideos: Map<String, Video> = emptyMap(),
     val isLoading: Boolean = false,
     val shortsEnabled: Boolean = true,
+    val hasMorePages: Boolean = false,
+    val isLoadingMore: Boolean = false,
 )

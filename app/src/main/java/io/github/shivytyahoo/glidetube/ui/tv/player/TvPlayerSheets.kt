@@ -61,6 +61,8 @@ internal fun BoxScope.TvPlayerSheets(
     onClose: () -> Unit,
     onRequireSignIn: (() -> Unit)? = null,
     onBackgroundPlay: (() -> Unit)? = null,
+    isSubscribed: Boolean = false,
+    onToggleSubscription: () -> Unit = {},
 ) {
     val sheet = screenState.activeSheet
     // The panel keeps drawing the sheet it closed while it slides away.
@@ -220,11 +222,14 @@ internal fun BoxScope.TvPlayerSheets(
                                         minimize()
                                     }
                                 },
+                            onOpenChannel = onNavigateToChannel,
+                            isSubscribed = isSubscribed,
+                            onToggleSubscription = onToggleSubscription,
                         )
                     }
 
                     PlayerSheet.Dlna -> {
-                        TvDlnaPanel(video = video, onClose = onClose)
+                        TvDlnaPanel(video = video, uiState = uiState, onClose = onClose)
                     }
 
                     PlayerSheet.SbSubmit -> {

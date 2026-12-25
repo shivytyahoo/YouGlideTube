@@ -34,6 +34,7 @@ import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.innertube.pages.channel.ChannelHeader
 import io.github.shivytyahoo.glidetube.ui.components.shared.LocalDpadNavigation
 import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadReadableBlock
 import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 
 /**
@@ -42,10 +43,9 @@ import io.github.shivytyahoo.glidetube.ui.theme.extendedColors
 @Composable
 internal fun ChannelAboutSection(header: ChannelHeader) {
     val uriHandler = LocalUriHandler.current
-    // On TV the About page is one focusable reading pane the remote scrolls; links
-    // inside it could never be reached (Down scrolls the pane), so they render as
-    // plain text there instead of focus stops that do nothing. Text selection is
-    // likewise a touch affordance and stays off the TV.
+    // On TV each block is its own focus stop — description, every link, more-info —
+    // so the remote walks them and focus scrolls each into view; links open like a
+    // tap. Text selection is a touch affordance and stays off the TV.
     val dpad = LocalDpadNavigation.current
     val moreInfo =
         remember(header) {
@@ -74,6 +74,7 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
                     Text(
                         text = header.description,
                         style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth().dpadReadableBlock().padding(8.dp),
                     )
                 } else {
                     SelectionContainer {
@@ -95,13 +96,9 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
                         modifier =
                             Modifier
                                 .fillMaxWidth()
-                                .then(
-                                    if (dpad) {
-                                        Modifier
-                                    } else {
-                                        Modifier.clickable { uriHandler.openUri(link.url) }.dpadFocusHighlight()
-                                    },
-                                ),
+                                .dpadFocusHighlight()
+                                .clickable { uriHandler.openUri(link.url) }
+                                .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -162,7 +159,11 @@ internal fun ChannelAboutSection(header: ChannelHeader) {
                         }
                     }
                 }
-                if (dpad) moreInfoRows() else SelectionContainer { moreInfoRows() }
+                if (dpad) {
+                    Column(modifier = Modifier.fillMaxWidth().dpadReadableBlock().padding(8.dp)) { moreInfoRows() }
+                } else {
+                    SelectionContainer { moreInfoRows() }
+                }
             }
         }
     }

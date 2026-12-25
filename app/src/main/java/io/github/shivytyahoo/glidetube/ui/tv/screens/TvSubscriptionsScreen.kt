@@ -47,6 +47,7 @@ import io.github.shivytyahoo.glidetube.data.model.Channel
 import io.github.shivytyahoo.glidetube.data.model.Video
 import io.github.shivytyahoo.glidetube.data.shorts.queue.ShortsQueueSource
 import io.github.shivytyahoo.glidetube.ui.components.shared.GlideSearchField
+import io.github.shivytyahoo.glidetube.ui.components.shared.dpadFocusHighlight
 import io.github.shivytyahoo.glidetube.ui.screens.subscriptions.SubscriptionSortMode
 import io.github.shivytyahoo.glidetube.ui.screens.subscriptions.SubscriptionsEmptyState
 import io.github.shivytyahoo.glidetube.ui.screens.subscriptions.SubscriptionsFeedContent
@@ -134,7 +135,7 @@ fun TvSubscriptionsScreen(
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     Box {
-                        IconButton(onClick = { showSortMenu = true }) {
+                        IconButton(onClick = { showSortMenu = true }, modifier = Modifier.dpadFocusHighlight()) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Sort,
                                 contentDescription = stringResource(R.string.subscriptions_sort_label),
@@ -153,12 +154,15 @@ fun TvSubscriptionsScreen(
                             SubscriptionSortMode.entries.forEach { mode ->
                                 DropdownMenuItem(
                                     modifier =
-                                        if (uiState.sortMode == mode) {
-                                            androidx.compose.ui.Modifier
-                                                .focusRequester(sortSelectedFocus)
-                                        } else {
-                                            androidx.compose.ui.Modifier
-                                        },
+                                        Modifier
+                                            .dpadFocusHighlight()
+                                            .then(
+                                                if (uiState.sortMode == mode) {
+                                                    Modifier.focusRequester(sortSelectedFocus)
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
                                     text = { Text(stringResource(mode.labelRes())) },
                                     onClick = {
                                         viewModel.setSortMode(mode)
@@ -175,13 +179,13 @@ fun TvSubscriptionsScreen(
                     }
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
-                    IconButton(onClick = viewModel::refreshFeed) {
+                    IconButton(onClick = viewModel::refreshFeed, modifier = Modifier.dpadFocusHighlight()) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = stringResource(R.string.home_refresh_feed),
                         )
                     }
-                    IconButton(onClick = { viewModel.toggleViewMode() }) {
+                    IconButton(onClick = { viewModel.toggleViewMode() }, modifier = Modifier.dpadFocusHighlight()) {
                         Icon(
                             imageVector =
                                 if (uiState.isFullWidthView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
@@ -193,6 +197,7 @@ fun TvSubscriptionsScreen(
                             manageShowsMusic = false
                             isManagingSubs = true
                         },
+                        modifier = Modifier.dpadFocusHighlight(),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Search,
