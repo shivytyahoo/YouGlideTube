@@ -190,6 +190,7 @@ class ShortsTvDpadTest {
                                 onTimedChange = {},
                                 onFilterChanged = {},
                                 onLoadReplies = {},
+                                onLoadMoreReplies = {},
                                 canPostComment = true,
                                 onPostComment = { _, onResult -> onResult(true) },
                                 onToggleLike = onToggleLike,
