@@ -470,7 +470,7 @@ object DlnaCastManager {
         if (url.isEmpty() || url.startsWith("local://")) return false
         if (url.contains(".m3u8")) return true
         val itag =
-            Regex("[?&]itag=(\d+)")
+            Regex("[?&]itag=(\\d+)")
                 .find(url)
                 ?.groupValues
                 ?.getOrNull(1)
