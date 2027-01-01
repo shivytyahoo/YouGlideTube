@@ -56,9 +56,9 @@ internal fun TvCommentsPanel(
     onClose: () -> Unit,
     onRequireSignIn: (() -> Unit)? = null,
 ) {
-    var composing by remember { mutableStateOf(false) }
-    var replyTarget by remember { mutableStateOf<Comment?>(null) }
-    var editTarget by remember { mutableStateOf<Comment?>(null) }
+    var composing by remember(video.id) { mutableStateOf(false) }
+    var replyTarget by remember(video.id) { mutableStateOf<Comment?>(null) }
+    var editTarget by remember(video.id) { mutableStateOf<Comment?>(null) }
     val editing = composing || replyTarget != null || editTarget != null
     BackHandler(enabled = editing) {
         composing = false

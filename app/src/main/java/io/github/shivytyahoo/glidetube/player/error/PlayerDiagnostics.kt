@@ -9,8 +9,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import io.github.shivytyahoo.glidetube.player.EnhancedPlayerManager
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.ConcurrentLinkedDeque
 
@@ -31,7 +32,8 @@ import java.util.concurrent.ConcurrentLinkedDeque
 object PlayerDiagnostics {
     private const val TAG = "PlayerDiagnostics"
     private const val MAX_LOG_ENTRIES = 300
-    private val DATE_FORMAT = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val DATE_FORMAT: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.US)
 
     // ── In-memory ring buffer ──────────────────────────────────────────────────
 
@@ -45,7 +47,7 @@ object PlayerDiagnostics {
         val throwableMsg: String? = null,
     ) {
         override fun toString(): String {
-            val ts = DATE_FORMAT.format(Date(timestampMs))
+            val ts = Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault()).format(DATE_FORMAT)
             val ex =
                 when {
                     throwableType != null && throwableMsg != null -> " [$throwableType: $throwableMsg]"

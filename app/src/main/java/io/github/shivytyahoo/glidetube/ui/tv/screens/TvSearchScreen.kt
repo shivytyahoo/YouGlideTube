@@ -245,14 +245,20 @@ fun TvSearchScreen(
     val recognizerHolder = remember { arrayOfNulls<SpeechRecognizer>(1) }
     DisposableEffect(Unit) {
         onDispose {
-            recognizerHolder[0]?.destroy()
+            runCatching { recognizerHolder[0]?.destroy() }
             recognizerHolder[0] = null
         }
     }
 
     fun beginListening() {
         runCatching { recognizerHolder[0]?.destroy() }
-        val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+        val recognizer =
+            runCatching { SpeechRecognizer.createSpeechRecognizer(context) }
+                .onFailure {
+                    Toast
+                        .makeText(context, R.string.voice_search_unavailable_tv, Toast.LENGTH_LONG)
+                        .show()
+                }.getOrNull() ?: return
         recognizerHolder[0] = recognizer
         recognizer.setRecognitionListener(
             object : RecognitionListener {

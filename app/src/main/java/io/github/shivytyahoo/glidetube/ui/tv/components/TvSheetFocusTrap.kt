@@ -48,8 +48,9 @@ internal fun TvSheetFocusTrap(
     ) {
         content()
     }
+    val currentIsOpen by androidx.compose.runtime.rememberUpdatedState(isOpen)
     LaunchedEffect(Unit) {
-        snapshotFlow { isOpen && !sheetHasFocus }
+        snapshotFlow { currentIsOpen && !sheetHasFocus }
             .filter { it }
             .collect { focusRequester.requestFocus() }
     }

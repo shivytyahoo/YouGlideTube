@@ -110,7 +110,11 @@ internal fun TvDlnaPanel(
                     DlnaCastManager.disconnect()
                     onClose()
                 },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                        .dpadFocusHighlight(RoundedCornerShape(10.dp)),
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,

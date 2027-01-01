@@ -95,7 +95,9 @@ fun TvNavHost(
     }
     val playDownloadedMusic: (List<DownloadedTrack>, Int) -> Unit = { tracks, index ->
         val queue = tracks.map { it.track }
-        musicPlayerViewModel.loadAndPlayTrack(queue[index], queue, downloadsTitle)
+        queue.getOrNull(index)?.let { start ->
+            musicPlayerViewModel.loadAndPlayTrack(start, queue, downloadsTitle)
+        }
     }
     NavHost(
         navController = navController,
@@ -133,6 +135,7 @@ fun TvNavHost(
                 onOpenShortsFeed = { openShorts(ShortsQueueSource.Feed) },
                 onOpenSearch = { query -> navController.navigate(TvRoutes.search(query = query)) },
                 onOpenLibrary = { onSelectRoot(GlideTab.Library.route) },
+                showShorts = shortsContentEnabled,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -161,8 +164,8 @@ fun TvNavHost(
         ) { entry ->
             val source =
                 ShortsQueueSource.decode(
-                    entry.arguments?.getString(TvRoutes.SHORTS_SOURCE_ARG)?.let {
-                        java.net.URLDecoder.decode(it, "UTF-8")
+                    entry.arguments?.getString(TvRoutes.SHORTS_SOURCE_ARG)?.let { raw ->
+                        runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
                     },
                 )
             ShortsScreen(
@@ -246,7 +249,7 @@ fun TvNavHost(
                     },
                     onPlayMusic = { items, index, shuffle ->
                         val tracks = items.map { it.toMusicTrack() }.let { if (shuffle) it.shuffled() else it }
-                        val start = if (shuffle) tracks.first() else tracks[index]
+                        val start = (if (shuffle) tracks.firstOrNull() else tracks.getOrNull(index)) ?: return@LocalMediaScreen
                         musicPlayerViewModel.loadAndPlayTrack(start, tracks, localTitle)
                     },
                     // The gear deep-links to the Local media settings page, and Back
@@ -333,7 +336,7 @@ fun TvNavHost(
             val channelRef =
                 entry.arguments
                     ?.getString(TvRoutes.CHANNEL_ARG)
-                    ?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+                    ?.let { raw -> runCatching { java.net.URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw) }
                     .orEmpty()
             TvScreenFrame {
                 ChannelScreen(
@@ -359,7 +362,7 @@ fun TvNavHost(
                 PlaylistDetailScreen(
                     onNavigateBack = { navController.popBackStack() },
                     onPlayPlaylist = { videos, index, shuffle, title ->
-                        val start = videos[index]
+                        val start = videos.getOrNull(index) ?: return@PlaylistDetailScreen
                         if (start.isMusic) {
                             val tracks = videos.filter { it.isMusic }.map { it.toMusicTrack() }
                             musicPlayerViewModel.loadAndPlayTrack(start.toMusicTrack(), tracks, title)

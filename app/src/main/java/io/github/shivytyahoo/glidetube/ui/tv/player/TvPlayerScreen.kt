@@ -143,7 +143,7 @@ fun TvPlayerScreen(
     var showSave by remember { mutableStateOf(false) }
     var showSignIn by remember { mutableStateOf(false) }
     // The decoded aspect ratio, for the resize frame: 16:9 until the player reports the real one.
-    var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
+    var videoAspectRatio by remember(video.id) { mutableFloatStateOf(16f / 9f) }
 
     val rootFocusRequester = remember { FocusRequester() }
     val seekBarFocusRequester = remember { FocusRequester() }
@@ -767,7 +767,7 @@ fun TvPlayerScreen(
             positionMs = positionMs,
             durationMs = durationMs,
             scrubTargetMs = scrubUiState.takeIf { it.isScrubbing }?.targetMs,
-            bufferedFraction = playerState.bufferedPercentage / 100f,
+            bufferedFraction = playerState.bufferedPercentage,
             chapters = uiState.chapters,
             sponsorSegments = sponsorSegments,
             sponsorColors = sponsorColors,

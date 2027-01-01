@@ -2,6 +2,10 @@ package io.github.shivytyahoo.glidetube.player.error
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.ExoPlaybackException
 import io.github.shivytyahoo.glidetube.R
 import io.github.shivytyahoo.glidetube.player.stream.PlaybackBlockedException
 import org.schabi.newpipe.extractor.exceptions.AccountTerminatedException
@@ -162,6 +166,39 @@ object VideoErrorMapper {
                 )
             }
 
+            // ── ExoPlayer / media source errors ──────────────────────────────
+            // Check before isNetworkRelated because InvalidResponseCodeException
+            // extends HttpDataSourceException -> IOException; otherwise HTTP 403/429/5xx
+            // are swallowed as generic network errors and never reach these branches.
+
+            throwable != null && isExoHttpForbidden(throwable) -> {
+                VideoError(
+                    message = context.getString(R.string.error_http_forbidden),
+                    hint = context.getString(R.string.error_http_forbidden_hint),
+                    isRetryable = true,
+                    isUserActionable = false,
+                )
+            }
+
+            throwable != null && isExoHttpError(throwable) -> {
+                val code = getExoHttpCode(throwable) ?: ""
+                VideoError(
+                    message = context.getString(R.string.error_http_general, code.toString()),
+                    hint = context.getString(R.string.error_http_general_hint, code.toString()),
+                    isRetryable = true,
+                    isUserActionable = false,
+                )
+            }
+
+            throwable != null && isExoRendererError(throwable) -> {
+                VideoError(
+                    message = context.getString(R.string.error_codec_issue),
+                    hint = context.getString(R.string.error_codec_issue_hint),
+                    isRetryable = true,
+                    isUserActionable = true,
+                )
+            }
+
             // ── Network / connectivity errors ─────────────────────────────────
 
             throwable is UnknownHostException -> {
@@ -200,42 +237,12 @@ object VideoErrorMapper {
                 )
             }
 
-            // ── ExoPlayer / media source errors ──────────────────────────────
-
-            throwable != null && isExoHttpForbidden(throwable) -> {
-                VideoError(
-                    message = context.getString(R.string.error_http_forbidden),
-                    hint = context.getString(R.string.error_http_forbidden_hint),
-                    isRetryable = true,
-                    isUserActionable = false,
-                )
-            }
-
-            throwable != null && isExoHttpError(throwable) -> {
-                val code = getExoHttpCode(throwable) ?: ""
-                VideoError(
-                    message = context.getString(R.string.error_http_general, code.toString()),
-                    hint = context.getString(R.string.error_http_general_hint, code.toString()),
-                    isRetryable = true,
-                    isUserActionable = false,
-                )
-            }
-
             throwable != null && isExoSourceError(throwable) -> {
                 VideoError(
                     message = context.getString(R.string.error_stream_failed),
                     hint = context.getString(R.string.error_stream_failed_hint),
                     isRetryable = true,
                     isUserActionable = false,
-                )
-            }
-
-            throwable != null && isExoRendererError(throwable) -> {
-                VideoError(
-                    message = context.getString(R.string.error_codec_issue),
-                    hint = context.getString(R.string.error_codec_issue_hint),
-                    isRetryable = true,
-                    isUserActionable = true,
                 )
             }
 
@@ -295,64 +302,36 @@ object VideoErrorMapper {
     // ── Private helpers ───────────────────────────────────────────────────────
 
     private fun isNetworkRelated(t: Throwable): Boolean =
-        t is java.io.IOException ||
-            t.cause?.let { isNetworkRelated(it) } == true
+        generateSequence(t) { it.cause }
+            .take(8)
+            .any { it is java.io.IOException }
 
     /** Returns true when [t] is an ExoPlaybackException with an HTTP 403 cause. */
-    private fun isExoHttpForbidden(t: Throwable): Boolean {
-        return try {
-            if (t.javaClass.simpleName != "ExoPlaybackException") return false
-            val cause = t.cause ?: return false
-            if (cause.javaClass.simpleName != "InvalidResponseCodeException") return false
-            val codeField = cause.javaClass.getField("responseCode")
-            (codeField.get(cause) as? Int) == 403
-        } catch (_: Exception) {
-            false
-        }
-    }
+    @OptIn(UnstableApi::class)
+    private fun isExoHttpForbidden(t: Throwable): Boolean = getExoHttpCode(t) == 403
 
     /** Returns true when [t] is an ExoPlaybackException with any non-2xx HTTP cause. */
-    private fun isExoHttpError(t: Throwable): Boolean {
-        return try {
-            if (t.javaClass.simpleName != "ExoPlaybackException") return false
-            val cause = t.cause ?: return false
-            cause.javaClass.simpleName == "InvalidResponseCodeException"
-        } catch (_: Exception) {
-            false
-        }
-    }
+    @OptIn(UnstableApi::class)
+    private fun isExoHttpError(t: Throwable): Boolean = getExoHttpCode(t) != null
 
+    @OptIn(UnstableApi::class)
     private fun getExoHttpCode(t: Throwable): Int? {
-        return try {
-            val cause = t.cause ?: return null
-            val field = cause.javaClass.getField("responseCode")
-            field.get(cause) as? Int
-        } catch (_: Exception) {
-            null
-        }
+        if (t !is ExoPlaybackException) return null
+        return generateSequence<Throwable>(t) { it.cause }
+            .take(8)
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()
+            ?.responseCode
     }
 
-    private fun isExoSourceError(t: Throwable): Boolean {
-        return try {
-            if (t.javaClass.simpleName != "ExoPlaybackException") return false
-            val typeField = t.javaClass.getField("type")
-            (typeField.get(t) as? Int) == 0 // TYPE_SOURCE = 0
-        } catch (_: Exception) {
-            false
-        }
-    }
+    @OptIn(UnstableApi::class)
+    private fun isExoSourceError(t: Throwable): Boolean = t is ExoPlaybackException && t.type == ExoPlaybackException.TYPE_SOURCE
 
-    private fun isExoRendererError(t: Throwable): Boolean {
-        return try {
-            if (t.javaClass.simpleName != "ExoPlaybackException") return false
-            val typeField = t.javaClass.getField("type")
-            (typeField.get(t) as? Int) == 1 // TYPE_RENDERER = 1
-        } catch (_: Exception) {
-            false
-        }
-    }
+    @OptIn(UnstableApi::class)
+    private fun isExoRendererError(t: Throwable): Boolean = t is ExoPlaybackException && t.type == ExoPlaybackException.TYPE_RENDERER
 
-    private fun isExoError(t: Throwable): Boolean = t.javaClass.simpleName == "ExoPlaybackException"
+    @OptIn(UnstableApi::class)
+    private fun isExoError(t: Throwable): Boolean = t is ExoPlaybackException
 
     private fun buildFallbackHint(t: Throwable): String {
         // Provide a minimal technical hint without leaking a raw stack trace.

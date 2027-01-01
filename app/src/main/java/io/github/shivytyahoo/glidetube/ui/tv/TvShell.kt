@@ -282,6 +282,8 @@ fun TvShell(
                     onPlayVideo = onPlayVideo,
                     onPlayPlaylist = onPlayPlaylist,
                     onPlayVideoId = onPlayVideoId,
+                    shortsContentEnabled = shortsContentEnabled,
+                    disableShortsPlayer = disableShortsPlayer,
                     onSelectRoot = ::selectRoot,
                     modifier =
                         Modifier

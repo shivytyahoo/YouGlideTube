@@ -104,9 +104,10 @@ internal fun TvPlayerSheetEffects(
         viewModel.loadComments(videoId)
     }
 
+    val isLiveChatOpen by androidx.compose.runtime.rememberUpdatedState(screenState.activeSheet is PlayerSheet.LiveChat)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(viewModel, lifecycle) {
-        combine(lifecycle.currentStateFlow, snapshotFlow { screenState.activeSheet is PlayerSheet.LiveChat }) { state, shown ->
+        combine(lifecycle.currentStateFlow, snapshotFlow { isLiveChatOpen }) { state, shown ->
             shown && state.isAtLeast(Lifecycle.State.RESUMED)
         }.collect(viewModel::setLiveChatPanelVisible)
     }

@@ -64,6 +64,7 @@ fun TvHomeScreen(
     onOpenSearch: (String) -> Unit,
     onOpenLibrary: () -> Unit,
     modifier: Modifier = Modifier,
+    showShorts: Boolean = true,
     settings: TvHomeViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -163,7 +164,7 @@ fun TvHomeScreen(
                 onOpenShortsFeed = onOpenShortsFeed,
                 onOpenSearch = onOpenSearch,
                 onSignIn = { showSignIn = true },
-                showShorts = true,
+                showShorts = showShorts,
             )
         }
         SnackbarHost(

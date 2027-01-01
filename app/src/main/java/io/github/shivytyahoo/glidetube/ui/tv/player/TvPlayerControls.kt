@@ -318,7 +318,7 @@ internal fun BoxScope.TvPlayerControls(
             verticalArrangement = Arrangement.spacedBy(controlsSpacing),
         ) {
             val displayedPositionMs = { scrubTargetMs ?: positionMs() }
-            val chapterTitle by remember(chapters) {
+            val chapterTitle by remember(chapters, scrubTargetMs) {
                 derivedStateOf {
                     val positionSeconds = displayedPositionMs() / 1_000L
                     chapters.lastOrNull { it.startTimeSeconds <= positionSeconds }?.title

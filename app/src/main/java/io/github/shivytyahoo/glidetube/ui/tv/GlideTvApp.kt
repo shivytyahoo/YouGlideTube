@@ -293,7 +293,12 @@ fun GlideTvApp(
                             linkedPlaylistViewModel.musicQueue(action.videoId, it)
                         }
                     if (queue != null) {
-                        musicPlayerViewModel.loadAndPlayTrack(queue.items[queue.startIndex], queue.items)
+                        val startTrack = queue.items.getOrNull(queue.startIndex)
+                        if (startTrack != null) {
+                            musicPlayerViewModel.loadAndPlayTrack(startTrack, queue.items)
+                        } else {
+                            musicPlayerViewModel.playFromLink(action.videoId)
+                        }
                     } else {
                         musicPlayerViewModel.playFromLink(action.videoId)
                     }
@@ -326,7 +331,11 @@ fun GlideTvApp(
                                     .map { it.toMusicTrack() }
                                     .let { if (action.shuffle) it.shuffled() else it }
                             val first =
-                                if (action.startVideoId != null) videos[start].toMusicTrack() else tracks.first()
+                                if (action.startVideoId != null) {
+                                    videos[start].toMusicTrack()
+                                } else {
+                                    tracks.firstOrNull() ?: return@launch
+                                }
                             musicSessionActive = true
                             musicExpanded = true
                             musicPlayerViewModel.loadAndPlayTrack(first, tracks, playlist.name)
@@ -454,6 +463,8 @@ fun GlideTvApp(
                                         onPlayVideo = ::play,
                                         onPlayPlaylist = ::playPlaylist,
                                         onPlayVideoId = { playById(it) },
+                                        shortsContentEnabled = shortsContentEnabled,
+                                        disableShortsPlayer = disableShortsPlayer,
                                         activeMusicTrack = visibleMusicTrack,
                                         onExpandMusic = { musicExpanded = true },
                                         onDismissMusic = {

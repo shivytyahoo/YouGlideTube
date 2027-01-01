@@ -21,12 +21,13 @@ fun TvMusicNowPlaying(
     onCollapse: () -> Unit,
 ) {
     val currentTrack by EnhancedMusicPlayerManager.currentTrack.collectAsStateWithLifecycle()
-    val appearance = rememberMusicPlayerAppearance((currentTrack ?: track).highResThumbnailUrl)
+    val shownTrack = currentTrack ?: track
+    val appearance = rememberMusicPlayerAppearance(shownTrack.highResThumbnailUrl)
 
     BackHandler(onBack = onCollapse)
     MaterialTheme(colorScheme = appearance.playerScheme, motionScheme = MotionScheme.expressive()) {
         FullMusicPlayerContent(
-            track = track,
+            track = shownTrack,
             isPlayerSheetExpanded = true,
             palette = appearance.palette,
             backdrop = appearance.backdrop,
