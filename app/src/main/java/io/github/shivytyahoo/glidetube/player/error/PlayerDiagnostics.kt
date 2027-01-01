@@ -155,7 +155,7 @@ object PlayerDiagnostics {
         // Header
         sb.appendLine("═══════════════════════════════════")
         sb.appendLine("   YouGlideTube Player Diagnostic")
-        sb.appendLine("  ${DATE_FORMAT.format(Date())} — ${Build.MODEL}")
+        sb.appendLine("  ${DATE_FORMAT.format(Instant.now().atZone(ZoneId.systemDefault()))} — ${Build.MODEL}")
         sb.appendLine("═══════════════════════════════════")
         sb.appendLine()
 
